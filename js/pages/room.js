@@ -422,7 +422,7 @@ function setupBgm(audioElId, btnId){
   };
 
   const BRIEFING_FLOW = {
-    malrang: "색 배정 → 내 색 드래그 → 6개 합체",
+    malrang: "색 배정 → 내 색 드래그 → 내 색 6개 모두 합체 → 승리",
     bloomshot: "정령·맵 선택 → 이동·조준 → 발사 → 최후의 생존자",
     starpaint: "색칠 점령 → 아이템 견제 → 3R 보스전 → 최종 집계",
     stackga: "블록 배치 → 줄 삭제 → 상대 압박",
@@ -438,7 +438,7 @@ function setupBgm(audioElId, btnId){
   };
 
   const BRIEFING_TIP = {
-    malrang: "낱개만 흡수할 수 있어요. 뭉친 말랑이는 벽에 부딪혀 나눠 보세요.",
+    malrang: "낱개만 흡수할 수 있어요. 2개 이상 합쳐진 내 말랑이를 빠르게 5번 클릭·터치하거나 벽에 부딪혀 나눠 보세요.",
     bloomshot: "바람을 보고 파워를 조절하세요. 회복은 턴을 소모하지 않으며, 파괴된 지형 아래로 떨어지면 추가 피해를 받습니다.",
     starpaint: "밟은 블록은 내 색으로 덮어쓸 수 있고, 파괴된 블록은 점수에 포함되지 않습니다.",
     stackga: "연속 삭제를 노리되 빈틈이 너무 높아지지 않게 관리하세요.",
@@ -455,6 +455,7 @@ function setupBgm(audioElId, btnId){
 
   // ---- Game BGM (per-game music during play) ----
   const GAME_BGM_MAP = {
+    malrang: "games/malrang/bgm.ogg",
     suika: "assets/audio/suikamusic.mp3",
     stackga: "assets/audio/stackmusic.mp3",
     // NOTE: soccmusic.mp3 파일은 games/soccer/ 안에 이미 있었지만 이 맵에
