@@ -23,6 +23,15 @@
       mobileControls:[['왼쪽 터치','조이스틱 이동'],['점프','점프'],['액션','짧게 즉시 사용 / 길게 조준'],['위·아래 드래그','조준 각도'],['교체','아이템 1↔2 교체']]
     },
     {
+      id:'malrang', name:'말랑 라이프', category:'퍼즐 · 대전', type:'coop', badgeClass:'coop', maxClients:5,
+      embedPath:'games/malrang/index.html?v=20261130-2', cardImage:'assets/images/game_cards/malrang.webp?v=1',
+      lobbyDesc:'2~5인: 상단에 표시된 내 색만 드래그해 6개를 먼저 합체하면 승리! 일반·하드는 방에서 선택하고, 혼자서는 보스에 도전합니다.',
+      descLines:['온라인 2~5인: 상단에 무작위로 배정된 내 색만 잡아 같은 색 낱개 6개를 먼저 합치면 승리합니다.','일반: 시간 제한 없음. 하드: 가속 20% 증가, 회전 톱니에 닿으면 분해·5초 뒤 재생성, 3분 제한.','싱글: 6개 합체 시 보스 등장, 보스 조각까지 12개를 합치면 성공. 온라인에는 보스가 없습니다.'],
+      pcHint:'PC: 내 색을 마우스로 잡아 드래그 · 놓으면 해제 · 뭉친 덩어리는 벽에 부딪혀 분리',
+      mobileHint:'모바일: 내 색을 손가락으로 터치 드래그 · 떼면 해제 · 뭉친 덩어리는 벽에 부딪혀 분리',
+      pcControls:[['드래그','내 색 낱개 흡수'],['놓기','잡기 해제']], mobileControls:[['터치','내 색 드래그'],['떼기','잡기 해제']]
+    },
+    {
       id:'stackga', name:'블록쌓기', category:'퍼즐 · 대전', type:'duel', badgeClass:'tetris', maxClients:2,
       embedPath:'games/stackga/index.html?v=20261011-no-replay', cardImage:'assets/images/game_cards/stackga.webp?v=20260831-cards7',
       lobbyDesc:'떨어지는 블록으로 줄을 만들고 상대보다 오래 버티는 1:1 퍼즐 대전.',

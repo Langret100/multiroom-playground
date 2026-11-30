@@ -1,3 +1,4 @@
+import {createMalrang,malrangPublic,cleanMalrangInput,validateMalrangWorld} from "./malrang.mjs";
 import {DungeonRoomRuntime} from './dungeon/room-runtime.mjs';
 /**
  * Cloudflare Workers + Durable Objects backend (Colyseus replacement).
@@ -93,7 +94,7 @@ export default {
     const path = url.pathname;
 
     if (path === "/api/version" && request.method === "GET") {
-      return json({ ok:true, protocolVersion:PROTOCOL_VERSION, dungeonRelease:'20261008-rpg-v1',mathfrontRelease:'20261012-verified-games-v9',mathfrontStartSync:true });
+      return json({ ok:true, protocolVersion:PROTOCOL_VERSION, dungeonRelease:'20261008-rpg-v1',mathfrontRelease:'20261012-verified-games-v9',mathfrontStartSync:true,malrangRelease:'20261130-2' });
     }
 
     const upgrade = request.headers.get("Upgrade") || "";
@@ -403,6 +404,7 @@ export class LobbyDO{
       const minPlayers = (mode === "mathexplorer") ? 1 : 2;
       let maxPlayers = Math.max(minPlayers, Math.min(8, Number(opts.maxClients || opts.maxPlayers || 4) || 4));
       // 수학축구는 짝수 인원(2/4/6/8)만 가능 — 방 생성 시점부터 강제
+      if(mode==="malrang")maxPlayers=Math.floor(Math.min(5,maxPlayers));
       if (["soccer","mathfront"].includes(mode) && maxPlayers % 2 !== 0){
         maxPlayers = Math.max(2, maxPlayers - 1);
       }
@@ -509,7 +511,7 @@ export class LobbyDO{
 function isDuelMode(mode){
   // Co-op/real-time shared iframe modes (not tournament/duel)
   const m = String(mode || "");
-  return !(m === "togester" || m === "snaketail" || m === "suhaktokki" || m === "drawanswer" || m === "mathexplorer" || m === "math-explorer" || m === "backrooms3d" || m === "mathfront" || m === "soccer" || m === "geumchikeo" || m === "dungeonwarden");
+  return !(m === "malrang" || m === "togester" || m === "snaketail" || m === "suhaktokki" || m === "drawanswer" || m === "mathexplorer" || m === "math-explorer" || m === "backrooms3d" || m === "mathfront" || m === "soccer" || m === "geumchikeo" || m === "dungeonwarden");
 }
 
 function roundLabelFor(nPlayers, roundIdx, matchIdx){
@@ -698,6 +700,7 @@ export class RoomDO{
         stackMode:this.meta.stackMode||"items",
         dungeonMode:this.meta.dungeonMode||"arena",
         battleMode:this.meta.battleMode||"solo",
+        ...(this.meta.mode==='malrang'?{malrangMode:this.meta.malrangMode||'normal'}:{}),
         ...(this.meta.mode==='mathfront'?{mfMatchId:this.mf?.startPayload?.matchId||this._mfLastMatchId||''}:{}),
         phase: this.meta.phase
       },
@@ -909,9 +912,9 @@ export class RoomDO{
         // Existing uid reconnects are still allowed; only brand-new entrants are blocked.
         if (this.meta.phase === "playing" && !this.users.has(wantUid)) {
           const duel = isDuelMode(this.meta.mode);
-          const soccerLocked = this.meta.mode === "soccer";
-          if (duel || soccerLocked) {
-            const text = soccerLocked
+          const matchLocked = this.meta.mode === "soccer" || this.meta.mode === "malrang";
+          if (duel || matchLocked) {
+            const text = this.meta.mode === "soccer"
               ? "수학축구 경기 중에는 새로 참가할 수 없습니다. 다음 경기에서 입장해 주세요."
               : "게임중인 방입니다. 게임이 끝난 뒤 입장해 주세요.";
             this._send(ws, "system", { text, ts: now() });
@@ -933,6 +936,7 @@ export class RoomDO{
         // enforce one socket per uid
         const prev = this.userSockets.get(wantUid);
         if (prev && prev !== ws){
+          if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._finishMalrang(null,'참가자가 다시 접속하여 경기가 종료되었습니다.');
           try{ prev.close(1000, "replaced"); }catch(_){}
           this.sockets.delete(prev);
         }
@@ -1089,6 +1093,7 @@ export class RoomDO{
         u.team=d.team;for(const [id,p]of this.users){p.ready=false;for(const [sock,sid]of this.sockets)if(sid===id)wsSetAttachment(sock,{...(wsGetAttachment(sock)||{}),uid:id,nick:p.nick,seat:p.seat,ready:false,team:p.team});}
         this._broadcast('room_state',this._snapshot());return;
       }
+      if(t==='ml_mode'){if(uid===this.meta.ownerUserId&&this.meta.phase==='lobby'&&this.meta.mode==='malrang'&&['normal','hard'].includes(d.mode)){if(this.meta.malrangMode!==d.mode){this.meta.malrangMode=d.mode;this._resetLobbyTeams(false);}this._broadcast('room_state',this._snapshot());}return;}
       if(t==='battle_mode'){
         if(uid!==this.meta.ownerUserId||this.meta.phase!=='lobby'||!(['bloomshot','waterblast','starpaint'].includes(this.meta.mode)||this.meta.mode==='suhaktokki'&&String(this.meta.title).startsWith('[BS]')||this.meta.mode==='togester'&&String(this.meta.title).startsWith('[WB]'))||!['team','solo'].includes(d?.mode))return;
         if(this.meta.battleMode!==d.mode){this.meta.battleMode=d.mode;this._resetLobbyTeams(d.mode==='team');}this._broadcast('room_state',this._snapshot());return;
@@ -1105,6 +1110,7 @@ export class RoomDO{
         }return;
       }
       if (t === "start"){
+        if(this.meta.mode==='malrang'&&this.meta.phase!=='lobby')return;
         if(uid===this.meta.ownerUserId&&this.meta.phase==='lobby'&&this.meta.mode==='stackga')this.meta.stackMode=d?.stackMode==='normal'?'normal':'items';
         const u = this.users.get(uid);
         if (!u) return;
@@ -1127,6 +1133,7 @@ export class RoomDO{
         // immediately without any ready-gating. CPU will be attached to make it 1:1.
         const soloDuel = (duel && humanCount === 1);
 
+        if(this.meta.mode==='malrang'&&(humanCount<2||humanCount>5))return;
         if (!duel){
           // Co-op usually requires 2+ humans; allow solo for SuhakTokki and SnakeTail.
           const minHumans = (["suhaktokki","snaketail","mathexplorer","math-explorer","dungeonwarden"].includes(this.meta.mode)) ? 1 : 2;
@@ -1316,11 +1323,17 @@ export class RoomDO{
         }
 
         if(this.meta.mode==='mathfront'){const roster=Array.from(this.users.entries()).filter(([id])=>id!==this._cpuUid()).map(([sid,u])=>({sid:String(sid),nick:safeNick(u.nick),seat:u.seat,team:u.team})).sort((a,b)=>a.seat-b.seat);if(roster.length>8||roster.length<2||roster.length%2)return;this.mf={roster:roster.map(p=>({...p,team:p.team==='red'?'red':'blue'})),host:roster[0].sid,latest:null,rates:{}};this.mf.startPayload={mode:'mathfront',serverRelease:'20261012-verified-games-v9',roster:this.mf.roster,host:this.mf.host,seed:Math.floor(Math.random()*0xffffffff),startedAt:now(),serverNow:now(),remainingMs:180000,endsAt:now()+180000};this.mf.startPayload.matchId='mf:'+this.mf.startPayload.startedAt+':'+this.mf.startPayload.seed;this.mf.endTimer=setTimeout(()=>this._finishMathfront(),180000);}
+        if(this.meta.mode==='malrang'){
+          const roster=Array.from(this.users,([sid,u])=>({sid:String(sid),nick:safeNick(u.nick)}));
+          this.ml=createMalrang(roster,String(uid));this.ml.mode=this.meta.malrangMode==='hard'?'hard':'normal';
+          const match=this.ml;match.timer=setTimeout(()=>{if(this.ml===match&&!match.go&&!match.ended)this._finishMalrang(null,'참가자 연결 시간 초과');},25000);
+        }
         this.meta.phase = "playing";
         if(['dungeonwarden'].includes(this.meta.mode))this._startDungeon();
         this.meta.status = "playing";
         this._scheduleLobbyUpdate();
-        if(this.meta.mode==='mathfront'){this._broadcast('started',{mode:'mathfront',startPayload:this.mf.startPayload,protocolVersion:PROTOCOL_VERSION});}else if (this.meta.mode === "suhaktokki"){
+        if(this.meta.mode==='malrang'){this._broadcast('started',{mode:'malrang',startPayload:malrangPublic(this.ml),protocolVersion:PROTOCOL_VERSION});}
+        else if(this.meta.mode==='mathfront'){this._broadcast('started',{mode:'mathfront',startPayload:this.mf.startPayload,protocolVersion:PROTOCOL_VERSION});}else if (this.meta.mode === "suhaktokki"){
           this._broadcast("started", { mode: this.meta.mode, startPayload: skStartPayload, protocolVersion:PROTOCOL_VERSION });
         } else if (this.meta.mode === "mathexplorer" || this.meta.mode === "math-explorer"){
           this._broadcast("started", { mode: this.meta.mode, startPayload: mxStartPayload, protocolVersion:PROTOCOL_VERSION });
@@ -1369,6 +1382,30 @@ export class RoomDO{
         if(t==='dw_input'){const input=d.input||{};this.dw.input(uid,{mx:input.mx,my:input.my,aimX:input.aimX,aimY:input.aimY,attack:!!input.attack,special:!!input.special,sprint:!!input.sprint,block:!!input.block});}
         if(t==='dw_command'){const c=d.command||{},allowed=['interact','answer','drop','swap','clone','attack','spawn','follow','place','fillRoom','startRaid','possess','bossSkill','order'];if(!allowed.includes(c.action))return;const clean={};for(const k of ['action','target','targetId','slot','room','type','tier','x','y','aimX','aimY','skill','answer','entity','special','id'])if(c[k]===null||['string','number','boolean'].includes(typeof c[k]))clean[k]=typeof c[k]==='string'?c[k].slice(0,100):c[k];delete clean.id;this.dw.command(uid,clean);}return;
       }
+      if(['ml_sync','ml_loaded','ml_input','ml_world','ml_forfeit'].includes(t)){
+        const m=this.ml;if(this.meta.mode!=='malrang'||this.meta.phase!=='playing'||!m||m.ended||!m.roster.some(p=>p.sid===String(uid)))return;
+        if(t==='ml_forfeit'){this._finishMalrang(null,'참가자가 경기를 종료했습니다.');return;}
+        if(t==='ml_sync'){this._send(ws,'ml_start',malrangPublic(m));if(m.go){this._send(ws,'ml_go',{matchId:m.matchId,remainingMs:m.endsAt?Math.max(0,m.endsAt-now()):null});if(m.latest)this._send(ws,'ml_world',m.latest);}return;}
+        if(d?.matchId!==m.matchId)return;
+        if(t==='ml_loaded'){m.ready.add(String(uid));if(!m.go&&m.ready.size===m.roster.length){m.go=true;clearTimeout(m.timer);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null});}return;}
+        if(!m.go)return;
+        if(m.endsAt&&now()>=m.endsAt){this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');return;}
+        if(t==='ml_input'){
+          if(String(uid)===m.host)return;const input=cleanMalrangInput(d);if(!input)return;
+          const stamp=now();const rate=m.rates.get(uid)||{move:0,window:stamp,count:0};if(stamp-rate.window>=1000){rate.window=stamp;rate.count=0;}if(rate.count>=100&&['move','down'].includes(input.kind))return;if(input.kind==='move'&&stamp-rate.move<25)return;if(input.kind==='move')rate.move=stamp;rate.count++;m.rates.set(uid,rate);
+          const host=this.userSockets.get(m.host);if(host)this._send(host,'ml_input',{matchId:m.matchId,sid:String(uid),...input});return;
+        }
+        if(t==='ml_world'&&String(uid)===m.host){
+          if(now()-m.lastWorld<60&&!d.finish)return;
+          const v=validateMalrangWorld(m,d);if(!v)return;
+          if(now()-m.lastWorld<60&&!v.winner)return;
+          m.lastWorld=now();m.serial=v.serial;m.latest={matchId:m.matchId,groups:v.groups,serial:v.serial,gearAngle:v.gearAngle};
+          for(const [sock,pid] of this.sockets)if(String(pid)!==m.host)this._send(sock,'ml_world',m.latest);
+          if(v.winner)this._finishMalrang(v.winner);return;
+        }return;
+      }
+      // Malrang accepts only its own gameplay namespace. Common lobby/chat handlers run above.
+      if(this.meta.mode==='malrang'&&/^(sk_|mx_|mf_|dw_|da_|tg_|pb_|st_|sc_|duel_|sg_)/.test(t))return;
       // ----- SuhakTokki relay (generic packet) -----
       if (t === "sk_msg"){
         if (this.meta.phase !== "playing") return;
@@ -2450,6 +2487,7 @@ export class RoomDO{
 
       this._presenceClear(uid, this.meta.roomId);
       const u = this.users.get(uid);
+      if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._finishMalrang(null,'참가자가 퇴장하여 경기가 종료되었습니다.');
       this.users.delete(uid);
 
       this._recalcHost();
@@ -3626,6 +3664,11 @@ export class RoomDO{
       if(this.dw.game.result){const result=this.dw.game.result;this._broadcast('result',{mode:this.meta.mode,done:true,...result});this._stopDungeon();this._endAndBackToLobby(3000);}
     }catch(error){console.error('Dungeon room tick',error);this._stopDungeon();this._broadcast('system',{text:'던전 연결이 종료되었습니다. 방에서 다시 시작해 주세요.'});this._endAndBackToLobby(0);}},1000/30);
   }
+  _finishMalrang(winnerSid,reason=''){
+    const m=this.ml;if(!m||m.ended)return;m.ended=true;clearTimeout(m.timer);
+    const winner=m.roster.find(p=>p.sid===winnerSid);const out={matchId:m.matchId,winnerSid:winner?.sid||null,winnerNick:winner?.nick||'',reason};
+    this._broadcast('ml_end',out);this._broadcast('result',{...out,mode:'malrang',done:true});this._endAndBackToLobby(4500);
+  }
   _endAndBackToLobby(delayMs){
     // Several clients may report the same shared game end nearly simultaneously.
     // Schedule exactly one reset/backToRoom broadcast for the room.
@@ -3636,6 +3679,7 @@ export class RoomDO{
       if(mathfrontId&&this.mf?.startPayload?.matchId!==mathfrontId)return;
       if(mathfrontId)this._mfLastMatchId=mathfrontId;
       this._stopDungeon();
+      if(this.ml){clearTimeout(this.ml.timer);this.ml=null;}
       if(this.mf){clearTimeout(this.mf.endTimer);this.mf=null;}
       this.meta.phase = "lobby";
       this.meta.status = "waiting";

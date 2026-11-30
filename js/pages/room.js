@@ -319,8 +319,8 @@ function setupBgm(audioElId, btnId){
 
   // CPU difficulty (solo duel: 1 human + CPU)
   // Stored locally so the choice persists.
-  const localSoloModes=new Set(["dungeonwarden","mathfront","backrooms3d","soccer","geumchikeo","drawanswer","waterblast","starpaint","stackga","bloomshot","suhaktokki"]);
-  let dungeonMode='arena',dungeonModeWrap=null,dungeonModeSelect=null,bloomModeWrap=null,bloomModeSelect=null;
+  const localSoloModes=new Set(["malrang","dungeonwarden","mathfront","backrooms3d","soccer","geumchikeo","drawanswer","waterblast","starpaint","stackga","bloomshot","suhaktokki"]);
+  let dungeonMode='arena',dungeonModeWrap=null,dungeonModeSelect=null,bloomModeWrap=null,bloomModeSelect=null,mlModeWrap=null,mlModeSelect=null;
   let stackMode='items',stackModeWrap=null,stackModeSelect=null;
   let cpuDifficulty = (localStorage.getItem("cpu_difficulty") || "low").toLowerCase();
   let mathDifficulty = Number(localStorage.getItem("math_explorer_difficulty") || "1") === 2 ? 2 : 1;
@@ -371,6 +371,7 @@ function setupBgm(audioElId, btnId){
       controls.parentElement?.insertBefore(dungeonModeWrap,controls);dungeonModeSelect=dungeonModeWrap.querySelector('select');
       dungeonModeSelect.addEventListener('change',()=>room?.send('dw_mode',{mode:dungeonModeSelect.value}));
       bloomModeWrap=document.createElement('div');bloomModeWrap.style.cssText=stackModeWrap.style.cssText;bloomModeWrap.innerHTML='<span>경기 방식</span><select class="input" aria-label="블룸샷 경기 방식"><option value="solo">개인전</option><option value="team">팀전</option></select>';controls.parentElement?.insertBefore(bloomModeWrap,controls);bloomModeSelect=bloomModeWrap.querySelector('select');bloomModeSelect.onchange=()=>room?.send('battle_mode',{mode:bloomModeSelect.value});
+      mlModeWrap=document.createElement('div');mlModeWrap.style.cssText='display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text)';mlModeWrap.innerHTML='<span>말랑 라이프 · 난이도</span><select class="input" aria-label="말랑 라이프 난이도"><option value="normal">일반 모드</option><option value="hard">하드 모드 · 3분</option></select>';controls.parentElement?.insertBefore(mlModeWrap,controls);mlModeSelect=mlModeWrap.querySelector('select');mlModeSelect.onchange=()=>room?.send('ml_mode',{mode:mlModeSelect.value});
       cpuDiffWrap = wrap;
       cpuDiffSelect = wrap.querySelector('#cpuDiffSel');
       if (cpuDiffSelect){
@@ -421,6 +422,7 @@ function setupBgm(audioElId, btnId){
   };
 
   const BRIEFING_FLOW = {
+    malrang: "색 배정 → 내 색 드래그 → 6개 합체",
     bloomshot: "정령·맵 선택 → 이동·조준 → 발사 → 최후의 생존자",
     starpaint: "색칠 점령 → 아이템 견제 → 3R 보스전 → 최종 집계",
     stackga: "블록 배치 → 줄 삭제 → 상대 압박",
@@ -436,6 +438,7 @@ function setupBgm(audioElId, btnId){
   };
 
   const BRIEFING_TIP = {
+    malrang: "낱개만 흡수할 수 있어요. 뭉친 말랑이는 벽에 부딪혀 나눠 보세요.",
     bloomshot: "바람을 보고 파워를 조절하세요. 회복은 턴을 소모하지 않으며, 파괴된 지형 아래로 떨어지면 추가 피해를 받습니다.",
     starpaint: "밟은 블록은 내 색으로 덮어쓸 수 있고, 파괴된 블록은 점수에 포함되지 않습니다.",
     stackga: "연속 삭제를 노리되 빈틈이 너무 높아지지 않게 관리하세요.",
@@ -580,7 +583,7 @@ function updatePreview(modeId){
   // 기존 레지스트리 정보만 이용하는 클라이언트 전용 브리핑 영역.
   try{
     if (previewEls.modeBadge){
-      const kind = meta?.type === "duel" ? "대결" : "협동";
+      const kind = meta?.type === "duel" || gameId==='malrang' ? "대결" : "협동";
       const maxPlayers = Math.max(1, Number(meta?.maxClients || 4));
       previewEls.modeBadge.textContent = `${kind} · 최대 ${maxPlayers}인`;
     }
@@ -1147,6 +1150,15 @@ function updatePreview(modeId){
     const srcWin = e.source;
     const duelWin = (()=>{ try{ return duel?.iframeEl?.contentWindow || null; }catch(_){ return null; } })();
     const fromMain = !!(duelWin && srcWin === duelWin);
+    if(String(d.type||'').startsWith('ml_')){
+      if(activeGameId!=='malrang')return;
+      if(!fromMain||e.origin!==location.origin||d.gameId!=='malrang')return;
+      if(d.type==='ml_quit'){if(coop.practice)exitGameFullscreen();else room.send('ml_forfeit',{});return;}
+      if(coop.practice)return;
+      if(d.type==='ml_ready'){room.send('ml_sync',{});return;}
+      if(['ml_loaded','ml_input','ml_world'].includes(d.type))room.send(d.type,d.payload||{});
+      return;
+    }
     // Dungeon iframe packets are restricted to the active same-origin game frame.
     const dungeonModes=['dungeonwarden'];
     const activeDungeon=coop.active&&!coop.practice&&dungeonModes.includes(String(coop?.meta?.id||''));
@@ -2417,18 +2429,20 @@ if(lobbyTeamMode(state)){
  }
  if(isHost&&state.phase==='lobby'&&humanCount===1&&localSoloModes.has(modeId)){canStart=true;startText='싱글 AI 연습 시작';startAction='practice';reason='';}
 
+ if(modeId==='malrang'&&isHost&&state.phase==='lobby'&&humanCount===1){canStart=true;startText='혼자 시작 · 보스 도전';startAction='practice';reason='';}
  els.startBtn.disabled = !canStart;
 els.startBtn.dataset.action = startAction;
 els.startBtn.textContent = startText;
 els.startBtn.title = canStart ? startText : reason;
 
+  if(mlModeWrap){mlModeWrap.style.display=modeId==='malrang'&&state.phase==='lobby'?'flex':'none';mlModeSelect.disabled=!isHost||state.phase!=='lobby';mlModeSelect.value=state.malrangMode||'normal';}
   if(bloomModeWrap){bloomModeWrap.style.display=['bloomshot','waterblast','starpaint'].includes(modeId)&&state.phase==='lobby'?'flex':'none';bloomModeSelect.disabled=!isHost||state.phase!=='lobby';bloomModeSelect.value=state.battleMode||'solo';}
   if(dungeonModeWrap){dungeonModeWrap.style.display=modeId==='dungeonwarden'&&state.phase==='lobby'?'flex':'none';dungeonModeSelect.disabled=!isHost||state.phase!=='lobby';dungeonModeSelect.value=dungeonMode;}
   if(stackModeWrap){stackModeWrap.style.display=modeId==='stackga'&&(phase==='lobby'||!document.body.classList.contains('in-game'))?'flex':'none';stackModeSelect.disabled=!isHost||state.phase!=='lobby';stackModeSelect.value=stackMode;}
   // Show CPU difficulty only when host starts a solo duel in lobby.
   try{
     if (cpuDiffWrap){
-      const showCpuDiff = !!(isHost && state.phase === "lobby" && (isDuel || localSoloModes.has(modeId)) && modeId !== "drawanswer" && humanCount === 1);
+      const showCpuDiff = !!(isHost && state.phase === "lobby" && (isDuel || localSoloModes.has(modeId)) && modeId !== "drawanswer" && modeId !== "malrang" && humanCount === 1);
       cpuDiffWrap.style.display = showCpuDiff ? "flex" : "none";
       if (cpuDiffSelect) cpuDiffSelect.value = cpuDifficulty;
     }
@@ -3163,6 +3177,7 @@ function startCoopEmbed(meta){
     duel.iframeEl.onload = ()=>{
       coop.iframeLoaded = true;
       installMobileGameTouchGuard(duel.iframeEl);
+      if(meta?.id==='malrang'){room.send('ml_sync',{});return;}
       sendCoopBridgeInit();
       if(meta?.id === 'backrooms3d'){
         setTimeout(()=>{
@@ -3207,7 +3222,7 @@ function startCoopPractice(meta){
 
   const practiceEmbedSep = String(meta.embedPath||'').includes('?') ? '&' : '?';
   const practiceTeam=room?.state?.players?.get(mySessionId)?.team||'blue';
-  const src = `${meta.embedPath}${practiceEmbedSep}embed=1&practice=1&team=${encodeURIComponent(practiceTeam)}&battleMode=${encodeURIComponent(room?.state?.battleMode||'solo')}&dungeonMode=${encodeURIComponent(room?.state?.dungeonMode||'arena')}&cpu=${encodeURIComponent(cpuDifficulty)}&stackMode=${stackMode}&embedGame=${encodeURIComponent(meta.id)}&_m=${Date.now()}`;
+  const src = `${meta.embedPath}${practiceEmbedSep}embed=1&practice=1${meta.id==='malrang'?'&malrangMode='+encodeURIComponent(room?.state?.malrangMode||'normal'):''}&team=${encodeURIComponent(practiceTeam)}&battleMode=${encodeURIComponent(room?.state?.battleMode||'solo')}&dungeonMode=${encodeURIComponent(room?.state?.dungeonMode||'arena')}&cpu=${encodeURIComponent(cpuDifficulty)}&stackMode=${stackMode}&embedGame=${encodeURIComponent(meta.id)}&_m=${Date.now()}`;
   if (duel.iframeEl){
     duel.iframeEl.onload = ()=>{
       coop.iframeLoaded = true;
@@ -3466,6 +3481,9 @@ try{
 
       room.onMessage('dw_mode',m=>{dungeonMode=['arena','arena-team','dungeon'].includes(m?.mode)?m.mode:'arena';if(dungeonModeSelect)dungeonModeSelect.value=dungeonMode;});
       room.onMessage('stack_mode',(m)=>{stackMode=m?.stackMode==='normal'?'normal':'items';if(stackModeSelect)stackModeSelect.value=stackMode;});
+      for(const type of ['ml_start','ml_go','ml_input','ml_world','ml_end'])room.onMessage(type,m=>{
+        if(coop.active&&!coop.practice&&coop.meta?.id==='malrang')postToMain({type,payload:type==='ml_start'?{...m,self:mySessionId}:m});
+      });
       room.onMessage("started", (m)=> {
         if(m?.stackMode==='normal'||m?.stackMode==='items')stackMode=m.stackMode;
         try{ enterGameFullscreen(); }catch(_){ }
@@ -3835,7 +3853,7 @@ try{
         try{ stopGameBgm(); }catch(_){ }
         // StarPaint/Bloomshot/Slime Arena own their result presentation.
         const activeEmbeddedId=String(coop?.meta?.id||room?.state?.mode||'');
-        const starpaintResultActive=[r?.mode,activeEmbeddedId].some(id=>id==='starpaint'||id==='waterblast'||id==='bloomshot'||id==='mathfront');
+        const starpaintResultActive=[r?.mode,activeEmbeddedId].some(id=>id==='malrang'||id==='starpaint'||id==='waterblast'||id==='bloomshot'||id==='mathfront');
         if (!starpaintResultActive) showResultOverlay(r);
         // Let embedded games show their own win/lose overlay too.
         postToAllIframes({ type: "duel_result", payload: r });
