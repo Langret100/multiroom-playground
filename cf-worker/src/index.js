@@ -1385,9 +1385,9 @@ export class RoomDO{
       if(['ml_sync','ml_loaded','ml_input','ml_world','ml_forfeit'].includes(t)){
         const m=this.ml;if(this.meta.mode!=='malrang'||this.meta.phase!=='playing'||!m||m.ended||!m.roster.some(p=>p.sid===String(uid)))return;
         if(t==='ml_forfeit'){this._finishMalrang(null,'참가자가 경기를 종료했습니다.');return;}
-        if(t==='ml_sync'){this._send(ws,'ml_start',malrangPublic(m));if(m.go){this._send(ws,'ml_go',{matchId:m.matchId,remainingMs:m.endsAt?Math.max(0,m.endsAt-now()):null});if(m.latest)this._send(ws,'ml_world',m.latest);}return;}
+        if(t==='ml_sync'){this._send(ws,'ml_start',malrangPublic(m));if(m.go){this._send(ws,'ml_go',{matchId:m.matchId,remainingMs:m.endsAt?Math.max(0,m.endsAt-now()):null,wireVersion:m.wireVersion||1});if(m.latest)this._send(ws,'ml_world',m.latest);}return;}
         if(d?.matchId!==m.matchId)return;
-        if(t==='ml_loaded'){m.ready.add(String(uid));if(!m.go&&m.ready.size===m.roster.length){m.go=true;clearTimeout(m.timer);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null});}return;}
+        if(t==='ml_loaded'){m.ready.add(String(uid));if(d.wireVersion===2)m.compactReady.add(String(uid));if(!m.go&&m.ready.size===m.roster.length){m.go=true;m.wireVersion=m.compactReady.size===m.roster.length?2:1;clearTimeout(m.timer);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null,wireVersion:m.wireVersion});}return;}
         if(!m.go)return;
         if(m.endsAt&&now()>=m.endsAt){this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');return;}
         if(t==='ml_input'){
