@@ -24,7 +24,7 @@ const extraItems={};for(const name of ['speed','range','bomb','bonus','potion','
 const walkImages=Object.fromEntries(['red','silver','gold','pink'].map(name=>{const image=new Image();image.src='assets/walk-v22/'+name+'.webp';return [name,image];}));
 let CHAR_META=null,WORLD_META=null,charImg=new Image(),worldImg=new Image(),potionImg=new Image(),townImg=new Image(),assetsReady=false;
 async function loadAssets(){try{const [c,w]=await Promise.all([fetch('assets/characters.json').then(r=>r.json()),fetch('assets/garden-v8.json').then(r=>r.json())]);CHAR_META=c;WORLD_META=w;await Promise.all([new Promise((res,rej)=>{charImg.onload=res;charImg.onerror=rej;charImg.src='assets/characters.webp'}),new Promise((res,rej)=>{worldImg.onload=res;worldImg.onerror=rej;worldImg.src='assets/garden-v8.webp'}),new Promise((res,rej)=>{potionImg.onload=res;potionImg.onerror=rej;potionImg.src='assets/removal-potion-v8.webp'})]);await new Promise((res,rej)=>{townImg.onload=res;townImg.onerror=rej;townImg.src='assets/town-v13.webp'});await Promise.allSettled([...Object.values(extraItems),...Object.values(walkImages),knockoutImg,shieldFxImg,slimeAtlasImg].map(img=>img.decode()));assetsReady=true;buildHudIcons()}catch(e){console.error(e);statusEl.textContent='에셋 로드 실패'}}loadAssets();
-const bridge={ready:false,sid:'',seat:0,isHost:false,hostSid:'',nick:'Player',players:[],battleMode:'solo'};const input={l:false,r:false,u:false,d:false,bombSeq:0,mashSeq:0,potionSeq:0,pushSeq:0,pushFace:"d"};let lastBombDown=false,lastPotionDown=false,lastPushDown=false,lastSent=0,lastMashAt=0,world=null,remoteWorld=null,finishSent=false,lastFrame=performance.now(),acc=0,simNow=0;
+const bridge={ready:false,sid:'',seat:0,isHost:false,hostSid:'',nick:'Player',players:[],battleMode:'solo'};const input={l:false,r:false,u:false,d:false,bombSeq:0,potionSeq:0,pushSeq:0,pushFace:"d"};let lastBombDown=false,lastPotionDown=false,lastPushDown=false,lastSent=0,world=null,remoteWorld=null,finishSent=false,lastFrame=performance.now(),acc=0,simNow=0;
 function post(type,obj={}){if(window.SoloAI?.active&&type!=='bridge_ready'&&!/quit|over|exit|end/.test(type))return;try{parent.postMessage(Object.assign({type,gameId:GAME},obj),'*')}catch(_){}}
 function hash(s){let h=2166136261>>>0;for(const ch of String(s)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}function rng(seed){return()=>((seed=Math.imul(seed^seed>>>15,1|seed),seed^=seed+Math.imul(seed^seed>>>7,61|seed),((seed^seed>>>14)>>>0)/4294967296))}
 function key(x,y){return x+','+y}function clamp(v,a,b){return Math.max(a,Math.min(b,v))}function roster(){return (bridge.players||[]).slice().sort((a,b)=>Number(a.seat??99)-Number(b.seat??99)).slice(0,4)}const spawns=[[1,1],[15,12],[15,1],[1,12]];function freshSeed(){try{const a=new Uint32Array(1);crypto.getRandomValues(a);return(a[0]^Date.now())>>>0}catch(_){return hash(Date.now()+'|'+Math.random()+'|'+bridge.sid)}}
@@ -33,7 +33,7 @@ function makeWorld(seedOverride){
  for(const[sx,sy]of spawns)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(Math.abs(dx)+Math.abs(dy)<=1)clear.add(key(sx+dx,sy+dy));
  const crateCellAllowed=(x,y)=>!isWall(x,y)&&!clear.has(key(x,y))&&!isWall(x,y+1);
  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const mx=W-1-x,my=H-1-y;if(!crateCellAllowed(x,y)||!crateCellAllowed(mx,my))continue;if(y*W+x>my*W+mx)continue;if(R()<.76){crates[key(x,y)]=1;crates[key(mx,my)]=1}}
- const players={};rs.forEach((p,i)=>{const q=spawns[i];players[String(p.sessionId)]={sid:String(p.sessionId),nick:String(p.nick||'Player').slice(0,18),seat:Number(p.seat??i),team:p.team==='red'?'red':'blue',x:q[0]+.5,y:q[1]+.5,alive:true,bubbled:false,bubbleUntil:0,dizzyUntil:0,mash:0,speed:3.05,range:2,maxBombs:1,bombs:0,kos:0,lastHitBy:'',face:'d',moving:false,pushUntil:0,potions:0,rescueUntil:0,stuckColor:'blue'}});
+ const players={};rs.forEach((p,i)=>{const q=spawns[i];players[String(p.sessionId)]={sid:String(p.sessionId),nick:String(p.nick||'Player').slice(0,18),seat:Number(p.seat??i),team:p.team==='red'?'red':'blue',x:q[0]+.5,y:q[1]+.5,alive:true,bubbled:false,bubbleUntil:0,dizzyUntil:0,speed:3.05,range:2,maxBombs:1,bombs:0,kos:0,lastHitBy:'',face:'d',moving:false,pushUntil:0,potions:0,rescueUntil:0,stuckColor:'blue'}});
  const startAt=gameNow()+1800;
  return {v:4,teamBattle:bridge.battleMode==='team',winnerTeam:null,roundId:bridge.sid+':'+seed+':'+startAt,mapSeed:seed,stateSeq:0,serverNow:gameNow(),startAt,endAt:startAt+ROUND_MS,players,crates,items:{},bombs:[],fx:[],seq:1,ended:false,winnerSid:'',winnerSeat:0};
 }
@@ -60,7 +60,7 @@ function tryPush(p,dx,dy){
 function pushBomb(p,face){const v=({l:[-1,0],r:[1,0],u:[0,-1],d:[0,1]})[face||p.face]||[0,1];return tryPush(p,...v);}
 function pressPush(){
  const p=world?.players?.[bridge.sid];if(!p?.alive||world.ended)return;
- if(p.bubbled){mash();return;}if(p.dizzyUntil>gameNow())return;
+ if(p.bubbled||p.dizzyUntil>gameNow())return;
  input.pushFace=input.l?'l':input.r?'r':input.u?'u':input.d?'d':p.face;
  input.pushSeq++;actionPacket();
 }
@@ -115,32 +115,128 @@ function explode(b,now){
  for(const other of world.bombs)if(other.at>now&&tiles.some(([x,y])=>x===other.x&&y===other.y))other.at=now;
 }
 function allies(a,b){return !!world?.teamBattle&&!!a&&!!b&&a.team===b.team;}
-function beginKnockout(p,now,killerSid=''){if(!p.alive||p.dizzyUntil>now)return;p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.dizzyUntil=now+DIZZY_MS;p.moving=false;p.pushUntil=0;p.placeUntil=0;if(killerSid)p.lastHitBy=killerSid;}
-function knockoutNow(p,now){if(!p.alive)return;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.mash=0;p.alive=false;p.moving=false;p.pushUntil=0;p.placeUntil=0;const killer=world.players[p.lastHitBy];if(killer&&killer.sid!==p.sid&&!allies(killer,p))killer.kos++;}
+function beginKnockout(p,now,killerSid=''){if(!p.alive||p.dizzyUntil>now)return;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=now+DIZZY_MS;p.moving=false;p.pushUntil=0;p.placeUntil=0;if(killerSid)p.lastHitBy=killerSid;}
+function knockoutNow(p,now){if(!p.alive)return;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.alive=false;p.moving=false;p.pushUntil=0;p.placeUntil=0;const killer=world.players[p.lastHitBy];if(killer&&killer.sid!==p.sid&&!allies(killer,p))killer.kos++;}
 function itemPick(p){if(!p.alive||p.bubbled||p.dizzyUntil>simNow)return;const k=key(Math.floor(p.x),Math.floor(p.y)),it=world.items[k];if(!it)return;if(!Object.hasOwn(extraItems,it)){delete world.items[k];return;}if(it==='potion'&&p.potions>=1)return;const atCap=it==='speed'?p.speed>=5.2:it==='range'?p.range>=7:it==='bomb'?p.maxBombs>=6:false;p.pickupAtCap=atCap;delete world.items[k];if(it==='speed')p.speed=Math.min(5.2,p.speed+.35);if(it==='range')p.range=Math.min(7,p.range+1);if(it==='bomb'||it==='bonus')p.maxBombs=Math.min(6,p.maxBombs+1);if(it==='bonus'){p.speed=Math.min(5.2,p.speed+.35);p.range=Math.min(7,p.range+1);}if(it==='shield')p.shield=1;if(it==='maxpower')p.range=7;p.pickupKind=it;p.pickupSerial=(p.pickupSerial||0)+1;if(it==='potion')p.potions=1;}
+// CPU navigation uses the same blast geometry and fuse timing as the match.
+// All planning is local to practice mode; safety is never randomized.
+const botDirs=[[1,0,'r'],[-1,0,'l'],[0,1,'d'],[0,-1,'u']];
 const slimeBotBrains=new Map();
+function botBlastTiles(b,crates){
+ const tiles=[[b.x,b.y]];
+ for(const [dx,dy] of botDirs)for(let n=1;n<=b.range;n++){
+  const x=b.x+dx*n,y=b.y+dy*n;if(isWall(x,y))break;
+  tiles.push([x,y]);if(crates[key(x,y)])break;
+ }
+ return tiles;
+}
+function botHazards(w,p,now,extra=null){
+ const hazards=new Map(),crates={...w.crates},bombs=w.bombs.map(b=>({...b}));if(extra)bombs.push({...extra});
+ const add=(tiles,at,until,owner)=>{if(owner!==p.sid&&w.teamBattle&&w.players[owner]?.team===p.team)return;for(const [x,y]of tiles){const k=key(x,y);let spans=hazards.get(k);if(!spans)hazards.set(k,spans=[]);spans.push([at,until]);}};
+ for(const f of w.fx)if(f.until>now)add(f.tiles,now,f.until,f.owner);
+ while(bombs.length){
+  const at=Math.max(now,Math.min(...bombs.map(b=>b.at)));
+  let i;while((i=bombs.findIndex(b=>b.at<=at))!==-1){
+   const b=bombs.splice(i,1)[0],tiles=botBlastTiles(b,crates);add(tiles,at,at+560,b.owner);
+   for(const [x,y]of tiles){delete crates[key(x,y)];for(const q of bombs)if(q.x===x&&q.y===y)q.at=Math.min(q.at,at);}
+  }
+ }
+ return hazards;
+}
+function botPaths(w,p,now,extra=null){
+ const hazards=botHazards(w,p,now,extra),sx=Math.floor(p.x),sy=Math.floor(p.y),start=key(sx,sy),speed=Math.max(1,p.speed),step=1000/speed;
+ const occupied=new Set(w.bombs.map(b=>key(b.x,b.y)));if(extra)occupied.add(key(extra.x,extra.y));
+ const risk=(k,from,to)=>!!hazards.get(k)?.some(([a,b])=>a<=to+190&&b>=now);
+ const stable=k=>!hazards.get(k)?.some(([,b])=>b>=now);
+ const queue=[{x:sx,y:sy,k:start,at:now,route:[]}],seen=new Set([start]);
+ for(let i=0;i<queue.length;i++){
+  const cur=queue[i];for(const [dx,dy]of botDirs){
+   const x=cur.x+dx,y=cur.y+dy,k=key(x,y);if(seen.has(k)||isWall(x,y)||w.crates[k]||occupied.has(k))continue;
+   // Account for the first partial tile, plus a conservative turn/alignment margin.
+   const distance=cur.route.length?1:Math.abs(p.x-(x+.5))+Math.abs(p.y-(y+.5));
+   const at=cur.at+Math.max(.12,distance)*step+65,leave=cur.at+Math.max(.12,distance)*step*.65+65;
+   if(risk(cur.k,cur.at,leave)||risk(k,cur.at+Math.max(0,distance-.8)*step,at))continue;
+   seen.add(k);queue.push({x,y,k,at,route:[...cur.route,{x,y}]});
+  }
+ }
+ return {hazards,stable,queue};
+}
+function botEscape(w,p,now,extra=null){
+ const {queue,stable}=botPaths(w,p,now,extra);return queue.find(n=>n.route.length&&stable(n.k))?.route||null;
+}
+function botUtility(w,p,n,enemy,bot){
+ const item=w.items[n.k],useful=item==='potion'?(!p.potions?28:0):item==='shield'?(!p.shield?22:0):item==='speed'?p.speed<5.2?19:0:item==='range'||item==='maxpower'?p.range<7?18:0:item==='bomb'?p.maxBombs<6?12:0:item==='bonus'?24:0;
+ const tiles=botBlastTiles({x:n.x,y:n.y,range:p.range},w.crates);
+ const crates=tiles.reduce((s,[x,y])=>s+Number(!!w.crates[key(x,y)]),0),hit=enemy&&!enemy.bubbled&&tiles.some(([x,y])=>x===Math.floor(enemy.x)&&y===Math.floor(enemy.y));
+ const distance=enemy?Math.abs(n.x+.5-enemy.x)+Math.abs(n.y+.5-enemy.y):0;
+ const near=enemy?.bubbled?36-distance*5:-distance*2.8;
+ const threat=hit?(SoloAI.difficulty==='low'?18:SoloAI.difficulty==='mid'?25:32):0,visited=bot.recent?.includes(n.k)?3:0;
+ return useful+crates*3+threat+near-n.route.length*.85-visited;
+}
+function botSteer(p,inp,waypoint){
+ inp.l=inp.r=inp.u=inp.d=false;if(!waypoint)return true;
+ const dx=waypoint.x+.5-p.x,dy=waypoint.y+.5-p.y;
+ if(Math.abs(dx)<=.09&&Math.abs(dy)<=.09)return true;
+ // Finish centering the old corridor before turning into the next one.
+ const tx=Math.floor(p.x),ty=Math.floor(p.y);
+ if(waypoint.x!==tx&&Math.abs(p.y-(ty+.5))>.09)inp[p.y<ty+.5?'d':'u']=true;
+ else if(waypoint.y!==ty&&Math.abs(p.x-(tx+.5))>.09)inp[p.x<tx+.5?'r':'l']=true;
+ else if(Math.abs(dx)>=Math.abs(dy))inp[dx>0?'r':'l']=true;else inp[dy>0?'d':'u']=true;
+ inp.moveAxis=inp.l||inp.r?'x':'y';return false;
+}
 function localSlimeBots(now){
- const out={};if(!world)return out;for(const p of Object.values(world.players)){
+ const out={};if(!world||world.ended||now<world.startAt)return out;
+ for(const p of Object.values(world.players)){
   if(!SoloAI.isBot(p.sid))continue;
-  let bot=slimeBotBrains.get(p.sid);if(!bot){bot={brain:SoloAI.brain(hash(p.sid)),input:{bombSeq:0,mashSeq:0,potionSeq:0}};p.speed=Math.min(5.2,3.05*SoloAI.config.speed);slimeBotBrains.set(p.sid,bot);}
-  if(bot.brain.ready(now)){
-   const b=bot.brain,inp=bot.input,tx=Math.floor(p.x),ty=Math.floor(p.y),me=world.players[bridge.sid];
-   inp.l=inp.r=inp.u=inp.d=false;
-   const danger=(x,y)=>world.bombs.some(q=>Math.abs(q.x-x)+Math.abs(q.y-y)<=q.range+1&&(q.x===x||q.y===y));
-   const choices=[[1,0,'r'],[-1,0,'l'],[0,1,'d'],[0,-1,'u']].filter(([dx,dy])=>!isWall(tx+dx,ty+dy)&&!world.crates[key(tx+dx,ty+dy)]&&!bombAt(tx+dx,ty+dy));
-   const score=c=>{const x=tx+c[0],y=ty+c[1];return (danger(x,y)?50:0)+Math.hypot(x-(me?.x||8),y-(me?.y||7))+bot.brain.random()*3;};
-   const ranked=choices.map(c=>({c,score:score(c)})).sort((a,b)=>a.score-b.score);choices.splice(0,choices.length,...ranked.map(v=>v.c));
-   const chosen=b.mistake?choices[Math.floor(b.random()*choices.length)]:choices[0];if(chosen)inp[chosen[2]]=true;
-   const crateNear=[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>world.crates[key(tx+dx,ty+dy)]);
-   if(!b.mistake&&!danger(tx,ty)&&choices.length&&(crateNear||(me&&Math.hypot(me.x-p.x,me.y-p.y)<3)))inp.bombSeq++;
-   if(p.bubbled&&!b.mistake)inp.mashSeq+=SoloAI.difficulty==='low'?1:SoloAI.difficulty==='mid'?2:3;
-   if(!b.mistake&&(p.bubbled||p.dizzyUntil>now)&&p.potions)inp.potionSeq++;
-  }out[p.sid]=bot.input;
- }return out;
+  let bot=slimeBotBrains.get(p.sid);
+  if(!bot||bot.round!==world.roundId){
+   bot={round:world.roundId,input:{bombSeq:Number(p._bombSeq)||0,potionSeq:Number(p._potionSeq)||0},route:[],recent:[],nextPlan:0,lastAttack:0,signature:'',goal:null};
+   // Low difficulty reacts slower tactically, not so slowly that basic escape is impossible.
+   p.speed=Math.max(p.speed,3.05);slimeBotBrains.set(p.sid,bot);
+  }
+  const inp=bot.input;out[p.sid]=inp;inp.l=inp.r=inp.u=inp.d=false;
+  if(!p.alive)continue;
+  if(p.bubbled||p.dizzyUntil>now){bot.route=[];bot.goal=null;bot.nextPlan=0;if(p.potions&&inp.potionSeq<=Number(p._potionSeq||0))inp.potionSeq++;continue;}
+  const tx=Math.floor(p.x),ty=Math.floor(p.y),here=key(tx,ty);
+  const enemy=Object.values(world.players).filter(q=>q.alive&&q.sid!==p.sid&&!allies(p,q)).sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];
+  const signature=world.bombs.map(b=>[b.id,b.x,b.y,b.at,b.range].join(':')).join('|')+'#'+world.fx.map(f=>f.id).join('|');
+  const changed=signature!==bot.signature;bot.signature=signature;
+  const centered=Math.abs(p.x-(tx+.5))<=.09&&Math.abs(p.y-(ty+.5))<=.09;
+  if(bot.route.length&&botSteer(p,inp,bot.route[0])){bot.route.shift();inp.l=inp.r=inp.u=inp.d=false;}
+  if(changed||now>=bot.nextPlan&&(!bot.route.length||centered)){
+   bot.nextPlan=now+(SoloAI.difficulty==='low'?260:SoloAI.difficulty==='mid'?180:120);
+   const paths=botPaths(world,p,now),danger=!paths.stable(here);
+   // Safety preempts pursuit and all attacks, including on low difficulty.
+   if(danger){bot.route=paths.queue.find(n=>n.route.length&&paths.stable(n.k))?.route||paths.queue.at(-1).route;bot.goal=null;}
+   else if(centered){
+    const tiles=botBlastTiles({x:tx,y:ty,range:p.range},world.crates),crate=tiles.some(([x,y])=>world.crates[key(x,y)]),strike=enemy&&!enemy.bubbled&&tiles.some(([x,y])=>Math.floor(enemy.x)===x&&Math.floor(enemy.y)===y);
+    const pace=SoloAI.difficulty==='low'?1100:SoloAI.difficulty==='mid'?650:350;
+    const canApproach=enemy&&paths.queue.some(n=>paths.stable(n.k)&&(Math.hypot(n.x+.5-enemy.x,n.y+.5-enemy.y)<1.2||(!enemy.bubbled&&botBlastTiles({x:n.x,y:n.y,range:p.range},world.crates).some(([x,y])=>x===Math.floor(enemy.x)&&y===Math.floor(enemy.y)))));
+    const distance=enemy?Math.abs(tx+.5-enemy.x)+Math.abs(ty+.5-enemy.y):Infinity;
+    const forwardCrate=crate&&tiles.some(([x,y])=>world.crates[key(x,y)]&&(!enemy||Math.abs(x+.5-enemy.x)+Math.abs(y+.5-enemy.y)<distance));
+    const canPlant=p.bombs<p.maxBombs&&(p.bombs===0||(strike&&SoloAI.difficulty==='high'));
+    if(canPlant&&!bombAt(tx,ty)&&(strike||(!canApproach&&forwardCrate))&&now-bot.lastAttack>=pace){
+     const extra={x:tx,y:ty,range:p.range,owner:p.sid,at:now+FUSE};
+     const escape=botEscape(world,p,now,extra);
+     if(escape){inp.bombSeq++;bot.lastAttack=now;bot.route=escape;bot.goal=null;bot.nextPlan=now+100;/* place before moving to another tile */ continue;}
+    }
+    if(!bot.route.length||changed){
+     const options=paths.queue.filter(n=>n.route.length&&paths.stable(n.k));
+     let best=null,bestScore=-Infinity;for(const n of options){const score=botUtility(world,p,n,enemy,bot);if(score>bestScore){bestScore=score;best=n;}}
+     if(best){bot.route=best.route;bot.goal=best.k;bot.recent.push(here);if(bot.recent.length>8)bot.recent.shift();}
+     else{bot.route=[];bot.goal=null;}
+    }
+   }else if(!bot.route.length)bot.route=[{x:tx,y:ty}];
+  }
+  botSteer(p,inp,bot.route[0]);
+  const nx=p.x+((inp.r?1:0)-(inp.l?1:0))*p.speed/60,ny=p.y+((inp.d?1:0)-(inp.u?1:0))*p.speed/60;
+  if((Math.floor(nx)!==tx||Math.floor(ny)!==ty)&&world.fx.some(f=>f.until>now&&(f.owner===p.sid||!allies(world.players[f.owner],p))&&f.tiles.some(([x,y])=>x===Math.floor(nx)&&y===Math.floor(ny)))){inp.l=inp.r=inp.u=inp.d=false;bot.route=[];bot.nextPlan=now;}
+ }
+ return out;
 }
 function simulate(dt,inputs,now){
- if(window.SoloAI?.active)inputs={...inputs,...localSlimeBots(now)};
  simNow=now;if(!world||world.ended||now<world.startAt)return;
+ if(window.SoloAI?.active)inputs={...inputs,...localSlimeBots(now)};
  for(const p of Object.values(world.players)){
   const inp=inputs[p.sid]||{};
   if(p.bubbled&&now>=p.bubbleUntil)beginKnockout(p,now);
@@ -151,17 +247,11 @@ function simulate(dt,inputs,now){
   const bombSeq=Math.max(0,Number(inp.bombSeq)||0);
   if(bombSeq>Number(p._bombSeq||0)){p._bombSeq=bombSeq;placeBomb(p);}
   const pushSeq=Math.max(0,Number(inp.pushSeq)||0);if(pushSeq>Number(p._pushSeq||0)){p._pushSeq=pushSeq;pushBomb(p,inp.pushFace);}
-  const mashSeq=Math.max(0,Number(inp.mashSeq)||0),previousMash=Number(p._mashSeq||0);p._mashSeq=Math.max(previousMash,mashSeq);
-  if(p.bubbled){
-   p.mash+=Math.min(9,Math.max(0,mashSeq-previousMash));
-   if(now>=p.bubbleUntil){beginKnockout(p,now);}
-   else if(p.mash>=9){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.lastHitBy='';p.immuneUntil=now+650;}
-  }
   itemPick(p);
  }
  // An exposed trapped opponent can be popped by contact; the existing potion
  // remains usable during the final dizzy window.
- for(const p of Object.values(world.players))if(p.alive&&p.bubbled){const q=Object.values(world.players).find(q=>q.sid!==p.sid&&q.alive&&!q.bubbled&&q.dizzyUntil<=now&&Math.hypot(q.x-p.x,q.y-p.y)<.62);if(q){if(allies(q,p)){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.immuneUntil=now+650;p.rescueUntil=now+650;p.lastHitBy='';}else beginKnockout(p,now,q.sid);}}
+ for(const p of Object.values(world.players))if(p.alive&&p.bubbled){const q=Object.values(world.players).find(q=>q.sid!==p.sid&&q.alive&&!q.bubbled&&q.dizzyUntil<=now&&Math.hypot(q.x-p.x,q.y-p.y)<.62);if(q){if(allies(q,p)){p.bubbled=false;p.bubbleUntil=0;p.immuneUntil=now+650;p.rescueUntil=now+650;p.lastHitBy='';}else beginKnockout(p,now,q.sid);}}
  // Process a whole chain in this tick, including slimes made due by another blast.
  let b;while((b=world.bombs.find(b=>b.at<=now))){world.bombs.splice(world.bombs.indexOf(b),1);explode(b,now);}
  world.fx=world.fx.filter(f=>f.until>now);for(const effect of world.fx)hitEffect(effect,now);
@@ -196,37 +286,36 @@ function consumeMoves(p,inp,dt,now){
  }if(!count&&(direction(inp)===''||now-(p._lastMoveAt||0)>180))p.moving=false;
 }
 function inputPacket(){return {...input,seq:++inputSeq,epoch:inputEpoch,roundId:world?.roundId||'',...(!bridge.isHost?{moves:motion.pending.map(f=>f.slice())}:{})};}
-function actionPacket(){if(bridge.ready&&world)post('wb_action',{input:inputPacket()});}
-function mash(){if(world?.players?.[bridge.sid]?.bubbled&&Date.now()-lastMashAt>70){input.mashSeq++;lastMashAt=Date.now();actionPacket();}}
+function actionPacket(){if(bridge.ready&&world&&!bridge.isHost)post('wb_action',{input:inputPacket()});}
 function canUsePotion(p,now=gameNow()){
  return !!(world&&!world.ended&&p?.alive&&p.potions>0&&((p.bubbled&&now<p.bubbleUntil)||p.dizzyUntil>now));
 }
 function usePotion(p,now){
  if(!canUsePotion(p,now))return false;
- p.potions--;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.mash=0;p.lastHitBy='';
+ p.potions--;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.lastHitBy='';
  p.immuneUntil=now+900;p.rescueUntil=now+650;landPlayer(p);return true;
 }
 function pressPotion(){
  if(!canUsePotion(world?.players?.[bridge.sid]))return;
  input.potionSeq++;actionPacket();
 }
-function pressAction(){const p=world?.players?.[bridge.sid];if(!p?.alive||world.ended||gameNow()<world.startAt||p.dizzyUntil>gameNow())return;if(p.bubbled)mash();else{input.bombSeq++;actionPacket();}}
+function pressAction(){const p=world?.players?.[bridge.sid];if(!p?.alive||world.ended||gameNow()<world.startAt||p.dizzyUntil>gameNow())return;if(p.bubbled)return;input.bombSeq++;actionPacket();}
 function acceptInput(sid,raw){
  if(!world?.players?.[sid]||sid===bridge.sid||!raw||raw.roundId!==world.roundId)return;
  const previous=guestInputs[sid],seq=Number(raw.seq||0);if(!Number.isSafeInteger(seq)||(previous&&seq<=previous.seq))return;
  const p=world.players[sid];
- if(p._inputEpoch&&p._inputEpoch!==raw.epoch){p._bombSeq=Number(raw.bombSeq)||0;p._mashSeq=Number(raw.mashSeq)||0;p._potionSeq=Number(raw.potionSeq)||0;p._pushSeq=Number(raw.pushSeq)||0;}
+ if(p._inputEpoch&&p._inputEpoch!==raw.epoch){p._bombSeq=Number(raw.bombSeq)||0;p._potionSeq=Number(raw.potionSeq)||0;p._pushSeq=Number(raw.pushSeq)||0;}
  if(p._inputEpoch!==raw.epoch){p._moveAck=0;p._moveCredit=0;}
  p._inputEpoch=raw.epoch;
  const moves=Array.isArray(raw.moves)?raw.moves.slice(0,120).filter(f=>Array.isArray(f)&&Number.isSafeInteger(f[0])&&f[0]>0&&['','l','r','u','d'].includes(f[1])).map(f=>[f[0],f[1]]).sort((a,b)=>a[0]-b[0]):undefined;
- guestInputs[sid]={...(moves?{moves}:{}),moveAxis:raw.moveAxis==='x'?'x':'y',l:!!raw.l,r:!!raw.r,u:!!raw.u,d:!!raw.d,bombSeq:Math.max(0,Number(raw.bombSeq)||0),mashSeq:Math.max(0,Number(raw.mashSeq)||0),potionSeq:Math.max(0,Number(raw.potionSeq)||0),pushSeq:Math.max(0,Number(raw.pushSeq)||0),pushFace:["u","d","l","r"].includes(raw.pushFace)?raw.pushFace:p.face,seq,epoch:raw.epoch,roundId:raw.roundId};
+ guestInputs[sid]={...(moves?{moves}:{}),moveAxis:raw.moveAxis==='x'?'x':'y',l:!!raw.l,r:!!raw.r,u:!!raw.u,d:!!raw.d,bombSeq:Math.max(0,Number(raw.bombSeq)||0),potionSeq:Math.max(0,Number(raw.potionSeq)||0),pushSeq:Math.max(0,Number(raw.pushSeq)||0),pushFace:["u","d","l","r"].includes(raw.pushFace)?raw.pushFace:p.face,seq,epoch:raw.epoch,roundId:raw.roundId};
 }
 function hitEffect(effect,now){
  for(const p of Object.values(world.players)){
   if(!p.alive||p.bubbled||p.dizzyUntil>now||p.immuneUntil>now||(effect.owner!==p.sid&&allies(world.players[effect.owner],p)))continue;
   if(effect.tiles.some(([x,y])=>Math.floor(p.x)===x&&Math.floor(p.y)===y)){
    if(p.shield){p.shield=0;p.immuneUntil=now+750;p.shieldBreakAt=now;continue;}
-   p.bubbled=true;p.bubbleUntil=now+STUCK_MS;p.mash=0;p.lastHitBy=effect.owner;p.stuckColor=effect.color;
+   p.bubbled=true;p.bubbleUntil=now+STUCK_MS;p.lastHitBy=effect.owner;p.stuckColor=effect.color;
   }
  }
 }
@@ -246,8 +335,8 @@ const guestInputs={};function applyPackets(map){
   if(!ww||(bridge.isHost&&world)||sid!==bridge.hostSid||!ww.roundId||!ww.players?.[bridge.sid])continue;
   if(world&&world.roundId!==ww.roundId)continue;
   if(remoteWorld&&ww.roundId===remoteWorld.roundId&&Number(ww.stateSeq)<=Number(remoteWorld.stateSeq))continue;
-  hostOffset=Number(ww.serverNow||Date.now())-Date.now();for(const [k,it]of Object.entries(ww.items||{}))if(!Object.hasOwn(extraItems,it))delete ww.items[k];for(const p of Object.values(ww.players)){delete p.broom;delete p.broomStartAt;delete p.broomDismountUntil;}remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
-  if(bridge.isHost){const me=world.players[bridge.sid];me._bombSeq=input.bombSeq;me._mashSeq=input.mashSeq;me._potionSeq=input.potionSeq;me._pushSeq=input.pushSeq;reconcile(bridge.players);}
+  hostOffset=Number(ww.serverNow||Date.now())-Date.now();for(const [k,it]of Object.entries(ww.items||{}))if(!Object.hasOwn(extraItems,it))delete ww.items[k];for(const p of Object.values(ww.players)){delete p.broom;delete p.broomStartAt;delete p.broomDismountUntil;delete p.mash;delete p._mashSeq;}remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
+  if(bridge.isHost){const me=world.players[bridge.sid];me._bombSeq=input.bombSeq;me._potionSeq=input.potionSeq;me._pushSeq=input.pushSeq;reconcile(bridge.players);}
  }
 }function sendState(now){
  if(!bridge.ready||(bridge.isHost&&!world)||now-lastSent<SEND_MS)return;lastSent=now;
@@ -281,7 +370,7 @@ const keyDirection=k=>({ArrowLeft:'l',a:'l',A:'l',ArrowRight:'r',d:'r',D:'r',Arr
 function updateKeyboard(){let best='',order=-1;for(const [key,value]of heldDirections)if(value>order){best=keyDirection(key);order=value;}input.l=best==='l';input.r=best==='r';input.u=best==='u';input.d=best==='d';input.moveAxis=best==='l'||best==='r'?'x':'y';}
 function releaseControls(){heldDirections.clear();input.l=input.r=input.u=input.d=false;lastBombDown=lastPotionDown=lastPushDown=false;if(typeof knob!=='undefined')knob.style.transform='';joyId=null;joy.classList.remove('joyActive');actionPacket();}
 function setKey(k,on){
- const dir=keyDirection(k);if(dir){if(on){if(heldDirections.has(k))return;heldDirections.set(k,++keyOrder);}else heldDirections.delete(k);updateKeyboard();if(on)mash();actionPacket();return;}
+ const dir=keyDirection(k);if(dir){if(on){if(heldDirections.has(k))return;heldDirections.set(k,++keyOrder);}else heldDirections.delete(k);updateKeyboard();actionPacket();return;}
  if(['x','X'].includes(k)){if(on&&!lastPushDown)pressPush();lastPushDown=on;}
  if(['c','C'].includes(k)){if(on&&!lastPotionDown)pressPotion();lastPotionDown=on;}
  if(on&&['z','Z',' '].includes(k)&&!lastBombDown){pressAction();lastBombDown=true;}
@@ -290,7 +379,7 @@ function setKey(k,on){
 const joy=document.getElementById('joy'),knob=document.getElementById('knob'),bombBtn=document.getElementById('bomb');let joyId=null;
 const floatingJoy=!!window.MobileViewport?.mobile;
 if(floatingJoy)joy.classList.add('floatingJoy');
-function joyMove(e){const previous=direction(input),r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,m=Math.hypot(dx,dy),lim=r.width*.32,ux=m?dx/m:0,uy=m?dy/m:0,mm=Math.min(lim,m);knob.style.transform=`translate(${ux*mm}px,${uy*mm}px)`;let axis=input.moveAxis||'x';if(Math.abs(dx)>Math.abs(dy)*1.2)axis='x';else if(Math.abs(dy)>Math.abs(dx)*1.2)axis='y';const active=m>(previous?10:14);input.l=active&&axis==='x'&&dx<0;input.r=active&&axis==='x'&&dx>0;input.u=active&&axis==='y'&&dy<0;input.d=active&&axis==='y'&&dy>0;input.moveAxis=axis;if(m>28)mash();if(direction(input)!==previous)actionPacket()}
+function joyMove(e){const previous=direction(input),r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,m=Math.hypot(dx,dy),lim=r.width*.32,ux=m?dx/m:0,uy=m?dy/m:0,mm=Math.min(lim,m);knob.style.transform=`translate(${ux*mm}px,${uy*mm}px)`;let axis=input.moveAxis||'x';if(Math.abs(dx)>Math.abs(dy)*1.2)axis='x';else if(Math.abs(dy)>Math.abs(dx)*1.2)axis='y';const active=m>(previous?10:14);input.l=active&&axis==='x'&&dx<0;input.r=active&&axis==='x'&&dx>0;input.u=active&&axis==='y'&&dy<0;input.d=active&&axis==='y'&&dy>0;input.moveAxis=axis;if(direction(input)!==previous)actionPacket()}
 function joyStart(e){if(joyId!==null||e.pointerType==='mouse'&&floatingJoy)return;if(floatingJoy){if(e.clientX>=innerWidth*.5||e.target.closest('button,input,select,#playersPanel'))return;joy.classList.add('joyActive');const r=joy.getBoundingClientRect();joy.style.left=(e.clientX-r.width/2)+'px';joy.style.top=(e.clientY-r.height/2)+'px';joy.style.bottom='auto';}else if(!joy.contains(e.target))return;e.preventDefault();heldDirections.clear();joyId=e.pointerId;joy.setPointerCapture(e.pointerId);joyMove(e)}
 function joyEnd(e){if(e.pointerId!==joyId)return;joyId=null;knob.style.transform='';joy.classList.remove('joyActive');input.l=input.r=input.u=input.d=false;actionPacket()}
 document.addEventListener('pointerdown',joyStart,{passive:false});document.addEventListener('pointermove',e=>{if(e.pointerId===joyId){e.preventDefault();joyMove(e)}},{passive:false});document.addEventListener('pointerup',joyEnd);document.addEventListener('pointercancel',joyEnd);joy.addEventListener('lostpointercapture',joyEnd);bombBtn.addEventListener('pointerdown',e=>{e.preventDefault();pressAction();});
@@ -570,7 +659,7 @@ function updateInventory(p){
  for(const [icon,name,level,value]of entries){const card=document.createElement('div');card.className='inventoryItem';const image=document.createElement('img');image.src='assets/pixel-v21/'+icon+'.webp';image.alt='';const text=document.createElement('div'),title=document.createElement('b'),detail=document.createElement('span');title.textContent=name+' · '+level;detail.textContent=value;text.append(title,detail);card.append(image,text);el.append(card);}
 }
 let hudAt=-Infinity,hudPhase='';
-function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);const local=w.players?.[bridge.sid],phase=[w.roundId,w.ended,gameNow()<w.startAt,local?.alive,local?.bubbled,local?.dizzyUntil,local?.pickupSerial,local?.potions].join('|');const stamp=performance.now();if(stamp-hudAt<100&&phase===hudPhase)return;hudAt=stamp;hudPhase=phase;updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':'슬라임! 이동키 / 🫧 버튼 연타로 탈출!'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
+function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);const local=w.players?.[bridge.sid],phase=[w.roundId,w.ended,gameNow()<w.startAt,local?.alive,local?.bubbled,local?.dizzyUntil,local?.pickupSerial,local?.potions].join('|');const stamp=performance.now();if(stamp-hudAt<100&&phase===hudPhase)return;hudAt=stamp;hudPhase=phase;updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':w.teamBattle?'갇힘! 아군 구조를 기다리세요':'갇힘! 포션이 필요합니다'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
 function loop(t){
  const d=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;acc+=d;
  if(bridge.isHost){
