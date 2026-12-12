@@ -1,18 +1,16 @@
 import fs from 'node:fs';
-const game=fs.readFileSync(new URL('../games/soccer/game.js', import.meta.url),'utf8');
-const room=fs.readFileSync(new URL('../js/pages/room.js', import.meta.url),'utf8');
-const roomHtml=fs.readFileSync(new URL('../room.html', import.meta.url),'utf8');
-const soccerHtml=fs.readFileSync(new URL('../games/soccer/index.html', import.meta.url),'utf8');
-const checks=[
- ['parent publishes live soccer roster', room.includes('type:"bridge_roster", gameId:"soccer", players:soccerRoster')],
- ['soccer roster uses authoritative seat map', room.includes('seat: Number.isFinite(Number(seatOf[sid])) ? Number(seatOf[sid]) : -1')],
- ['bridge init no longer commits without self roster', game.includes('if(!self){') && game.includes("부모가 보내는 bridge_roster를 기다린다")],
- ['game receives parent bridge roster', game.includes("d.type === 'bridge_roster'") && game.includes("d.gameId === 'soccer'")],
- ['world init happens after self roster exists', game.includes('mySeat = Number(self.seat);') && game.includes('gameInitialized = true;\n    initGame();')],
- ['workerless compat relay retained', game.includes("bridgeSend('sc_compat'") && room.includes('sc_compat')],
- ['room js cache-bust changed', roomHtml.includes('room.js?v=soccer-roster-lifecycle-rootfix')],
- ['soccer game cache-bust changed', soccerHtml.includes('game.js?v=roster-lifecycle-rootfix')],
-];
-let fail=0;
-for(const [name,ok] of checks){console.log(ok?'PASS':'FAIL',name); if(!ok)fail++;}
-if(fail)process.exit(1);
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const game=read('games/soccer/game.js'),room=read('js/pages/room.js');
+assert.ok(room.includes('type: "bridge_roster"')&&room.includes('(coop.meta.id === "soccer" ? -1 : 0)'));
+assert.ok(game.includes("d.type==='bridge_roster'")&&game.includes("bridgeSend('sc_compat'"));
+let starts=0,promotes=0,flushes=0;
+const c=vm.createContext({mySid:'g',players:{},roster:[],ball:{owner:null},netBall:{owner:null},gameInitialized:true,loopRunning:false,gameOver:false,me:null,isHost:false,soccerCompatHostSid:'h',soccerCompatRound:null,soccerTeam:(t,s)=>t|| (s%2?'B':'A'),makePlayer:(seat,nick,team)=>({seat,nick,team,x:100,y:200}),colorOf:t=>t,defaultDir:t=>t==='A'?1:-1,initGame(){starts++;c.loopRunning=true},flushPendingSoccerSnapshot(){flushes++},soccerCompatPromoteHost(){promotes++;c.soccerCompatRound={phase:'playing'}}});
+const a=game.indexOf('function applyRoster('),b=game.indexOf('function applyRemotePlayers(',a);assert.ok(a>=0&&b>a);vm.runInContext(game.slice(a,b),c);
+const host={sid:'h',seat:0,isHost:true,team:'A'},guest={sid:'g',seat:1,isHost:false,team:'B'};
+c.applyRoster([host,{...guest,seat:-1}]);assert.equal(starts,0);assert.equal(c.me,null);
+c.applyRoster([host,guest]);assert.equal(starts,1);assert.equal(c.me,c.players.g);assert.equal(c.isHost,false);
+c.me.x=456;c.me.y=321;c.ball.owner='h';c.netBall.owner='h';c.applyRoster([host,guest]);assert.equal(starts,1);assert.equal(c.me.x,456);
+c.applyRoster([{...guest,isHost:true}]);assert.equal(c.isHost,true);assert.equal(c.soccerCompatHostSid,'g');assert.equal(c.players.h,undefined);assert.equal(c.ball.owner,null);assert.equal(c.netBall.owner,null);assert.equal(c.me.y,321);assert.equal(promotes,1);assert.ok(flushes>=3);
+console.log('soccer roster lifecycle: delayed self seat, repeat init and host departure passed');

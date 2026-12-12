@@ -1,11 +1,11 @@
 import {equipmentTrait} from './shared/equipment-traits.mjs?v=20261011-teams-mobile';
 import {RoomTransport} from './room-transport.mjs?v=20261014-movement-audit-v17';
-import {LocalTransport} from './local-transport.mjs?v=20261012-team-toggle';
+import {LocalTransport} from './local-transport.mjs?v=20261212-arena-v1';
 import {weaponSkill,SKILL_DETAILS} from './shared/weapon-skills.mjs';
-import {actionState} from './shared/action-ui.mjs';
+import {actionState} from './shared/action-ui.mjs?v=20261212-arena-v1';
 import {paintItemIcon} from './graphics.mjs';
 import {GameAudio} from './audio.mjs';
-import {Renderer} from './renderer.mjs?v=20261014-movement-audit-v17';
+import {Renderer} from './renderer.mjs?v=20261212-arena-v1';
 import {WEAPONS,MONSTERS,SLOTS,RARITY_COLORS,AFFIX_NAMES,makeItem,distance} from './shared/catalog.mjs';
 import {roomAt} from './shared/world.mjs?v=20261011-teams-mobile';
 const $=id=>document.getElementById(id),canvas=$('world'),renderer=new Renderer(canvas);
@@ -17,8 +17,15 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const held=k=>keys.has(k);
 const command=c=>transport?.sendCommand(c);
 const attackCommand=(special=false,p=null)=>{p=p||renderer.worldPoint(mouse.x,mouse.y);command({action:'attack',special,aimX:p.x,aimY:p.y});};
+function arenaAim(s,p,touchInput){
+  const me=s?.me;if(s?.mode!=='arena'||!me||me.dead||!touchInput||!$('aimAssist').checked)return p;
+  let nearest=null,best=625;
+  for(const e of s.entities){if(e.dead||e.team===me.team||e.id===me.id||e.invuln>0||e.enterUntil>s.time)continue;const dx=e.x-me.x,dy=e.y-me.y,d=dx*dx+dy*dy;if(d<best){best=d;nearest=e;}}
+  return nearest?{x:nearest.x,y:nearest.y}:p;
+}
+let touchAttack=false;
 const slotNames={main:'오른손 · 주 무기',off:'왼손 · 보조',helmet:'머리 장비',armor:'몸통 장비',boots:'신발'};
-function resetInput(){keys.clear();pressed.attack=pressed.special=pressed.block=pressed.sprint=false;endFloatingStick();touch={mx:0,my:0};transport?.sendInput({});}
+function resetInput(){touchAttack=false;keys.clear();pressed.attack=pressed.special=pressed.block=pressed.sprint=false;endFloatingStick();touch={mx:0,my:0};transport?.sendInput({});}
 function start(options){
   gameAudio.reset();gameAudio.unlock();transport?.close();transport=options.transport;snapshot=transport.snapshot();renderer.overview=options.role==='master'&&options.mode==='dungeon';renderer.fogAt=-1;renderer.tracks.clear();renderer.renderPositions.clear();renderer.rayCache?.clear();renderer.lightTracks?.clear();renderer.fxSeen.clear();renderer.shakeLife=0;renderer.masterRoom=2;
   $('resultOverlay').hidden=true;$('pauseOverlay').hidden=true;$('quizOverlay').hidden=true;$('hud').hidden=$('controls').hidden=false;$('side').hidden=options.role!=='master';$('side').classList.toggle('open',options.role==='master');$('side').classList.toggle('master-panel',options.role==='master');$('panelTitle').textContent=options.role==='master'?'던전 설계':'장비';$('bossHud').hidden=$('bossIntro').hidden=true;bossSeen=new Set();bossIntroUntil=0;inventorySignature='';renderer.dashTrails?.clear();renderer.dashDust?.clear();
@@ -36,7 +43,7 @@ function toggleInventory(){const show=getComputedStyle($('side')).display==='non
 $('inventoryBtn').onclick=$('closeEquipment').onclick=()=>{gameAudio.play('ui',.4);toggleInventory();};
 function interact(){const target=actionState(snapshot).interact;if(target?.kind==='chest')quizDismissed=null;command({action:'interact',target:target?.kind,targetId:target?.id});}
 
-function holdButton(id,key){const b=$(id);b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);if(key==='attack'&&actionState(snapshot).interact){interact();e.preventDefault();return;}const activeKey=key==='special'&&actionState(snapshot).shield?'block':key;pressed[activeKey]=true;if(activeKey!=='block'&&(key==='attack'||key==='special')&&snapshot?.me?.equipment.main?.type!=='bow')attackCommand(key==='special');e.preventDefault();});b.addEventListener('pointerup',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('pointercancel',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('lostpointercapture',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});}
+function holdButton(id,key){const b=$(id);b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);if(key==='attack'&&actionState(snapshot).interact){interact();e.preventDefault();return;}const activeKey=key==='special'&&actionState(snapshot).shield?'block':key;pressed[activeKey]=true;if(key==='attack'||key==='special')touchAttack=e.pointerType==='touch';if(activeKey!=='block'&&(key==='attack'||key==='special')&&snapshot?.me?.equipment.main?.type!=='bow')attackCommand(key==='special',arenaAim(snapshot,renderer.worldPoint(mouse.x,mouse.y),touchAttack));e.preventDefault();});b.addEventListener('pointerup',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('pointercancel',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('lostpointercapture',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});}
 holdButton('dashBtn','sprint');holdButton('attackBtn','attack');holdButton('specialBtn','special');
 addEventListener('keydown',e=>{
   if(!transport)return;if(e.target.closest('input,select,textarea')&&e.target.getClientRects().length&&getComputedStyle(e.target).visibility!=='hidden')return;
@@ -47,6 +54,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',resetInput);document.addEventListener('visibilitychange',()=>{if(document.hidden){gameAudio.stop();if(transport)pause(true)};});
 const portraitTouch=()=>matchMedia('(pointer: coarse)').matches&&innerHeight>innerWidth&&innerWidth<=800;
 function beginFloatingStick(e){
+  if(snapshot?.mode==='arena'&&(snapshot.phase==='spawn'||renderer.overview))return false;
   if(floatingStickPointer!==null||e.pointerType!=='touch'||!portraitTouch()||e.clientX>innerWidth*.56||!transport||transport.paused||!$('quizOverlay').hidden||!$('resultOverlay').hidden)return false;
   floatingStickPointer=e.pointerId;
   const radius=55,margin=radius+8;
@@ -70,6 +78,7 @@ canvas.addEventListener('pointermove',e=>{if(e.pointerId===floatingStickPointer)
 canvas.addEventListener('pointerdown',e=>{
   if(!transport||transport.paused)return;if(beginFloatingStick(e))return;mouse.x=e.clientX;mouse.y=e.clientY;canvas.focus();
   const p=renderer.worldPoint(mouse.x,mouse.y),s=transport.snapshot(),master=s.masterId==='local';
+  if(s.mode==='arena'&&s.phase==='spawn'){command({action:'spawn',...p});return;}
   const mm=renderer.minimapRect;if(mm&&!renderer.overview&&e.clientX>=mm.x&&e.clientX<=mm.x+mm.w&&e.clientY>=mm.y&&e.clientY<=mm.y+mm.h){const r=roomAt(s.map,{x:(e.clientX-mm.x)/mm.scale,y:(e.clientY-mm.y)/mm.scale});if(master&&r)renderer.masterRoom=r.id;else renderer.overview=true;return;}
   if(s.phase==='spawn'){command({action:'spawn',...p});return;}
   if(master&&!s.possession){
@@ -80,7 +89,7 @@ canvas.addEventListener('pointerdown',e=>{
   }
   if(renderer.overview){renderer.overview=false;return;}
   if(s.me?.dead){const t=s.entities.find(x=>x.kind==='player'&&!x.dead&&distance(x,p)<2);if(t)command({action:'follow',target:t.id});return;}
-  if(e.button===2)pressed.special=true;else pressed.attack=true;
+  touchAttack=false;if(e.button===2)pressed.special=true;else pressed.attack=true;
   if(!(e.button===2&&actionState(snapshot).shield)&&snapshot?.me?.equipment.main?.type!=='bow')attackCommand(e.button===2,p);
   canvas.setPointerCapture(e.pointerId);
 });
@@ -148,7 +157,10 @@ function updateHud(){
   if(arenaSpawn)setPhaseBanner({show:true,title:'시작할 위치를 선택해주세요.',sub:'10초 안에 원하는 칸을 클릭해 시작 지점을 정하세요.',timeLabel:`남은 시간 ${spawnLeft}초`,progress:(10-Math.max(0,Math.min(10,s.time)))/10});
   else if(dungeonMasterPlanning)setPhaseBanner({show:true,title:'모험가가 오기 전에 모든 방에 몬스터를 배치해주세요.',sub:'빛나는 방만 배치 가능 · 검게 표시된 방은 배치할 수 없습니다.'});
   else setPhaseBanner({show:false});
-  $('objective').hidden=master;setHudHtml($('objective'),master?'':s.mode==='dungeon'?`<b>${(s.objective?.room||0)+1}번 방 · 던전 공략</b><small>남은 몬스터 ${s.objective?.monsters||0} · 상자 ${s.objective?.chests||0}</small><small>${s.objective?.exit?'출구 열림 → 다음 방으로 이동':s.map.rooms[s.objective?.room]?.heal?'중앙 치유 샘 사용 · 전원 집결 '+s.objective.gathered+'/'+s.objective.livingParty+' · 20초 휴식':'몬스터를 처치해 출구를 여세요'}</small>`:`<b>아레나 · 생존 ${s.roster.filter(p=>!p.dead).length}명</b><small>장비를 모으고 용암을 피하세요</small>`);
+  const arenaRoom=s.mode==='arena'&&me&&!me.dead?roomAt(s.map,me):null;
+  const lavaHint=arenaRoom?.lava>0?'위험 · 초당 '+arenaRoom.lava+' 용암 피해':arenaRoom&&Number.isFinite(s.arena?.lavaAt?.[arenaRoom.id])?'현재 방 용암까지 '+Math.max(0,Math.ceil(s.arena.lavaAt[arenaRoom.id]-s.time))+'초':'용암이 없는 방으로 이동하세요';
+  const waveHint=Number.isFinite(s.arena?.nextWaveAt)?' · 증원 '+Math.max(0,Math.ceil(s.arena.nextWaveAt-s.time))+'초':'';
+  $('objective').hidden=master;setHudHtml($('objective'),master?'':s.mode==='dungeon'?`<b>${(s.objective?.room||0)+1}번 방 · 던전 공략</b><small>남은 몬스터 ${s.objective?.monsters||0} · 상자 ${s.objective?.chests||0}</small><small>${s.objective?.exit?'출구 열림 → 다음 방으로 이동':s.map.rooms[s.objective?.room]?.heal?'중앙 치유 샘 사용 · 전원 집결 '+s.objective.gathered+'/'+s.objective.livingParty+' · 20초 휴식':'몬스터를 처치해 출구를 여세요'}</small>`:`<b>아레나 · 생존 ${s.roster.filter(p=>!p.dead).length}명</b><small>${esc(lavaHint)}</small><small>안전 방 ${s.map.rooms.filter(r=>!r.lava).length} / ${s.map.rooms.length}${waveHint}</small>`);
   document.querySelector('.actions').hidden=master&&!s.possession;document.querySelector('.control-help').textContent=master?'방 선택 → 카드 선택 → 바닥 클릭 · 몬스터 선택 후 우클릭: 명령':'WASD 이동 · Shift 질주 · E 상호작용 · I / Tab 장비 · M 지도';
   if(me){
     const signature=JSON.stringify([me.equipment,me.dead,me.dead?s.roster:null]);
@@ -179,8 +191,9 @@ function applyGameSettings(){renderer.map3d.quality=Number($('mapQuality').value
 try{const v=JSON.parse(localStorage.getItem('dungeon-options')||'null');if(v){$('soundEnabled').checked=v.sound;$('musicVolume').value=v.music;$('effectsVolume').value=v.effects;$('shakeEnabled').checked=v.shake;$('rangeEnabled').checked=v.range;$('aimAssist').checked=v.aim;const q=String(v.quality??'0.82');$('mapQuality').value=q==='1'?'0.82':q==='0.8'?'0.68':q==='0.65'?'0.55':['0.82','0.68','0.55'].includes(q)?q:'0.82';$('showFps').checked=!!v.showFps;}}catch{}
 for(const id of ['mapQuality','showFps','soundEnabled','musicVolume','effectsVolume','shakeEnabled','rangeEnabled','aimAssist'])$(id).addEventListener('input',applyGameSettings);applyGameSettings();document.addEventListener('pointerdown',()=>gameAudio.unlock(),{capture:true});
 function loop(now){frameTimes.push(now-last);if(frameTimes.length>90)frameTimes.shift();const dt=Math.min(.15,(now-last)/1000);last=now;
-  if(transport){let p=renderer.worldPoint(mouse.x,mouse.y);const me=snapshot?.me||snapshot?.entities.find(e=>e.id===snapshot.possession);if(me&&innerWidth<800&&$('aimAssist').checked&&(pressed.attack||pressed.special)){const target=snapshot.entities.filter(e=>!e.dead&&e.team!==me.team&&distance(e,me)<25).sort((a,b)=>distance(a,me)-distance(b,me))[0];p=target?{x:target.x,y:target.y}:{x:me.x+Math.cos(me.facing)*7,y:me.y+Math.sin(me.facing)*7};}renderer.aim=p;renderer.previewSpecial=pressed.special||held('KeyQ')||!!me?.cast;const inputBlocked=!$('quizOverlay').hidden||transport.paused||!$('resultOverlay').hidden;
-    const input=inputBlocked?{}:{mx:Number(held('KeyD')||held('ArrowRight'))-Number(held('KeyA')||held('ArrowLeft'))+touch.mx,my:Number(held('KeyS')||held('ArrowDown'))-Number(held('KeyW')||held('ArrowUp'))+touch.my,aimX:p.x,aimY:p.y,attack:(!actionState(snapshot).interact&&held('Space'))||pressed.attack,special:!actionState(snapshot).shield&&(held('KeyQ')||pressed.special),sprint:held('ShiftLeft')||held('ShiftRight')||pressed.sprint,block:held('KeyF')||pressed.block||(actionState(snapshot).shield&&(held('KeyQ')||pressed.special))};
+  if(transport){let p=renderer.worldPoint(mouse.x,mouse.y);const me=snapshot?.me||snapshot?.entities.find(e=>e.id===snapshot.possession);if(snapshot?.mode==='arena'&&(pressed.attack||pressed.special||(touchAttack&&me?.bowCharge>0))){p=arenaAim(snapshot,p,touchAttack);}else if(me&&snapshot?.mode!=='arena'&&innerWidth<800&&$('aimAssist').checked&&(pressed.attack||pressed.special)){const target=snapshot.entities.filter(e=>!e.dead&&e.team!==me.team&&distance(e,me)<25).sort((a,b)=>distance(a,me)-distance(b,me))[0];p=target?{x:target.x,y:target.y}:{x:me.x+Math.cos(me.facing)*7,y:me.y+Math.sin(me.facing)*7};}renderer.aim=p;renderer.previewSpecial=pressed.special||held('KeyQ')||!!me?.cast;const inputBlocked=!$('quizOverlay').hidden||transport.paused||!$('resultOverlay').hidden;
+    const actions=inputBlocked?null:actionState(snapshot);
+    const input=inputBlocked?{}:{mx:Number(held('KeyD')||held('ArrowRight'))-Number(held('KeyA')||held('ArrowLeft'))+touch.mx,my:Number(held('KeyS')||held('ArrowDown'))-Number(held('KeyW')||held('ArrowUp'))+touch.my,aimX:p.x,aimY:p.y,attack:(!actions.interact&&held('Space'))||pressed.attack,special:!actions.shield&&(held('KeyQ')||pressed.special),sprint:held('ShiftLeft')||held('ShiftRight')||pressed.sprint,block:held('KeyF')||pressed.block||(actions.shield&&(held('KeyQ')||pressed.special))};
     transport.sendInput(input);transport.update(dt);snapshot=transport.snapshot();gameAudio.update(snapshot,transport.paused);renderer.draw(transport.renderSnapshot?.(now/1000)||snapshot,dt);if(now-fpsTextAt>500){fpsTextAt=now;const avg=frameTimes.reduce((a,b)=>a+b,0)/frameTimes.length,m=renderer.map3d.stats;$('renderStats').hidden=!$('showFps').checked;$('renderStats').textContent=`${Math.round(1000/avg)} FPS · ${m.drawCalls} draws · ${Math.round(m.triangles/1000)}k tris · ${m.renderMs.toFixed(1)} ms CPU`; }if(now-hudAt>100){hudAt=now;updateHud();}
   }else{renderer.ctx.fillStyle='#0c1118';renderer.ctx.fillRect(0,0,innerWidth,innerHeight);}
   requestAnimationFrame(loop);

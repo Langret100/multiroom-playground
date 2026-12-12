@@ -82,9 +82,10 @@
       this.sessionId = opts.sessionId || "";
       this.id = opts.roomId || ""; // for create() return compatibility
       this.protocolVersion = "";
+      this.nativeStateRelay = false;
       this.state = buildRoomState();
       this._handlers = new Map(); // type -> [fn]
-      this._latestLobby = new Map();this._latestMathfront=new Map();
+      this._latestLobby = new Map();this._pendingLobbySystem=[];this._latestMathfront=new Map();
       this._helloOk = new Promise((res,reject)=>{ this._helloResolve = res;this._helloReject=reject; });
       this._helloOk.catch(()=>{});
       this._stateReady = new Promise((res,reject)=>{ this._stateResolve = res;this._stateReject=reject; });
@@ -100,6 +101,7 @@
       arr.push(fn);
       this._handlers.set(type, arr);
       if(this.kind==='lobby'&&this._latestLobby.has(type)){try{fn(this._latestLobby.get(type));}catch(_){}}
+      if(this.kind==='lobby'&&type==='system'){for(const msg of this._pendingLobbySystem.splice(0)){try{fn(msg);}catch(_){}}}
       if(this.kind==='room'&&this._latestMathfront.has(type)){const pending=this._latestMathfront.get(type);queueMicrotask(()=>{if(this._latestMathfront.get(type)===pending)try{fn(pending);}catch(_){}});}
     }
     _emit(type, payload){
@@ -107,6 +109,7 @@
       if(this.kind==='room'&&type==='backToRoom'&&(!this._mathfrontMatchId||payload?.matchId===this._mathfrontMatchId))this._latestMathfront.clear();
       if(this.kind==='lobby'&&(type==='rooms'||type==='presence'))this._latestLobby.set(type,payload);
       const arr = this._handlers.get(type);
+      if(this.kind==='lobby'&&type==='system'&&!arr?.length){this._pendingLobbySystem.push(payload);if(this._pendingLobbySystem.length>20)this._pendingLobbySystem.shift();}
       if(arr){ for(const fn of arr){ try{ fn(payload); }catch(e){} } }
     }
     send(type, payload){
@@ -118,7 +121,7 @@
         // the first host snapshot on mixed devices and left peers on 'connecting'.
         const me=this.state.players.get(this.sessionId);
         const mySeat=Number(this.state.order.get(this.sessionId));
-        const host=!!me?.isHost || (Number.isFinite(mySeat)&&mySeat===0);
+        const host=typeof me?.isHost==="boolean"?me.isHost:(Number.isFinite(mySeat)&&mySeat===0);
         if((type==='bs_state'||type==='bs_over')&&!host)return;
         if(type==='bs_over'){this.ws.send(JSON.stringify({t:'sk_over',d:{}}));return;}
         if(type==='bs_sync'&&host){queueMicrotask(()=>this._emit('bs_state',{state:this._bloomSnapshot||null,hostTime:Date.now()}));return;}
@@ -127,7 +130,7 @@
       // translate legacy colyseus message names to server protocol
       const msg = translateOut(this.kind, type, payload);
       if(!msg) return;
-      this.ws.send(JSON.stringify(msg));
+      if(this.ws.readyState===1)this.ws.send(JSON.stringify(msg));
     }
     leave(){
       try{ this.ws.close(1000, "leave"); }catch(_){}
@@ -162,7 +165,7 @@
         const val = {
           nick: p.nick || "Player",
           ready: !!p.ready,
-          isHost: !!p.isHost,team:p.team==='red'?'red':'blue'
+          isHost: typeof p.isHost==="boolean"?p.isHost:undefined,team:p.team==='red'?'red':'blue'
         };
         // update without triggering onAdd if exists: just set (our LiveMap triggers only on new keys)
         this.state.players.set(sid, val);
@@ -212,7 +215,7 @@ if (isDuel && humans.length === 1){
         // Sender authority follows the same server rule: explicit host OR seat 0.
         if(e.type==='bs_state'){
           const sender=this.state.players.get(sid),senderSeat=Number(this.state.order.get(sid));
-          const senderIsHost=!!sender?.isHost || (Number.isFinite(senderSeat)&&senderSeat===0);
+          const senderIsHost=typeof sender?.isHost==="boolean"?sender.isHost:(Number.isFinite(senderSeat)&&senderSeat===0);
           if(!senderIsHost)return;
           this._bloomSnapshot=e.state;this._emit('bs_state',{state:e.state,hostTime:e.state?.hostTime});
         }
@@ -227,6 +230,7 @@ if (isDuel && humans.length === 1){
       if(translated.__sessionId){
         this.sessionId = translated.__sessionId;
         this.protocolVersion = String(translated.__protocolVersion || "");
+        this.nativeStateRelay=!!msg.d?.nativeStateRelay;
         if (this._helloResolve) { try{ this._helloResolve(this.sessionId); }catch(_){ } this._helloResolve = null; }
         return;
       }
@@ -411,11 +415,13 @@ if (isDuel && humans.length === 1){
       const nick = opts?.nick || localStorage.getItem("nick") || "Player";
       // waitOpen done in probe
       const user_id = (sessionStorage.getItem("user_id") || localStorage.getItem("user_id") || "");
-      ws.send(JSON.stringify({ t:"hello", d:{ nick, user_id } }));
+      let returningLobby=false;
+      try{returningLobby=sessionStorage.getItem("playground_lobby_announced")===String(user_id||nick);}catch(_){}
+      ws.send(JSON.stringify({ t:"hello", d:{ nick, user_id, returningLobby } }));
       try{await waitReady(conn._helloOk,12000,"서버의 입장 확인 응답이 없습니다.");}catch(error){try{ws.close();}catch(_){}throw error;}
-      // request initial presence + rooms via server push; also safe to request
-      ws.send(JSON.stringify({ t:"presence", d:{} }));
-      ws.send(JSON.stringify({ t:"list_rooms", d:{} }));
+      try{sessionStorage.setItem("playground_lobby_announced",String(user_id||nick));}catch(_){}
+      // hello already pushes both collections. Only recover a missing initial packet.
+      setTimeout(()=>{if(ws.readyState!==1)return;for(const [type,request] of [["presence","presence"],["rooms","list_rooms"]])if(!conn._latestLobby.has(type))conn.send(request,{});},1500);
       return conn;
     }
     async joinById(roomId, opts){
@@ -441,7 +447,7 @@ if (isDuel && humans.length === 1){
       const res = await fetch(this.httpBase + "/api/rooms", {
         method:"POST",
         headers:{ "content-type":"application/json" },
-        body: JSON.stringify(wireRoomOptions(opts))
+        body: JSON.stringify(wireRoomOptions({...opts,creatorUserId:sessionStorage.getItem("user_id")||localStorage.getItem("user_id")||""}))
       });
       if(!res.ok) throw new Error("Create room failed");
       const data = await res.json();
@@ -477,7 +483,7 @@ if (isDuel && humans.length === 1){
   }
 
   // Build marker for debugging deployments
-  window.__BUILD_ID = "20261014-movement-audit-v17";
+  window.__BUILD_ID = "20261212-review2";
   window.Net = { nowHHMM, makeClient, safeText, setStatus, roomTitleLimit };
 })();
 

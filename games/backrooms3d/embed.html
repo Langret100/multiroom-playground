@@ -211,6 +211,7 @@
     <div class="rbtn" id="btnE"><span id="btnELabel">E</span><div class="meter" id="sprintMeter"></div><div class="meterEdge" id="sprintMeterEdge"></div></div>
   </div>
 
+<script src="layout.js?v=20261212-review3"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>
 with(window){
@@ -232,13 +233,13 @@ with(window){
     if (!mapSeedVal && window.__BR_START__ && Number(window.__BR_START__.seed)) {
       mapSeedVal = Number(window.__BR_START__.seed) >>> 0;
     }
-    if (!mapSeedVal && roomId) {
+    if (!mapSeedVal && roomId && !qs.has('mapSeed')) {
       // roomId 문자열 → 결정론적 해시로 seed 생성
       let h = 0x811c9dc5;
       for (let i = 0; i < roomId.length; i++) { h ^= roomId.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
       mapSeedVal = h || 0xdeadbeef;
     }
-    if (!mapSeedVal) mapSeedVal = 0xdeadbeef;
+    if (!mapSeedVal && !qs.has('mapSeed')) mapSeedVal = 0xdeadbeef;
     window.__BR_MAP_SEED__ = mapSeedVal;
     // 항상 seeded LCG 사용 → 모든 클라이언트가 동일한 맵 생성
     {
@@ -601,8 +602,8 @@ function run3D(){
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05070c);
-  scene.fog = new THREE.Fog(0x05070c, 12, 112);
+  scene.background = new THREE.Color(0x29271e);
+  scene.fog = new THREE.Fog(0x29271e, 20, 100);
 
   const camera = new THREE.PerspectiveCamera(56, innerWidth/innerHeight, 0.1, 180);
 
@@ -625,7 +626,12 @@ function run3D(){
     const c=document.createElement("canvas");
     c.width=256; c.height=256;
     const g=c.getContext("2d");
-    g.fillStyle="#b7a86a"; g.fillRect(0,0,256,256);
+    g.fillStyle="#b9ad78"; g.fillRect(0,0,256,256);
+    // Repeating faded geometric wallpaper, with slightly darker baseboard and damp edges.
+    g.fillStyle="#82734d";g.fillRect(0,244,256,12);
+    g.strokeStyle="#97895c";g.lineWidth=1.2;g.globalAlpha=.45;
+    for(let x=16;x<256;x+=32)for(let y=16;y<240;y+=32){g.beginPath();g.moveTo(x,y-10);g.lineTo(x+7,y);g.lineTo(x,y+10);g.lineTo(x-7,y);g.closePath();g.stroke();}
+    g.globalAlpha=1;
     g.globalAlpha=0.10;
     for(let y=0;y<256;y+=24){
       g.fillStyle = (y/24)%2? "#9e915a":"#c6b876";
@@ -640,7 +646,7 @@ function run3D(){
     g.globalAlpha=1;
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
-    tex.repeat.set(6,6);
+    tex.repeat.set(1,1);tex.colorSpace=THREE.SRGBColorSpace;
     tex.anisotropy=1;
     return tex;
   }
@@ -648,7 +654,7 @@ function run3D(){
     const c=document.createElement("canvas");
     c.width=256; c.height=256;
     const g=c.getContext("2d");
-    g.fillStyle="#404040"; g.fillRect(0,0,256,256);
+    g.fillStyle="#766b50"; g.fillRect(0,0,256,256);
     g.globalAlpha=0.25;
     for(let i=0;i<1800;i++){
       const x=brRandom()*256, y=brRandom()*256;
@@ -664,7 +670,7 @@ function run3D(){
     g.globalAlpha=1;
     const tex=new THREE.CanvasTexture(c);
     tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
-    tex.repeat.set(10,10);
+    tex.repeat.set(46,46);tex.colorSpace=THREE.SRGBColorSpace;
     tex.anisotropy=1;
     return tex;
   }
@@ -672,90 +678,20 @@ function run3D(){
   const wallTex = makeWallpaperTex();
   const floorTex= makeCarpetTex();
 
-  const floorMat = new THREE.MeshStandardMaterial({map:floorTex, color:0xffffff, roughness:0.96, metalness:0.0});
-  const wallMat  = new THREE.MeshStandardMaterial({map:wallTex, color:0xffffff, roughness:0.92, metalness:0.0});
-  const ceilMat  = new THREE.MeshStandardMaterial({color:0x161820, roughness:0.96, metalness:0.0});
+  const floorMat = new THREE.MeshBasicMaterial({map:floorTex,color:0xaaa18a});
+  const wallMat = new THREE.MeshBasicMaterial({map:wallTex,vertexColors:true});
+  const ceilingCanvas=document.createElement('canvas');ceilingCanvas.width=ceilingCanvas.height=128;
+  const cg=ceilingCanvas.getContext('2d');cg.fillStyle='#807d69';cg.fillRect(0,0,128,128);cg.strokeStyle='#45443c';cg.lineWidth=3;cg.strokeRect(0,0,128,128);cg.strokeStyle='#999584';cg.lineWidth=1;cg.strokeRect(4,4,120,120);
+  const ceilingTex=new THREE.CanvasTexture(ceilingCanvas);ceilingTex.colorSpace=THREE.SRGBColorSpace;ceilingTex.wrapS=ceilingTex.wrapT=THREE.RepeatWrapping;ceilingTex.repeat.set(115,115);
+  const ceilMat=new THREE.MeshBasicMaterial({map:ceilingTex,color:0xb6b29f});
 
   const CELL = 3.2;
-  const WALL_H = 8.4;
+  const WALL_H = 11.2;
   const CEIL_Y = 11.2;
   const GW = 115, GH = 115;
 
   setSub("맵 생성…");
-  const grid = Array.from({length:GH}, ()=>Array(GW).fill(1));
-  function carveRect(x,y,w,h){
-    for(let j=y;j<y+h;j++) for(let i=x;i<x+w;i++){
-      if(i>1&&j>1&&i<GW-2&&j<GH-2) grid[j][i]=0;
-    }
-  }
-  const rooms=[];
-  const mainCount=10;
-  for(let k=0;k<mainCount;k++){
-    const rw = (k<3) ? (18+Math.floor(brRandom()*14)) : (10+Math.floor(brRandom()*10));
-    const rh = (k<3) ? (18+Math.floor(brRandom()*14)) : (10+Math.floor(brRandom()*10));
-    const rx = 3+Math.floor(brRandom()*(GW-rw-6));
-    const ry = 3+Math.floor(brRandom()*(GH-rh-6));
-    carveRect(rx,ry,rw,rh);
-    rooms.push({cx:rx+rw/2, cy:ry+rh/2, rx,ry,rw,rh, theme:"plain"});
-  }
-  const hubSize = 14;
-  const hubX0 = Math.floor(GW/2 - hubSize/2);
-  const hubY0 = Math.floor(GH/2 - hubSize/2);
-  carveRect(hubX0, hubY0, hubSize, hubSize);
-  rooms.unshift({cx:GW/2, cy:GH/2, rx:hubX0, ry:hubY0, rw:hubSize, rh:hubSize, theme:"hub"});
-
-// Carve the monster spawn room into the grid so it's connected on the minimap
-// (room center is near the north edge: y≈7 by construction)
-const mCells = 9;
-const mRx = Math.floor(GW/2 - mCells/2);
-const mRy = 3; // 7 - 4
-carveRect(mRx, mRy, mCells, mCells);
-// Ensure a clear corridor from the monster room south doorway to the hub
-const mDoorX = Math.floor(GW/2);
-const mDoorY = mRy + mCells - 1;
-grid[mDoorY][mDoorX] = 0;
-carveHall(mDoorX, mDoorY + 1, GW/2, GH/2);
-
-  function carveHall(x1,y1,x2,y2){
-    const w=2;
-    let x=Math.floor(x1), y=Math.floor(y1);
-    const tx=Math.floor(x2), ty=Math.floor(y2);
-    const sx = x<tx?1:-1;
-    const sy = y<ty?1:-1;
-    while(x!==tx){
-      for(let dy=-w;dy<=w;dy++) for(let dx=-w;dx<=w;dx++){
-        const ix=x+dx, iy=y+dy;
-        if(ix>1&&iy>1&&ix<GW-2&&iy<GH-2) grid[iy][ix]=0;
-      }
-      x+=sx;
-    }
-    while(y!==ty){
-      for(let dy=-w;dy<=w;dy++) for(let dx=-w;dx<=w;dx++){
-        const ix=x+dx, iy=y+dy;
-        if(ix>1&&iy>1&&ix<GW-2&&iy<GH-2) grid[iy][ix]=0;
-      }
-      y+=sy;
-    }
-  }
-  for(let i=0;i<rooms.length-1;i++) carveHall(rooms[i].cx, rooms[i].cy, rooms[i+1].cx, rooms[i+1].cy);
-  for(let i=0;i<6;i++){
-    const a = rooms[Math.floor(brRandom()*rooms.length)];
-    const b = rooms[Math.floor(brRandom()*rooms.length)];
-    carveHall(a.cx,a.cy,b.cx,b.cy);
-  }
-  for(let y=2;y<GH-2;y+=6){
-    for(let x=2;x<GW-2;x++){
-      if(brRandom()<0.35) grid[y][x]=1;
-    }
-    for(let d=0; d<3; d++){
-      const gx = 6+Math.floor(brRandom()*(GW-12));
-      grid[y][gx]=0;
-    }
-  }
-  const themePool = ["pool","play","ball","storage","plain","plain","plain","plain","plain","plain"];
-  for(let i=1;i<rooms.length;i++){
-    rooms[i].theme = themePool[(i-1) % themePool.length];
-  }
+  const {grid,rooms}=BackroomsLayout.buildBackroomsLayout(window.__BR_MAP_SEED__);
   // 실제 생성된 격자 서명. 멀티 테스트에서 seed뿐 아니라 맵 결과까지 같은지 검증한다.
   let mapGridHash=0x811c9dc5;
   for(let gy=0;gy<GH;gy++) for(let gx=0;gx<GW;gx++){
@@ -767,34 +703,39 @@ carveHall(mDoorX, mDoorY + 1, GW/2, GH/2);
   document.body.dataset.brMapHash=String(mapGridHash>>>0);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(GW*CELL, GH*CELL), floorMat);
-  floor.rotation.x = -Math.PI/2;
+  floor.rotation.x = -Math.PI/2;floor.position.set(-CELL/2,0,-CELL/2);
   floor.receiveShadow = true;
   scene.add(floor);
 
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(GW*CELL, GH*CELL), ceilMat);
   ceil.rotation.x = Math.PI/2;
-  ceil.position.y = CEIL_Y;
+  ceil.position.set(-CELL/2,CEIL_Y,-CELL/2);
   scene.add(ceil);
 
-  let wallCount=0;
-  for(let y=0;y<GH;y++) for(let x=0;x<GW;x++) if(grid[y][x]===1) wallCount++;
-  const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
-  const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
-  walls.castShadow = true;
-  walls.receiveShadow = true;
-  walls.frustumCulled = false;
-  const WM = new THREE.Matrix4();
-  let wi=0;
-  for(let y=0;y<GH;y++) for(let x=0;x<GW;x++){
-    if(grid[y][x]!==1) continue;
-    const wx = (x-GW/2)*CELL;
-    const wz = (y-GH/2)*CELL;
-    WM.makeTranslation(wx, WALL_H/2, wz);
-    walls.setMatrixAt(wi++, WM);
+  // Only exposed wall faces, chunked for Three's built-in frustum culling.
+  // No hidden cube faces, no per-instance matrix submission across the whole map.
+  const CHUNK=12, chunks=new Map();let wallFaceCount=0,wallCellCount=0;
+  for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){
+    if(grid[y][x]!==1)continue;wallCellCount++;
+    const key=Math.floor(x/CHUNK)+':'+Math.floor(y/CHUNK);
+    let out=chunks.get(key);if(!out){out={pos:[],uv:[],colors:[]};chunks.set(key,out);}
+    const cx=(x-GW/2)*CELL,cz=(y-GH/2)*CELL,h=CELL/2;
+    const faces=[[-1,0,cx-h,cz+h,cx-h,cz-h],[1,0,cx+h,cz-h,cx+h,cz+h],[0,-1,cx-h,cz-h,cx+h,cz-h],[0,1,cx+h,cz+h,cx-h,cz+h]];
+    for(const [dx,dz,ax,az,bx,bz] of faces){
+      if(grid[y+dz]?.[x+dx]!==0)continue;
+      wallFaceCount++;
+      const shade=(dx?0.91:0.78)+((x*13+y*7)%7)*.012;
+      const v=[[ax,0,az,0,0,.68],[bx,0,bz,1,0,.68],[bx,WALL_H,bz,1,1,.98],[ax,WALL_H,az,0,1,.98]];
+      // Reversed winding faces the walkable neighbour (front faces only).
+      for(const i of [0,2,1,0,3,2]){const [vx,vy,vz,u,t,light]=v[i];out.pos.push(vx,vy,vz);out.uv.push(u,t);out.colors.push(shade*light,shade*light,shade*light);}
+    }
   }
-  walls.instanceMatrix.needsUpdate = true;
-  scene.add(walls);
-
+  let wallChunks=0;
+  for(const out of chunks.values())if(out.pos.length){
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(out.pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(out.uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(out.colors,3));geo.computeBoundingSphere();
+    const mesh=new THREE.Mesh(geo,wallMat);scene.add(mesh);wallChunks++;
+  }
+  window.__BR_MAP_GEOMETRY__={wallCells:wallCellCount,oldTriangles:wallCellCount*12,newTriangles:wallFaceCount*2,chunks:wallChunks};
 
 // ---- BOX-BASED WALL COLLIDERS (merged AABBs) ----
 // This replaces per-cell sampling for collision to reduce corner tunneling/bounce.
@@ -845,16 +786,24 @@ const wallBoxes = [];
   }
 })();
 
+const wallBuckets=new Map(),bucketSize=CELL*8;
+for(const b of wallBoxes){for(let j=Math.floor((b.cz-b.hz)/bucketSize);j<=Math.floor((b.cz+b.hz)/bucketSize);j++)for(let i=Math.floor((b.cx-b.hx)/bucketSize);i<=Math.floor((b.cx+b.hx)/bucketSize);i++){
+  const k=i+':'+j;if(!wallBuckets.has(k))wallBuckets.set(k,[]);wallBuckets.get(k).push(b);
+}}
+function nearbyWalls(x,z,rad){
+  const out=new Set();for(let j=Math.floor((z-rad)/bucketSize);j<=Math.floor((z+rad)/bucketSize);j++)for(let i=Math.floor((x-rad)/bucketSize);i<=Math.floor((x+rad)/bucketSize);i++)for(const b of wallBuckets.get(i+':'+j)||[])out.add(b);return out;
+}
 function collidesWalls(nx,nz,rad){
-  for(const b of wallBoxes){
+  for(const b of nearbyWalls(nx,nz,rad)){
     if(hitAABB(nx,nz,b.cx,b.cz,b.hx,b.hz,rad)) return true;
   }
   return false;
 }
 
   // Fluorescent tubes + point lights
-  const tubeGeo = new THREE.BoxGeometry(CELL*6.0, 0.08, 0.30);
-  const tubeMat = new THREE.MeshStandardMaterial({color:0xffffff, emissive:0xffffff, emissiveIntensity:1.5, roughness:0.35});
+  const tubeGeo = new THREE.BoxGeometry(CELL*1.8, 0.12, 0.48);
+  const tubeMat = new THREE.MeshBasicMaterial({color:0xfff4cf});
+  const fixtureGeo=new THREE.BoxGeometry(CELL*1.9,.20,.75),fixtureMat=new THREE.MeshBasicMaterial({color:0x49463a});
   const tubes = [];
   let tubeCounter = 0;
   let tubeAnimAcc = 0;
@@ -862,21 +811,14 @@ function collidesWalls(nx,nz,rad){
     const t = new THREE.Mesh(tubeGeo, tubeMat.clone());
     t.position.set(x, CEIL_Y-0.5, z);
     t.rotation.y = rotY;
-    scene.add(t);
-    tubeCounter++;
-    let p = null;
-    if ((tubeCounter % 6) === 1){
-      p = new THREE.PointLight(0xfff6d5, 0.24, 15, 2.0);
-      p.position.set(x, CEIL_Y-1.0, z);
-      scene.add(p);
-    }
-    tubes.push({mesh:t, light:p, flicker:brRandom()*10});
+    scene.add(t);const housing=new THREE.Mesh(fixtureGeo,fixtureMat);housing.position.set(x,CEIL_Y-.29,z);housing.rotation.y=rotY;scene.add(housing);
+    tubeCounter++;tubes.push({mesh:t,flicker:brRandom()*10});
   }
   function cellToWorld(gx,gy){ return {x:(gx-GW/2)*CELL, z:(gy-GH/2)*CELL}; }
   for(const r of rooms){
     const c = cellToWorld(Math.floor(r.cx), Math.floor(r.cy));
     addTube(c.x, c.z, (brRandom()<0.5?0:Math.PI/2));
-    if(r.rw>16 && r.rh>16){
+    if(r.rw>=14 && r.rh>=14){
       addTube(c.x+CELL*4, c.z, 0);
       addTube(c.x-CELL*4, c.z, 0);
     }
@@ -890,6 +832,15 @@ function collidesWalls(nx,nz,rad){
   }
 
   
+  // Room-number landmarks make callouts useful without revealing the exit or key.
+  const labels=['HUB','POOL','PLAY','BALL','STORE','EAST','WEST','HALL','SECTOR','SERVICE','ARCHIVE'];
+  for(let i=0;i<rooms.length;i++){
+    const r=rooms[i],sign=document.createElement('canvas');sign.width=256;sign.height=80;const g=sign.getContext('2d');
+    g.fillStyle='#4b4838';g.fillRect(0,0,256,80);g.strokeStyle='#c3b483';g.lineWidth=4;g.strokeRect(3,3,250,74);g.fillStyle='#f0e1a7';g.font='bold 28px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(String(i).padStart(2,'0')+' / '+labels[i],128,40);
+    const tex=new THREE.CanvasTexture(sign);tex.colorSpace=THREE.SRGBColorSpace;
+    const mat=new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide});const c=cellToWorld(Math.floor(r.cx),Math.floor(r.cy));
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(4.2,1.3),mat);board.position.set(c.x,4.3,c.z);scene.add(board);
+  }
   // Cage rebuilt as a real-bar structure (frame + bars + door + lock)
   function makeCage(){
     const g = new THREE.Group();
@@ -1431,12 +1382,18 @@ g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
     return g;
   }
   const keys = [];
+  const pickupCells=[],exitCells=[];
+  for(let gy=3;gy<GH-3;gy++)for(let gx=3;gx<GW-3;gx++){
+    if(grid[gy][gx]!==0||gy<14||Math.hypot(gx-GW/2,gy-GH/2)<8)continue;
+    const dirs=[[1,0,Math.PI/2],[-1,0,-Math.PI/2],[0,1,0],[0,-1,Math.PI]];
+    if(dirs.every(([dx,dy])=>grid[gy+dy][gx+dx]===0))pickupCells.push({gx,gy});
+    for(const [dx,dy,rot] of dirs)if(grid[gy+dy][gx+dx]===1&&grid[gy-dy][gx-dx]===0)exitCells.push({gx,gy,rot});
+  }
+  let propsReady=false;
   function randFloorCell(){
-    while(true){
-      const gx = 6+Math.floor(brRandom()*(GW-12));
-      const gy = 6+Math.floor(brRandom()*(GH-12));
-      if(grid[gy][gx]===0) return {gx,gy};
-    }
+    const first=Math.floor(brRandom()*pickupCells.length);
+    for(let i=0;i<pickupCells.length;i++){const p=pickupCells[(first+i)%pickupCells.length];if(!propsReady||!collidesProps((p.gx-GW/2)*CELL,(p.gy-GH/2)*CELL,.9))return p;}
+    return pickupCells[first]||{gx:Math.floor(GW/2)+4,gy:Math.floor(GH/2)+4};
   }
   function spawnKeyAt(wx,wz){
     // Spawn a floating key at a specific world position (only if none exists in the world)
@@ -1569,19 +1526,7 @@ g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
     addChat('🥕 5초간 '+(playerRole==='monster'?'이동속도 증가!':'자유 질주!'));
   }
 
-  function pickWallAttach(){
-    for(let tries=0; tries<4000; tries++){
-      const f = randFloorCell();
-      const dirs = [[1,0,Math.PI/2],[-1,0,-Math.PI/2],[0,1,0],[0,-1,Math.PI]];
-      for(const [dx,dy,rot] of dirs){
-        const wx=f.gx+dx, wy=f.gy+dy;
-        if(wx<=1||wy<=1||wx>=GW-2||wy>=GH-2) continue;
-        if(grid[wy][wx]===1) return {gx:f.gx, gy:f.gy, rot};
-      }
-    }
-    const f=randFloorCell();
-    return {gx:f.gx, gy:f.gy, rot:0};
-  }
+  function pickWallAttach(){return exitCells[Math.floor(brRandom()*exitCells.length)]||{...randFloorCell(),rot:0};}
   function makeDoor(){
     // Double swing door + neon EXIT sign + 3 chain locks
     const g = new THREE.Group();
@@ -2000,6 +1945,12 @@ function spawnShelfPillar(wx,wz, idx=0){
     }
   }
 
+  propsReady=true;
+  // Static decorations are built after initial key/carrot placement; move any overlap
+  // to a deterministic clear interior before the game starts.
+  for(const o of [...keys,...carrots])if(collidesProps(o.position.x,o.position.z,.9)){
+    const p=randFloorCell();o.position.x=(p.gx-GW/2)*CELL;o.position.z=(p.gy-GH/2)*CELL;
+  }
   // Monster
   let monster = null;
   let monsterAI = !!window.SoloAI?.active; // 기본 OFF — 멀티플레이어 모드에서 불필요한 AI 연산 방지 (솔로 테스트: G키로 ON)
@@ -2403,7 +2354,7 @@ function spawnShelfPillar(wx,wz, idx=0){
       if(sealLeft>0) showPrompt("봉인됨: "+Math.ceil(sealLeft/1000)+"초");
       else if(doorState.locksUnlocked<3) showPrompt("E: 자물쇠 풀기 (열쇠 1개)  "+doorState.locksUnlocked+"/3");
       else if(!doorState.open) showPrompt("E: 문 열기");
-      else showPrompt("E: 탈출(테스트)");
+      else showPrompt("E: 탈출");
       return;
     }
     const cDist=cageDoorDistance();
@@ -2420,8 +2371,8 @@ function spawnShelfPillar(wx,wz, idx=0){
   }
 
   function isWallAt(x,z){
-    const gx=Math.floor(x/CELL + GW/2);
-    const gy=Math.floor(z/CELL + GH/2);
+    const gx=Math.round(x/CELL + GW/2);
+    const gy=Math.round(z/CELL + GH/2);
     if(gx<0||gy<0||gx>=GW||gy>=GH) return true;
     return grid[gy][gx]===1;
   }
@@ -2476,7 +2427,7 @@ function pushOutWalls(px,pz,rad){
   // Push-out against merged wall AABBs (more stable than per-cell sampling).
   let x=px, z=pz;
   for(let pass=0; pass<2; pass++){
-    for(const b of wallBoxes){
+    for(const b of nearbyWalls(x,z,rad+CELL)){
       // cheap broadphase
       if(Math.abs(x-b.cx) > (b.hx + rad + CELL)) continue;
       if(Math.abs(z-b.cz) > (b.hz + rad + CELL)) continue;
@@ -2706,7 +2657,7 @@ function pushOutWalls(px,pz,rad){
     }
     const mm=String(Math.floor(remaining/60)).padStart(2,'0');
     const ss=String(Math.floor(remaining%60)).padStart(2,'0');
-    $("pTime").textContent="⏱ "+mm+":"+ss;
+    const timeLabel="⏱ "+mm+":"+ss+" · 🔒 "+doorState.locksUnlocked+"/3";if($("pTime").textContent!==timeLabel)$("pTime").textContent=timeLabel;
   }
 
   // Vignette
@@ -2988,16 +2939,19 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
     _camBack.set(Math.sin(yaw), 0, Math.cos(yaw));
     _camUp.set(0, camHeight, 0);
     _camPos.copy(player.position).add(_camUp).addScaledVector(_camBack, -camDist);
+    for(let d=.5;d<=camDist;d+=.45){if(collidesWalls(player.position.x-_camBack.x*d,player.position.z-_camBack.z*d,.22)){_camPos.copy(player.position).add(_camUp).addScaledVector(_camBack,-Math.max(.2,d-.5));break;}}
     // dt-independent smoothing (kept stable)
     // Exponential smoothing (frame-rate independent) to reduce jitter.
     const a = 1 - Math.exp(-dt*12.0);
     camera.position.lerp(_camPos, a);
+    if(collidesWalls(camera.position.x,camera.position.z,.22))camera.position.copy(_camPos);
     camera.lookAt(player.position.x, player.position.y+1.0, player.position.z);
   }
 
   // minimap
   const mm=$("minimap");
   const mmCtx=mm.getContext("2d");
+  let mmStatic=null,mmStaticKey="";
   function resizeMinimap(){
     const rect=mm.getBoundingClientRect();
     const dpr=Math.min(devicePixelRatio||1,2);
@@ -3012,17 +2966,13 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
     mmCtx.clearRect(0,0,w,h);
     const pad=10;
     const sc=Math.min((w-2*pad)/(GW*CELL),(h-2*pad)/(GH*CELL));
-    mmCtx.fillStyle="rgba(10,12,18,0.55)"; mmCtx.fillRect(0,0,w,h);
-
-    const step=2;
-    mmCtx.fillStyle="rgba(233,238,252,0.12)";
-    for(let gy=0; gy<GH; gy+=step){
-      for(let gx=0; gx<GW; gx+=step){
-        if(grid[gy][gx]!==1) continue;
-        const x=pad+(gx*CELL)*sc, y=pad+(gy*CELL)*sc;
-        mmCtx.fillRect(x,y, step*CELL*sc, step*CELL*sc);
-      }
+    const cacheKey=w+':'+h+':'+mm.width+':'+mm.height;
+    if(mmStaticKey!==cacheKey){mmStaticKey=cacheKey;mmStatic=document.createElement('canvas');mmStatic.width=mm.width;mmStatic.height=mm.height;
+      const g=mmStatic.getContext('2d');g.scale(mm.width/Math.max(1,w),mm.height/Math.max(1,h));g.fillStyle='rgba(10,12,18,.75)';g.fillRect(0,0,w,h);
+      g.fillStyle='rgba(233,222,172,.25)';for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++)if(grid[gy][gx]===0)g.fillRect(pad+(gx*CELL)*sc,pad+(gy*CELL)*sc,CELL*sc+.25,CELL*sc+.25);
+      g.font='bold 9px sans-serif';g.textAlign='center';g.fillStyle='#e7d8a1';rooms.forEach((r,i)=>g.fillText(String(i).padStart(2,'0'),pad+r.cx*CELL*sc,pad+r.cy*CELL*sc+3));
     }
+    if(mmStatic)mmCtx.drawImage(mmStatic,0,0,w,h);
     function worldToMM(wx,wz){
       const gx=(wx/CELL + GW/2);
       const gy=(wz/CELL + GH/2);
@@ -3199,10 +3149,10 @@ if(monsterReleaseLeft>0 && !gameOver){
     if (tubeAnimAcc >= 1/18){
       tubeAnimAcc = 0;
       for(const t of tubes){
-        t.flicker += dt * 1.2;
-        const f = 0.94 + 0.08*Math.sin(t.flicker*2.0) + (brRandom()<0.002 ? -0.18 : 0);
-        t.mesh.material.emissiveIntensity = 1.22*Math.max(0.55, f);
-        if(t.light) t.light.intensity = 0.42*Math.max(0.35, f);
+        if(Math.abs(t.mesh.position.x-player.position.x)>65||Math.abs(t.mesh.position.z-player.position.z)>65)continue;
+        // Cosmetic flicker must not consume the seeded gameplay RNG.
+        const f=.94+.045*Math.sin(now*.002+t.flicker)+.025*Math.sin(now*.011+t.flicker*2);
+        t.mesh.material.color.setRGB(f,f*.97,f*.85);
       }
     }
 
@@ -4093,8 +4043,9 @@ if(monsterReleaseLeft>0 && !gameOver){
     const hunters=entries.filter(p=>p.role==='monster'&&!p.ghost);
     for(const rabbit of entries){if(rabbit.role!=='rabbit'||rabbit.ghost||rabbit.trapped||escapedRabbits[rabbit.sid]){captureContact.delete(rabbit.sid);continue;}
       if(doorState.open&&Math.hypot(rabbit.x-doorG.position.x,rabbit.z-doorG.position.z)<3.5)continue;
-      const hunter=hunters.find(h=>Math.hypot(h.x-rabbit.x,h.z-rabbit.z)<=MULTI_CATCH_RADIUS);
+      const hunter=hunters.find(h=>{const dx=h.x-rabbit.x,dz=h.z-rabbit.z;return dx*dx+dz*dz<=MULTI_CATCH_RADIUS*MULTI_CATCH_RADIUS;});
       if(!hunter){captureContact.delete(rabbit.sid);continue;}
+      if(!BackroomsLayout.backroomsClearLine(grid,hunter,rabbit)){captureContact.delete(rabbit.sid);continue;}
       // Give an authoritative Worker event time to arrive before compatibility fallback.
       if(!captureContact.has(rabbit.sid)){captureContact.set(rabbit.sid,stamp);continue;}
       if(stamp-captureContact.get(rabbit.sid)<120)continue;
@@ -4629,11 +4580,11 @@ if(monsterReleaseLeft>0 && !gameOver){
     if(bridgeNow - bridge.perfStartedAt >= 2200){
       const fps = bridge.perfFrames * 1000 / Math.max(1, bridgeNow - bridge.perfStartedAt);
       bridge.perfFrames = 0; bridge.perfStartedAt = bridgeNow;
-      const desired = fps < 42 ? 0.50 : (fps > 55 ? Math.max(0.55,Math.min(devicePixelRatio||1,0.66)) : __brDpr);
+      const desired = fps < 42 ? Math.max(.50,__brDpr-.10) : (fps > 57 ? Math.min(1,devicePixelRatio||1,__brDpr+.08) : __brDpr);
       if(Math.abs(desired-__brDpr)>0.02 && bridgeNow-bridge.lastQualityAt>4000){
         __brDpr=desired;bridge.lastQualityAt=bridgeNow;renderer.setPixelRatio(__brDpr);renderer.setSize(innerWidth,innerHeight,false);
       }
-      window.__brDebugState = { role:playerRole, mapSeed:Number(window.__BR_MAP_SEED__||0)>>>0, mapHash:Number(window.__BR_MAP_HASH__||0)>>>0, startId:String(bridge.startId||''), remoteCount:bridge.remotes.size, fps:+fps.toFixed(1), dpr:__brDpr };
+      window.__brDebugState = { role:playerRole, mapSeed:Number(window.__BR_MAP_SEED__||0)>>>0, mapHash:Number(window.__BR_MAP_HASH__||0)>>>0, startId:String(bridge.startId||''), remoteCount:bridge.remotes.size, fps:+fps.toFixed(1), dpr:__brDpr, drawCalls:renderer.info.render.calls, triangles:renderer.info.render.triangles };
       document.body.dataset.brNet=JSON.stringify({role:playerRole,startId:String(bridge.startId||''),remoteCount:bridge.remotes.size,fps:+fps.toFixed(1),dpr:__brDpr,x:+player.position.x.toFixed(3),z:+player.position.z.toFixed(3),remotes:[...bridge.remotes.entries()].map(([sid,r])=>({sid,x:+Number(r?.obj?.position?.x||0).toFixed(3),z:+Number(r?.obj?.position?.z||0).toFixed(3),role:String(r?.role||'')}))});
     }
     return _animate(now);

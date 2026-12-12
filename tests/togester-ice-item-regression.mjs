@@ -21,7 +21,7 @@ const ctx={
   lastItemUseAt:0, performance:{now:()=>now}, closestRemote:()=>({sid:'b',x:220,y:100}), players:{}, getRemotePosForLogic:()=>({x:220,y:100}),
   PUSH_IMPULSE_X:10,PUSH_IMPULSE_Y:-8,PUSH_ANIM_MS:180,ITEM_DEFS:{ice:{color:'#81ecec'}},
   bridgeSendPush(){pushes++}, itemEvent(){uses++}, updateItemButton(){ui++}, itemSound(){sounds++}, addItemEffect(){effects++},
-  EMBED:true,isGuestMode:false,bridgeSendState(){publishes++},Math,console
+  EMBED:true,isGuestMode:false,isHost:true,itemCompatRequest:null,ITEM_REACH:{ice:470},bridgeSendState(){publishes++},Math,console
 };
 vm.createContext(ctx); vm.runInContext(`${fnSrc};globalThis.run=useHeldItem`,ctx);
 for(let i=0;i<3;i++){ctx.run(); now+=300;}

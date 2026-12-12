@@ -721,6 +721,7 @@
         let playerId = null;
         let roomId = null;
         let isHost = false;
+        let embeddedInitialized = false;
         let isGuestMode = false;
         let currentLevel = 1;
         let expectedTeamSize = 1;
@@ -868,6 +869,8 @@
         let itemCompatHostEvents = [];
         let itemCompatSeenRequests = new Set();
         let itemCompatAppliedVersion = 0;
+        let itemCompatAcks = new Map(); // most recent processed request per player
+        let itemCompatLastHostWorld = null;
         let hostSessionId = '';
 
         let lastItemUseAt = 0;
@@ -1548,7 +1551,7 @@
             isGuestMode = !!init.practice || EMBED_PRACTICE;
             // room.js 의 bridge_init 에서 isHost 가 초기 타이밍상 false 로 들어올 수 있다.
             // seat 0 은 서버에서 호스트로 배정되므로, 임베드 초기화 시 안전한 폴백을 둔다.
-            isHost = !!init.isHost || (typeof init.seat === 'number' && init.seat === 0 && !init.practice);
+            isHost = init.practice ? true : (typeof init.isHost === 'boolean' ? init.isHost : init.seat === 0);
             hostSessionId = String((Array.isArray(init.players) ? ((p=>p&&(p.sid||p.sessionId))(init.players.find(p=>p && (p.isHost || Number(p.seat)===0)))) : '') || init.hostSessionId || '');
             roomId = String(init.roomCode || 'ROOM');
             playerId = String(init.sessionId || ('p_' + Date.now()));
@@ -1908,6 +1911,8 @@
             // host snapshot had no level tag, so a delayed tg_players heartbeat from
             // round N could overwrite the freshly generated round N+1 items.
             itemCompatRequest = null;
+            itemCompatAcks.clear();
+            itemCompatLastHostWorld = null;
             if (EMBED && !isGuestMode && isHost){
                 itemCompatHostVersion++;
                 itemCompatHostEvent = null;
@@ -2252,14 +2257,15 @@ cameraX = 0;
             if(event){
                 itemCompatHostEvent={...event}; itemCompatHostEvents.push({...event});
                 if(itemCompatHostEvents.length>16)itemCompatHostEvents=itemCompatHostEvents.slice(-16);
+                if(event.from)itemCompatAcks.set(String(event.from),{...event});
                 itemCompatHostVersion++;
             }
             bridgeSendState(true);
         }
         function itemCompatProcessRequest(req, fromSid){
             if(!isHost || !req || Number(req.level)!==Number(currentLevel)) return;
-            const evt=String(req.evt||''); if(!evt || itemCompatSeenRequests.has(evt)) return;
-            itemCompatSeenRequests.add(evt); if(itemCompatSeenRequests.size>400)itemCompatSeenRequests.clear();
+            const evt=String(req.evt||''); if(!evt || itemCompatSeenRequests.has(evt) || itemCompatAcks.get(String(fromSid||''))?.evt===evt) return;
+            itemCompatSeenRequests.add(evt); if(itemCompatSeenRequests.size>400)itemCompatSeenRequests.delete(itemCompatSeenRequests.values().next().value);
             const out={...req,from:String(fromSid||''),accepted:false};
             if(req.action==='pick'){
                 const found=worldItems.find(x=>String(x.id)===String(req.id));
@@ -2274,6 +2280,7 @@ cameraX = 0;
             if(Number(sync.level)!==Number(currentLevel))return;
             const version=Math.max(0,Number(sync.version)||0);
             if(Array.isArray(sync.world) && version>itemCompatAppliedVersion){
+                itemCompatLastHostWorld=sync.world.map(it=>({...it}));
                 worldItems=sync.world.filter(it=>{
                     if(!it||!ITEM_DEFS[it.type]||!it.id)return false;
                     const id=String(it.id);
@@ -2281,7 +2288,14 @@ cameraX = 0;
                 }).map(it=>({id:String(it.id),type:String(it.type),x:Number(it.x)||0,y:Number(it.y)||0,vx:Number(it.vx)||0,vy:Number(it.vy)||0,landed:!!it.landed}));
             }
             if(version>itemCompatAppliedVersion){
-                const events=Array.isArray(sync.events)?sync.events:(sync.event?[sync.event]:[]);
+                const events=Array.isArray(sync.events)?[...sync.events]:(sync.event?[sync.event]:[]);
+                // A busy room can cycle the short visual event ring before a guest receives
+                // its own ACK. Retain just the latest request result for each player.
+                for(const ev of Array.isArray(sync.acks)?sync.acks:events){
+                    if(!ev?.from||!ev.evt)continue;
+                    itemCompatAcks.set(String(ev.from),{...ev});
+                    if(itemCompatRequest?.evt===ev.evt&&!events.some(e=>e.evt===ev.evt))events.push(ev);
+                }
                 for(const ev of events){
                     if(!ev||!ev.evt||seenItemEvents.has(`compat:${ev.evt}`))continue;
                     seenItemEvents.add(`compat:${ev.evt}`);
@@ -2304,11 +2318,30 @@ cameraX = 0;
                             }
                         }
                     }
-                    if(ev.action==='pick' && ev.accepted===false){ pendingItemPickupIds.delete(String(ev.id||'')); }
+                    if(ev.action==='pick' && ev.accepted===false && String(ev.from||'')===String(mySessionId||'')){
+                        const id=String(ev.id||'');pendingItemPickupIds.delete(id);
+                        const restored=(sync.world||[]).find(it=>String(it.id)===id&&ITEM_DEFS[it.type]);
+                        if(restored&&!consumedItemIds.has(id)&&!worldItems.some(it=>String(it.id)===id))worldItems.push({...restored});
+                    }
                     if(itemCompatRequest && String(itemCompatRequest.evt||'')===String(ev.evt||'')) itemCompatRequest=null;
                 }
             }
             itemCompatAppliedVersion=Math.max(itemCompatAppliedVersion,version);updateItemButton();
+        }
+        function itemCompatTakeAuthority(){
+            // Continue the old host's version so guests accept the next snapshot.
+            itemCompatHostVersion=Math.max(itemCompatHostVersion,itemCompatAppliedVersion)+1;
+            itemCompatHostEvents=[];itemCompatHostEvent=null;
+            itemCompatSeenRequests=new Set([...itemCompatAcks.values()].map(e=>e.evt));
+            const pending=itemCompatRequest;itemCompatRequest=null;
+            if(pending){
+                if(pending.action==='pick'){
+                    const id=String(pending.id||'');pendingItemPickupIds.delete(id);
+                    const restored=itemCompatLastHostWorld?.find(it=>String(it.id)===id&&ITEM_DEFS[it.type]);
+                    if(restored&&!consumedItemIds.has(id)&&!worldItems.some(it=>String(it.id)===id))worldItems.push({...restored});
+                }
+                itemCompatProcessRequest(pending,mySessionId);
+            }
         }
         function itemEvent(action, data={}){
             const evt = `${mySessionId || 'solo'}:${Date.now()}:${++itemDropSeq}`;
@@ -2418,7 +2451,7 @@ cameraX = 0;
         }
 
         function handlePrimaryAction(){
-            if(localPlayer.isDead)return;
+            if(localPlayer.isDead || (EMBED && !isGuestMode && !isHost && itemCompatRequest))return;
             if(heldItem)return useHeldItem();
             const near = nearestPickup();
             if (near){
@@ -2442,7 +2475,7 @@ cameraX = 0;
         }
 
         function dropHeldItem(toss=true){
-            if (!heldItem) return;
+            if (!heldItem || (EMBED && !isGuestMode && !isHost && itemCompatRequest)) return;
             const it = { id:heldItem.id, type:heldItem.type, x:localPlayer.x+10+(localPlayer.facing||1)*24,
                 y:localPlayer.y+5, vx:toss?(localPlayer.facing||1)*2.5:0, vy:toss?-2:0, landed:false };
             heldItem = null;
@@ -2559,7 +2592,7 @@ cameraX = 0;
         }
 
         function useHeldItem(){
-            if (!heldItem || localPlayer.isDead) return;
+            if (!heldItem || localPlayer.isDead || (EMBED && !isGuestMode && !isHost && itemCompatRequest)) return;
             const now=performance.now(); if(now-lastItemUseAt<260)return; lastItemUseAt=now;
             const type=heldItem.type, dir=localPlayer.facing||1, sx=localPlayer.x+20, sy=localPlayer.y+18;
             const target=closestRemote(type);
@@ -2571,7 +2604,7 @@ cameraX = 0;
             } else if(type==='grenade'){
                 const ex=sx+dir*115, ey=sy+20; effect={kind:'explosion',x:ex,y:ey,tx:ex,ty:ey,color:'#fdcb6e'};
                 for(const [sid,p] of Object.entries(players||{})){
-                    if(!p||p.isDead)continue;
+                    if(!p||p.isDead||String(sid)===String(mySessionId)||(p.level!=null&&Number(p.level)!==Number(currentLevel)))continue;
                     const pos=getRemotePosForLogic(sid,p), dx=pos.x+20-ex;
                     if(blastHits(pos,ex,ey,ITEM_BLAST.grenade)) bridgeSendPush(sid,Math.sign(dx||dir)*15,-13);
                 }
@@ -2597,7 +2630,7 @@ cameraX = 0;
                 const ex=target?(target.x+20):(sx+dir*420), ey=target?(target.y+20):sy;
                 effect={kind:'missile',x:sx,y:sy,tx:ex,ty:ey,color:ITEM_DEFS[type].color,explode:true};
                 for(const [sid,p] of Object.entries(players||{})){
-                    if(!p||p.isDead)continue;
+                    if(!p||p.isDead||String(sid)===String(mySessionId)||(p.level!=null&&Number(p.level)!==Number(currentLevel)))continue;
                     const pos=getRemotePosForLogic(sid,p), dx=(pos.x+20)-ex, dy=(pos.y+20)-ey, dist=Math.hypot(dx,dy);
                     if(blastHits(pos,ex,ey,ITEM_BLAST.missile)){
                         const nx=dist>1?dx/dist:dir, ny=dist>1?dy/dist:-.3;
@@ -3512,7 +3545,7 @@ cameraX = 0;
             }
         }
         
-        function resetMap() {
+        function resetMap(relay=true) {
             resetFloorQuotaLocal();
             try { hideRespawnOverlay(); } catch(_) {}
             try { closeMathPopup(); } catch(_) {}
@@ -3524,7 +3557,7 @@ cameraX = 0;
             localPlayer.nextRespawnAt = 0;
             
             // 브릿지: 리셋 전파(호스트만)
-            if (!isGuestMode && isHost) {
+            if (relay && !isGuestMode && isHost) {
                 bridgeSend("tg_reset", { t: Date.now() });
                 bridgeSendState(true);
             }
@@ -4654,7 +4687,7 @@ cameraX = 0;
             if (!map) map = {};
             for (const [sid, p] of Object.entries(map)){
                 if(isHost && sid !== mySessionId && p?.itemRequest) itemCompatProcessRequest(p.itemRequest,sid);
-                if((hostSessionId && String(sid)===String(hostSessionId)) || p?.itemCompat?.authority) itemCompatApplyHostState(p);
+                if(!isHost && (hostSessionId ? String(sid)===String(hostSessionId) : p?.itemCompat?.authority)) itemCompatApplyHostState(p);
                 if (sid === mySessionId) continue;
                 next[sid] = p;
                 // 스냅샷 기록 (보간/예측)
@@ -4829,9 +4862,9 @@ cameraX = 0;
                 bridges.map((b,i)=>`${i}:${b.active?1:0}`).join(',')
             ].join('#');
             const stateChanged = sig !== lastSentBoxSnapshotSig;
-            // 상태 변경 시 즉시, 아니면 최대 150ms마다 heartbeat
-            if (!stateChanged && (now - lastSentBoxSnapshotAt) < 150) return;
-            if (!stateChanged && (now - lastSentBoxSnapshotAt) < 40) return;
+            // 변경 상태는 최대 20Hz, 정지 상태는 650ms heartbeat
+            if ((now-lastSentBoxSnapshotAt)<50) return;
+            if (!stateChanged && (now-lastSentBoxSnapshotAt)<650) return;
             lastSentBoxSnapshotSig = sig;
             lastSentBoxSnapshotAt = now;
             bridgeSend('tg_puzzle', { level: currentLevel, boxes, buttons, doors, lifts, bridges });
@@ -4854,7 +4887,7 @@ cameraX = 0;
         function bridgeSendState(force=false){
             if (!EMBED || isGuestMode) return;
             const now = performance.now();
-            if (!force && bridgeSendState._t && (now - bridgeSendState._t) < 25) return; // ~40Hz target before room/worker throttles
+            if (!force && bridgeSendState._t && (now - bridgeSendState._t) < 50) return; // ~40Hz target before room/worker throttles
             bridgeSendState._t = now;
             bridgeSend("tg_state", {
                 state: {
@@ -4877,6 +4910,7 @@ cameraX = 0;
                         authority:true, level:currentLevel, version:itemCompatHostVersion,
                         event:itemCompatHostEvent ? { ...itemCompatHostEvent } : null,
                         events:itemCompatHostEvents.map(e=>({...e})),
+                        acks:[...itemCompatAcks.values()].filter(e=>e.from===mySessionId||Object.hasOwn(players,e.from)).map(e=>({...e})),
                         world:itemCompatNormalizeWorld()
                     } : null
                 }
@@ -4916,18 +4950,25 @@ cameraX = 0;
                 mySessionId = String(d.sessionId || "");
                 mySeat = typeof d.seat === "number" ? d.seat : 0;
                 expectedTeamSize = Math.max(1, Number(d.expectedHumans || d.humanCount) || (Array.isArray(d.players) ? d.players.length : 1));
+                if (embeddedInitialized) {
+                    if (d.hostSessionId) hostSessionId=String(d.hostSessionId);
+                    if (d.players && !Array.isArray(d.players)) applyRemotePlayers(d.players);
+                    return;
+                }
+                embeddedInitialized=true;
                 startEmbedded({
                     nick: d.nick || "햄찌",
                     seat: mySeat,
                     isHost: !!d.isHost,
                     sessionId: mySessionId,
                     roomCode: d.roomCode || "ROOM",
-                    practice: !!d.practice
+                    practice: !!d.practice,
+                    players:d.players, hostSessionId:d.hostSessionId
                 });
                 if (d.players && !Array.isArray(d.players)) applyRemotePlayers(d.players);
                 if (d.level) {
                     const lv = parseInt(d.level, 10);
-                    if (lv) { currentLevel = lv; }
+                    if (lv && lv !== currentLevel) { currentLevel = lv; loadLevel(lv); }
                 }
                 return;
             }
@@ -4938,9 +4979,10 @@ cameraX = 0;
                 hostSessionId = String(d.hostSessionId || hostSessionId || '');
                 // 호스트 승격/변경 직후 authoritative 퍼즐 스냅샷 송신이 바로 시작되도록 즉시 동기화 요청/전송
                 if (isHost && !prevHost){
+                    itemCompatTakeAuthority();
                     try{ ensureBoxIds(); }catch(_){ }
-                    try{ sendPuzzleSnapshot(); }catch(_){ }
-                    try{ sendBoxSnapshot(); }catch(_){ }
+                    lastSentBoxSnapshotSig=""; lastSentBoxSnapshotAt=0;
+                    maybeBroadcastPuzzleState();
                     try{ bridgeSendState(true); }catch(_){ }
                 } else if (!isHost && prevHost){
                     try{ requestFloorSync(); }catch(_){ }
@@ -5092,7 +5134,7 @@ cameraX = 0;
             }
 
             if (d.type === "tg_reset"){
-                showDeathEffect(()=> resetMap());
+                showDeathEffect(()=> resetMap(false));
                 return;
             }
         });

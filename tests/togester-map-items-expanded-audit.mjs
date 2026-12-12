@@ -9,7 +9,7 @@ const document={getElementById(id){if(!elements.has(id))elements.set(id,dummy())
 const windowObj={addEventListener(){},removeEventListener(){},parent:null,innerWidth:800,innerHeight:600,devicePixelRatio:1};windowObj.parent=windowObj;
 const sandbox={console,document,window:windowObj,location:{search:''},localStorage:{getItem(){return null},setItem(){}},performance:{now:()=>0},URLSearchParams,Math,Date,setTimeout(){return 0},clearTimeout(){},requestAnimationFrame(){return 0},cancelAnimationFrame(){},Audio:function(){return dummy()},navigator:{userAgent:'test'}};
 sandbox.globalThis=sandbox;vm.createContext(sandbox);
-vm.runInContext(`${scripts[0]}\nglobalThis.__getLevel=getLevelForRound;globalThis.__buildItems=buildRoundItems;globalThis.__types=ITEM_TYPES;globalThis.__defs=ITEM_DEFS;globalThis.__max=TG_MAX_ROUNDS;`,sandbox);
+vm.runInContext(`${scripts.find(s=>s.includes("function getLevelForRound("))}\nglobalThis.__getLevel=getLevelForRound;globalThis.__buildItems=buildRoundItems;globalThis.__types=ITEM_TYPES;globalThis.__defs=ITEM_DEFS;globalThis.__max=TG_MAX_ROUNDS;`,sandbox);
 const required=['hammer','spring','ice','boomerang'];
 for(const t of required) assert.ok(sandbox.__types.includes(t),`new item missing: ${t}`);
 assert.ok(sandbox.__types.length>=10,`expected >=10 item types, got ${sandbox.__types.length}`);

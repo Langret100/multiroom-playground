@@ -20,7 +20,7 @@ function updateCamera(w){const p=w?.players?.[bridge.sid],source=!bridge.isHost&
  if(!camera.ready){camera.ox=tx;camera.oy=ty;camera.ready=true;}else{camera.ox+=(tx-camera.ox)*.65;camera.oy+=(ty-camera.oy)*.65;if(Math.abs(tx-camera.ox)<.05)camera.ox=tx;if(Math.abs(ty-camera.oy)<.05)camera.oy=ty;}
  ox=camera.ox;oy=camera.oy;
 }
-const extraItems={};for(const name of ['speed','range','bomb','bonus','broom','potion','shield','maxpower']){const img=new Image();img.src='assets/pixel-v21/'+name+'.webp';extraItems[name]=img;}const knockoutImg=new Image();knockoutImg.src='assets/pixel-v21/knockout.webp';const shieldFxImg=new Image();shieldFxImg.src='assets/pixel-v21/shield-aura.webp';const slimeAtlasImg=new Image();slimeAtlasImg.src='assets/pixel-v21/slime-atlas.webp';
+const extraItems={};for(const name of ['speed','range','bomb','bonus','potion','shield','maxpower']){const img=new Image();img.src='assets/pixel-v21/'+name+'.webp';extraItems[name]=img;}const knockoutImg=new Image();knockoutImg.src='assets/pixel-v21/knockout.webp';const shieldFxImg=new Image();shieldFxImg.src='assets/pixel-v21/shield-aura.webp';const slimeAtlasImg=new Image();slimeAtlasImg.src='assets/pixel-v21/slime-atlas.webp';
 const walkImages=Object.fromEntries(['red','silver','gold','pink'].map(name=>{const image=new Image();image.src='assets/walk-v22/'+name+'.webp';return [name,image];}));
 let CHAR_META=null,WORLD_META=null,charImg=new Image(),worldImg=new Image(),potionImg=new Image(),townImg=new Image(),assetsReady=false;
 async function loadAssets(){try{const [c,w]=await Promise.all([fetch('assets/characters.json').then(r=>r.json()),fetch('assets/garden-v8.json').then(r=>r.json())]);CHAR_META=c;WORLD_META=w;await Promise.all([new Promise((res,rej)=>{charImg.onload=res;charImg.onerror=rej;charImg.src='assets/characters.webp'}),new Promise((res,rej)=>{worldImg.onload=res;worldImg.onerror=rej;worldImg.src='assets/garden-v8.webp'}),new Promise((res,rej)=>{potionImg.onload=res;potionImg.onerror=rej;potionImg.src='assets/removal-potion-v8.webp'})]);await new Promise((res,rej)=>{townImg.onload=res;townImg.onerror=rej;townImg.src='assets/town-v13.webp'});await Promise.allSettled([...Object.values(extraItems),...Object.values(walkImages),knockoutImg,shieldFxImg,slimeAtlasImg].map(img=>img.decode()));assetsReady=true;buildHudIcons()}catch(e){console.error(e);statusEl.textContent='에셋 로드 실패'}}loadAssets();
@@ -33,20 +33,20 @@ function makeWorld(seedOverride){
  for(const[sx,sy]of spawns)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(Math.abs(dx)+Math.abs(dy)<=1)clear.add(key(sx+dx,sy+dy));
  const crateCellAllowed=(x,y)=>!isWall(x,y)&&!clear.has(key(x,y))&&!isWall(x,y+1);
  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const mx=W-1-x,my=H-1-y;if(!crateCellAllowed(x,y)||!crateCellAllowed(mx,my))continue;if(y*W+x>my*W+mx)continue;if(R()<.76){crates[key(x,y)]=1;crates[key(mx,my)]=1}}
- const players={};rs.forEach((p,i)=>{const q=spawns[i];players[String(p.sessionId)]={sid:String(p.sessionId),nick:String(p.nick||'Player').slice(0,18),seat:Number(p.seat??i),team:p.team==='red'?'red':'blue',x:q[0]+.5,y:q[1]+.5,alive:true,bubbled:false,bubbleUntil:0,dizzyUntil:0,mash:0,speed:3.05,range:2,maxBombs:1,bombs:0,kos:0,lastHitBy:'',face:'d',moving:false,pushUntil:0,broom:false,potions:0,rescueUntil:0,broomStartAt:0,broomDismountUntil:0,stuckColor:'blue'}});
+ const players={};rs.forEach((p,i)=>{const q=spawns[i];players[String(p.sessionId)]={sid:String(p.sessionId),nick:String(p.nick||'Player').slice(0,18),seat:Number(p.seat??i),team:p.team==='red'?'red':'blue',x:q[0]+.5,y:q[1]+.5,alive:true,bubbled:false,bubbleUntil:0,dizzyUntil:0,mash:0,speed:3.05,range:2,maxBombs:1,bombs:0,kos:0,lastHitBy:'',face:'d',moving:false,pushUntil:0,potions:0,rescueUntil:0,stuckColor:'blue'}});
  const startAt=gameNow()+1800;
  return {v:4,teamBattle:bridge.battleMode==='team',winnerTeam:null,roundId:bridge.sid+':'+seed+':'+startAt,mapSeed:seed,stateSeq:0,serverNow:gameNow(),startAt,endAt:startAt+ROUND_MS,players,crates,items:{},bombs:[],fx:[],seq:1,ended:false,winnerSid:'',winnerSeat:0};
 }
 function isWall(tx,ty){return tx<0||ty<0||tx>=W||ty>=H||tx===0||ty===0||tx===W-1||ty===H-1||(tx%2===0&&ty%2===0)}function bombAt(tx,ty,w=world){return(w?.bombs||[]).find(b=>b.x===tx&&b.y===ty)}
 function blocked(x,y,w=world,p=null){
- const r=.25,flying=p&&p.broom;
+ const r=.25;
  for(const[px,py]of[[x-r,y-r],[x+r,y-r],[x-r,y+r],[x+r,y+r]]){
   const tx=Math.floor(px),ty=Math.floor(py);if(isWall(tx,ty))return true;
   const slime=bombAt(tx,ty,w);
   // A newly placed slime must allow occupants to walk off it. A player standing
   // outside its collision box still cannot walk into it without pushing.
   const leaving=!!(p&&Math.abs(p.x-(tx+.5))<.5+r&&Math.abs(p.y-(ty+.5))<.5+r);
-  if(!flying&&(w.crates[key(tx,ty)]||(slime&&!leaving)))return true;
+  if(w.crates[key(tx,ty)]||(slime&&!leaving))return true;
  }
  return false;
 }
@@ -54,7 +54,7 @@ function tryPush(p,dx,dy){
  if(!p.alive||p.bubbled||p.dizzyUntil>simNow)return false;
  const b=bombAt(Math.floor(p.x),Math.floor(p.y))||bombAt(Math.floor(p.x+dx*.58),Math.floor(p.y+dy*.58));
  if(!b||b.owner!==p.sid)return false;
- const nx=b.x+dx,ny=b.y+dy;if(isWall(nx,ny)||world.crates[key(nx,ny)]||bombAt(nx,ny))return false;
+ const nx=b.x+dx,ny=b.y+dy;if(isWall(nx,ny)||world.crates[key(nx,ny)]||bombAt(nx,ny)||Object.values(world.players).some(q=>q.alive&&q.sid!==p.sid&&Math.abs(q.x-(nx+.5))<.75&&Math.abs(q.y-(ny+.5))<.75))return false;
  b.x=nx;b.y=ny;p.pushUntil=simNow+220;return true;
 }
 function pushBomb(p,face){const v=({l:[-1,0],r:[1,0],u:[0,-1],d:[0,1]})[face||p.face]||[0,1];return tryPush(p,...v);}
@@ -85,7 +85,7 @@ function movePlayer(p,inp,dt,w=world,now=simNow){
  let dx=(inp.r?1:0)-(inp.l?1:0),dy=(inp.d?1:0)-(inp.u?1:0);
  if(dx&&dy){if(inp.moveAxis==='x')dy=0;else dx=0;}
  p.moving=!!(dx||dy);if(dx)p.face=dx<0?'l':'r';else if(dy)p.face=dy<0?'u':'d';
- const oldX=p.x,oldY=p.y,step=p.speed*(p.broom?1.18:1)*dt;
+ const oldX=p.x,oldY=p.y,step=p.speed*dt;
  if(dx){const nx=p.x+dx*step;if(!blocked(nx,p.y,w,p))p.x=nx;else slidePastCorner(p,'x',dx,step,w);}
  if(dy){const ny=p.y+dy*step;if(!blocked(p.x,ny,w,p))p.y=ny;else slidePastCorner(p,'y',dy,step,w);}
  p.x=clamp(p.x,1.32,W-1.32);p.y=clamp(p.y,1.32,H-1.32);p.moving=Math.hypot(p.x-oldX,p.y-oldY)>.00001;
@@ -95,7 +95,7 @@ function placeBomb(p){
  const x=Math.floor(p.x),y=Math.floor(p.y);if(bombAt(x,y)||isWall(x,y)||world.crates[key(x,y)])return;
  world.bombs.push({id:'s'+(++world.seq),x,y,owner:p.sid,bornAt:simNow,at:simNow+FUSE,range:p.range});p.bombs++;p.placeUntil=simNow+180;
 }
-function powerFromCrate(x,y){const rr=(hash(key(x,y)+'|'+world.startAt)%1000)/1000;return rr<.54?(rr<.11?'speed':rr<.22?'range':rr<.35?'bomb':rr<.37?'broom':rr<.43?'potion':rr<.48?'bonus':rr<.51?'shield':'maxpower'):''}
+function powerFromCrate(x,y){const rr=(hash(key(x,y)+'|'+world.startAt)%1000)/1000;return rr<.54?(rr<.11?'speed':rr<.22?'range':rr<.35?'bomb':rr<.43?'potion':rr<.48?'bonus':rr<.51?'shield':'maxpower'):''}
 function slimeColor(b,now){const q=clamp((now-Number(b.bornAt??now-FUSE))/FUSE,0,1);return q<.48?'blue':q<.80?'yellow':'pink'}
 function explode(b,now){
  const owner=world.players[b.owner];if(owner)owner.bombs=Math.max(0,owner.bombs-1);
@@ -115,20 +115,21 @@ function explode(b,now){
  for(const other of world.bombs)if(other.at>now&&tiles.some(([x,y])=>x===other.x&&y===other.y))other.at=now;
 }
 function allies(a,b){return !!world?.teamBattle&&!!a&&!!b&&a.team===b.team;}
-function knockoutNow(p,now,killerSid=''){p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.mash=0;p.alive=false;p.broom=false;p.broomDismountUntil=0;p.pushUntil=0;p.placeUntil=0;if(killerSid)p.lastHitBy=killerSid;const killer=world.players[p.lastHitBy];if(killer&&killer.sid!==p.sid&&!allies(killer,p))killer.kos++;}
-function itemPick(p){if(!p.alive||p.bubbled||p.dizzyUntil>simNow)return;const k=key(Math.floor(p.x),Math.floor(p.y)),it=world.items[k];if(!it||(it==='potion'&&p.potions>=1))return;const atCap=it==='speed'?p.speed>=5.2:it==='range'?p.range>=7:it==='bomb'?p.maxBombs>=6:false;p.pickupAtCap=atCap;delete world.items[k];if(it==='speed')p.speed=Math.min(5.2,p.speed+.35);if(it==='range')p.range=Math.min(7,p.range+1);if(it==='bomb'||it==='bonus')p.maxBombs=Math.min(6,p.maxBombs+1);if(it==='bonus'){p.speed=Math.min(5.2,p.speed+.35);p.range=Math.min(7,p.range+1);}if(it==='shield')p.shield=1;if(it==='maxpower')p.range=7;p.pickupKind=it;p.pickupSerial=(p.pickupSerial||0)+1;if(it==='broom'){p.broomStartAt=simNow;p.broom=true;}if(it==='potion')p.potions=1;}
+function beginKnockout(p,now,killerSid=''){if(!p.alive||p.dizzyUntil>now)return;p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.dizzyUntil=now+DIZZY_MS;p.moving=false;p.pushUntil=0;p.placeUntil=0;if(killerSid)p.lastHitBy=killerSid;}
+function knockoutNow(p,now){if(!p.alive)return;p.bubbled=false;p.bubbleUntil=0;p.dizzyUntil=0;p.mash=0;p.alive=false;p.moving=false;p.pushUntil=0;p.placeUntil=0;const killer=world.players[p.lastHitBy];if(killer&&killer.sid!==p.sid&&!allies(killer,p))killer.kos++;}
+function itemPick(p){if(!p.alive||p.bubbled||p.dizzyUntil>simNow)return;const k=key(Math.floor(p.x),Math.floor(p.y)),it=world.items[k];if(!it)return;if(!Object.hasOwn(extraItems,it)){delete world.items[k];return;}if(it==='potion'&&p.potions>=1)return;const atCap=it==='speed'?p.speed>=5.2:it==='range'?p.range>=7:it==='bomb'?p.maxBombs>=6:false;p.pickupAtCap=atCap;delete world.items[k];if(it==='speed')p.speed=Math.min(5.2,p.speed+.35);if(it==='range')p.range=Math.min(7,p.range+1);if(it==='bomb'||it==='bonus')p.maxBombs=Math.min(6,p.maxBombs+1);if(it==='bonus'){p.speed=Math.min(5.2,p.speed+.35);p.range=Math.min(7,p.range+1);}if(it==='shield')p.shield=1;if(it==='maxpower')p.range=7;p.pickupKind=it;p.pickupSerial=(p.pickupSerial||0)+1;if(it==='potion')p.potions=1;}
 const slimeBotBrains=new Map();
 function localSlimeBots(now){
  const out={};if(!world)return out;for(const p of Object.values(world.players)){
   if(!SoloAI.isBot(p.sid))continue;
-  let bot=slimeBotBrains.get(p.sid);if(!bot){bot={brain:SoloAI.brain(hash(p.sid)),input:{bombSeq:0,mashSeq:0,potionSeq:0}};slimeBotBrains.set(p.sid,bot);}
-  p.speed=3.05*SoloAI.config.speed;
+  let bot=slimeBotBrains.get(p.sid);if(!bot){bot={brain:SoloAI.brain(hash(p.sid)),input:{bombSeq:0,mashSeq:0,potionSeq:0}};p.speed=Math.min(5.2,3.05*SoloAI.config.speed);slimeBotBrains.set(p.sid,bot);}
   if(bot.brain.ready(now)){
    const b=bot.brain,inp=bot.input,tx=Math.floor(p.x),ty=Math.floor(p.y),me=world.players[bridge.sid];
    inp.l=inp.r=inp.u=inp.d=false;
    const danger=(x,y)=>world.bombs.some(q=>Math.abs(q.x-x)+Math.abs(q.y-y)<=q.range+1&&(q.x===x||q.y===y));
    const choices=[[1,0,'r'],[-1,0,'l'],[0,1,'d'],[0,-1,'u']].filter(([dx,dy])=>!isWall(tx+dx,ty+dy)&&!world.crates[key(tx+dx,ty+dy)]&&!bombAt(tx+dx,ty+dy));
-   choices.sort((a,b)=>{const score=c=>{const x=tx+c[0],y=ty+c[1];return (danger(x,y)?50:0)+Math.hypot(x-(me?.x||8),y-(me?.y||7))+bot.brain.random()*3;};return score(a)-score(b);});
+   const score=c=>{const x=tx+c[0],y=ty+c[1];return (danger(x,y)?50:0)+Math.hypot(x-(me?.x||8),y-(me?.y||7))+bot.brain.random()*3;};
+   const ranked=choices.map(c=>({c,score:score(c)})).sort((a,b)=>a.score-b.score);choices.splice(0,choices.length,...ranked.map(v=>v.c));
    const chosen=b.mistake?choices[Math.floor(b.random()*choices.length)]:choices[0];if(chosen)inp[chosen[2]]=true;
    const crateNear=[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>world.crates[key(tx+dx,ty+dy)]);
    if(!b.mistake&&!danger(tx,ty)&&choices.length&&(crateNear||(me&&Math.hypot(me.x-p.x,me.y-p.y)<3)))inp.bombSeq++;
@@ -142,9 +143,10 @@ function simulate(dt,inputs,now){
  simNow=now;if(!world||world.ended||now<world.startAt)return;
  for(const p of Object.values(world.players)){
   const inp=inputs[p.sid]||{};
+  if(p.bubbled&&now>=p.bubbleUntil)beginKnockout(p,now);
   const potionSeq=Math.max(0,Number(inp.potionSeq)||0);
   if(potionSeq>Number(p._potionSeq||0)){p._potionSeq=potionSeq;usePotion(p,now);}
-  if(p.dizzyUntil&&now>=p.dizzyUntil){p.dizzyUntil=0;p.alive=false;}
+  if(p.dizzyUntil&&now>=p.dizzyUntil)knockoutNow(p,now);
   if(p.sid!==bridge.sid&&Array.isArray(inp.moves))consumeMoves(p,inp,dt,now);else movePlayer(p,inp,dt);
   const bombSeq=Math.max(0,Number(inp.bombSeq)||0);
   if(bombSeq>Number(p._bombSeq||0)){p._bombSeq=bombSeq;placeBomb(p);}
@@ -152,14 +154,14 @@ function simulate(dt,inputs,now){
   const mashSeq=Math.max(0,Number(inp.mashSeq)||0),previousMash=Number(p._mashSeq||0);p._mashSeq=Math.max(previousMash,mashSeq);
   if(p.bubbled){
    p.mash+=Math.min(9,Math.max(0,mashSeq-previousMash));
-   if(p.mash>=9){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.lastHitBy='';p.immuneUntil=now+650;}
-   else if(now>=p.bubbleUntil){knockoutNow(p,now);}
+   if(now>=p.bubbleUntil){beginKnockout(p,now);}
+   else if(p.mash>=9){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.lastHitBy='';p.immuneUntil=now+650;}
   }
   itemPick(p);
  }
  // An exposed trapped opponent can be popped by contact; the existing potion
  // remains usable during the final dizzy window.
- for(const p of Object.values(world.players))if(p.alive&&p.bubbled){const q=Object.values(world.players).find(q=>q.sid!==p.sid&&q.alive&&!q.bubbled&&q.dizzyUntil<=now&&Math.hypot(q.x-p.x,q.y-p.y)<.62);if(q){if(allies(q,p)){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.immuneUntil=now+650;p.rescueUntil=now+650;}else knockoutNow(p,now,q.sid);}}
+ for(const p of Object.values(world.players))if(p.alive&&p.bubbled){const q=Object.values(world.players).find(q=>q.sid!==p.sid&&q.alive&&!q.bubbled&&q.dizzyUntil<=now&&Math.hypot(q.x-p.x,q.y-p.y)<.62);if(q){if(allies(q,p)){p.bubbled=false;p.bubbleUntil=0;p.mash=0;p.immuneUntil=now+650;p.rescueUntil=now+650;p.lastHitBy='';}else beginKnockout(p,now,q.sid);}}
  // Process a whole chain in this tick, including slimes made due by another blast.
  let b;while((b=world.bombs.find(b=>b.at<=now))){world.bombs.splice(world.bombs.indexOf(b),1);explode(b,now);}
  world.fx=world.fx.filter(f=>f.until>now);for(const effect of world.fx)hitEffect(effect,now);
@@ -184,8 +186,8 @@ function rebuildMotion(){const p=world?.players?.[bridge.sid];if(!p)return;
  motion.pose={...p};if(world.ended||gameNow()<world.startAt)return;
  for(const [,dir]of motion.pending)movePlayer(motion.pose,{[dir]:true},TICK/1000,world,gameNow());
 }
-function predictMotion(){if(bridge.isHost||!world)return;rebuildMotion();if(world.ended||gameNow()<world.startAt||motion.pending.length>=120)return;
- motion.pending.push([++motion.next,direction(input)]);movePlayer(motion.pose,{[direction(input)]:true},TICK/1000,world,gameNow());
+function predictMotion(){if(bridge.isHost||!world)return;if(motion.round!==world.roundId||!motion.pose)rebuildMotion();if(!motion.pose||world.ended||gameNow()<world.startAt||motion.pending.length>=120)return;
+ const dir=direction(input);motion.pending.push([++motion.next,dir]);movePlayer(motion.pose,{[dir]:true},TICK/1000,world,gameNow());
 }
 function consumeMoves(p,inp,dt,now){
  p._moveCredit=Math.min(.15,(p._moveCredit||0)+dt);let count=0;
@@ -197,7 +199,7 @@ function inputPacket(){return {...input,seq:++inputSeq,epoch:inputEpoch,roundId:
 function actionPacket(){if(bridge.ready&&world)post('wb_action',{input:inputPacket()});}
 function mash(){if(world?.players?.[bridge.sid]?.bubbled&&Date.now()-lastMashAt>70){input.mashSeq++;lastMashAt=Date.now();actionPacket();}}
 function canUsePotion(p,now=gameNow()){
- return !!(world&&!world.ended&&p?.alive&&p.potions>0&&(p.bubbled||p.dizzyUntil>now));
+ return !!(world&&!world.ended&&p?.alive&&p.potions>0&&((p.bubbled&&now<p.bubbleUntil)||p.dizzyUntil>now));
 }
 function usePotion(p,now){
  if(!canUsePotion(p,now))return false;
@@ -208,10 +210,10 @@ function pressPotion(){
  if(!canUsePotion(world?.players?.[bridge.sid]))return;
  input.potionSeq++;actionPacket();
 }
-function pressAction(){if(world?.players?.[bridge.sid]?.bubbled)mash();else{input.bombSeq++;actionPacket();}}
+function pressAction(){const p=world?.players?.[bridge.sid];if(!p?.alive||world.ended||gameNow()<world.startAt||p.dizzyUntil>gameNow())return;if(p.bubbled)mash();else{input.bombSeq++;actionPacket();}}
 function acceptInput(sid,raw){
  if(!world?.players?.[sid]||sid===bridge.sid||!raw||raw.roundId!==world.roundId)return;
- const previous=guestInputs[sid],seq=Number(raw.seq||0);if(!Number.isFinite(seq)||(previous&&seq<=previous.seq))return;
+ const previous=guestInputs[sid],seq=Number(raw.seq||0);if(!Number.isSafeInteger(seq)||(previous&&seq<=previous.seq))return;
  const p=world.players[sid];
  if(p._inputEpoch&&p._inputEpoch!==raw.epoch){p._bombSeq=Number(raw.bombSeq)||0;p._mashSeq=Number(raw.mashSeq)||0;p._potionSeq=Number(raw.potionSeq)||0;p._pushSeq=Number(raw.pushSeq)||0;}
  if(p._inputEpoch!==raw.epoch){p._moveAck=0;p._moveCredit=0;}
@@ -221,12 +223,10 @@ function acceptInput(sid,raw){
 }
 function hitEffect(effect,now){
  for(const p of Object.values(world.players)){
-  if(!p.alive||p.bubbled||p.dizzyUntil>now||p.immuneUntil>now||allies(world.players[effect.owner],p))continue;
+  if(!p.alive||p.bubbled||p.dizzyUntil>now||p.immuneUntil>now||(effect.owner!==p.sid&&allies(world.players[effect.owner],p)))continue;
   if(effect.tiles.some(([x,y])=>Math.floor(p.x)===x&&Math.floor(p.y)===y)){
    if(p.shield){p.shield=0;p.immuneUntil=now+750;p.shieldBreakAt=now;continue;}
-   if(p.broom){p.broom=false;p.broomDismountUntil=now+450;landPlayer(p);}
    p.bubbled=true;p.bubbleUntil=now+STUCK_MS;p.mash=0;p.lastHitBy=effect.owner;p.stuckColor=effect.color;
-   const inp=p.sid===bridge.sid?input:guestInputs[p.sid];p._mashSeq=Number(inp?.mashSeq||0);
   }
  }
 }
@@ -246,7 +246,7 @@ const guestInputs={};function applyPackets(map){
   if(!ww||(bridge.isHost&&world)||sid!==bridge.hostSid||!ww.roundId||!ww.players?.[bridge.sid])continue;
   if(world&&world.roundId!==ww.roundId)continue;
   if(remoteWorld&&ww.roundId===remoteWorld.roundId&&Number(ww.stateSeq)<=Number(remoteWorld.stateSeq))continue;
-  hostOffset=Number(ww.serverNow||Date.now())-Date.now();remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
+  hostOffset=Number(ww.serverNow||Date.now())-Date.now();for(const [k,it]of Object.entries(ww.items||{}))if(!Object.hasOwn(extraItems,it))delete ww.items[k];for(const p of Object.values(ww.players)){delete p.broom;delete p.broomStartAt;delete p.broomDismountUntil;}remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
   if(bridge.isHost){const me=world.players[bridge.sid];me._bombSeq=input.bombSeq;me._mashSeq=input.mashSeq;me._potionSeq=input.potionSeq;me._pushSeq=input.pushSeq;reconcile(bridge.players);}
  }
 }function sendState(now){
@@ -261,11 +261,10 @@ const guestInputs={};function applyPackets(map){
 function onBridge(d){
  if(!d||typeof d!=='object')return;
  if(d.type==='bridge_init'&&d.gameId===GAME){
-  if(!d.sessionId)return;bridge.sid=String(d.sessionId);bridge.seat=Number(d.seat??d.selfSeat??0);bridge.nick=d.nick||'Player';
+  if(!d.sessionId)return;const firstInit=!bridge.ready;bridge.sid=String(d.sessionId);bridge.seat=Number(d.seat??d.selfSeat??0);bridge.nick=d.nick||'Player';
   bridge.isHost=!!d.isHost;bridge.expectedHumans=window.SoloAI?.active?2:Math.max(2,Number(d.expectedHumans||d.humanCount||d.players?.length||2));
   bridge.hostSid=String(d.hostSessionId||d.hostSid||d.players?.find(p=>p.isHost)?.sessionId||(bridge.isHost?bridge.sid:''));
-  bridge.battleMode=d.battleMode||new URLSearchParams(location.search).get('battleMode')||'solo';bridge.ready=true;reconcile(d.players||[]);post('wb_sync');
-  center.classList.remove('hidden');big.textContent='슬라임 아레나';small.textContent='플레이어와 에셋을 준비하고 있습니다…';return;
+  bridge.battleMode=d.battleMode||new URLSearchParams(location.search).get('battleMode')||'solo';bridge.ready=true;reconcile(d.players||[]);if(firstInit){post('wb_sync');center.classList.remove('hidden');big.textContent='슬라임 아레나';small.textContent='플레이어와 에셋을 준비하고 있습니다…';}return;
  }
  if(d.type==='bridge_host'){
   const was=bridge.isHost;bridge.isHost=!!d.isHost;bridge.hostSid=String(d.hostSessionId||d.hostSid||(bridge.isHost?bridge.sid:bridge.hostSid));
@@ -302,7 +301,7 @@ document.getElementById('sound')?.addEventListener('click',()=>{arcade.muted=!ar
 document.getElementById('push').addEventListener('pointerdown',e=>{e.preventDefault();pressPush();});
 function tileRect(x,y){return[ox+x*cell,oy+y*cell,cell,cell]}function ws(name,x,y,w,h,rot=0){if(!assetsReady)return false;const r=WORLD_META.sprites[name];if(!r)return false;ctx.save();ctx.translate(x+w/2,y+h/2);if(rot)ctx.rotate(rot);ctx.drawImage(worldImg,r[0],r[1],r[2],r[3],-w/2,-h/2,w,h);ctx.restore();return true}const characterCrops=new Map();function cleanCharacterRect(rect){const key=rect.join(',');if(characterCrops.has(key))return characterCrops.get(key);const c=document.createElement('canvas');c.width=rect[2];c.height=rect[3];const g=c.getContext('2d');g.drawImage(charImg,...rect,0,0,c.width,c.height);const data=g.getImageData(0,0,c.width,c.height).data;let x=c.width,y=c.height,right=0,bottom=0;for(let j=0;j<c.height;j++)for(let i=0;i<c.width;i++)if(data[(j*c.width+i)*4+3]>150){x=Math.min(x,i);y=Math.min(y,j);right=Math.max(right,i);bottom=Math.max(bottom,j);}const r=right>=x?[rect[0]+x,rect[1]+y,right-x+1,bottom-y+1]:rect;characterCrops.set(key,r);return r;}
 function cs(rect,x,y,w,h,flip=false){if(!assetsReady||!rect)return;rect=cleanCharacterRect(rect);ctx.save();ctx.translate(Math.round(x*DPR)/DPR,Math.round(y*DPR)/DPR);if(flip)ctx.scale(-1,1);const ratio=Math.min(w*1.12/rect[2],h/rect[3]);w=Math.round(rect[2]*ratio*DPR)/DPR;h=Math.round(rect[3]*ratio*DPR)/DPR;ctx.drawImage(charImg,rect[0],rect[1],rect[2],rect[3],-Math.round(w*DPR/2)/DPR,-h,w,h);ctx.restore()}
-const CHAR_NAMES=['red','silver','gold','pink'];function charName(p){return CHAR_NAMES[(p.seat||0)%4]}function charFrame(p,now){const m=CHAR_META?.characters?.[charName(p)];if(!m)return null;if(world?.ended&&p.sid===world.winnerSid)return m.win;if(!p.alive)return m.dizzy;if(p.dizzyUntil>now)return m.dizzy;if(p.bubbled)return m.idle[p.face||'d'];if(p.broom){if(now-(p.broomStartAt||0)<450)return m.broom_mount;return p.placeUntil>now||p.pushUntil>now?m.broom_place[p.face||'d']:m.broom[p.face||'d']}if(p.broomDismountUntil>now)return m.broom_mount;if(p.pushUntil>now)return m.push[p.face||'d'];if(p.placeUntil>now)return m.place[p.face||'d'];if(p.moving){const a=m.walk[p.face||'d'];return a[p._walkFrame??0]}return m.idle[p.face||'d']}
+const CHAR_NAMES=['red','silver','gold','pink'];function charName(p){return CHAR_NAMES[(p.seat||0)%4]}function charFrame(p,now){const m=CHAR_META?.characters?.[charName(p)];if(!m)return null;if(world?.ended&&p.sid===world.winnerSid)return m.win;if(!p.alive)return m.dizzy;if(p.dizzyUntil>now)return m.dizzy;if(p.bubbled)return m.idle[p.face||'d'];if(p.pushUntil>now)return m.push[p.face||'d'];if(p.placeUntil>now)return m.place[p.face||'d'];if(p.moving){const a=m.walk[p.face||'d'];return a[p._walkFrame??0]}return m.idle[p.face||'d']}
 function drawBlastPart(f,q,x,y){
  const color=({blue:'#36d9ff',green:'#7fee56',pink:'#ff68c0'})[f.color]||'#36d9ff';
  ctx.save();ctx.translate(x,y);ctx.globalAlpha=clamp((f.until-gameNow())/160,0,1);
@@ -349,18 +348,18 @@ const hudIcons={},rosterEl=document.getElementById('roster'),playersPanel=docume
 let rosterStamp='',rosterAt=0;
 rosterToggle.addEventListener('click',()=>{const open=playersPanel.classList.toggle('open');rosterToggle.setAttribute('aria-expanded',String(open));rosterToggle.textContent=open?'접기':'전체 보기';});
 function hudIcon(img,r){const c=document.createElement('canvas');c.width=48;c.height=48;const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(img,...r,0,0,48,48);return c.toDataURL();}
-function buildHudIcons(){for(const n of ['slime_blue','item_speed','item_range','item_broom','item_plus'])hudIcons[n]=hudIcon(worldImg,WORLD_META.sprites[n]);for(const n of ['red','silver','gold','pink'])hudIcons[n]=hudIcon(charImg,CHAR_META.characters[n].idle.d);for(const [key,name]of Object.entries({slime_blue:'bomb',item_speed:'speed',item_range:'range',item_broom:'broom',item_plus:'bonus',potion:'potion'}))hudIcons[key]='assets/pixel-v21/'+name+'.webp';document.getElementById('placeIcon').src=hudIcons.slime_blue;document.querySelector('#potion img').src=hudIcons.potion;}
+function buildHudIcons(){for(const n of ['slime_blue','item_speed','item_range','item_plus'])hudIcons[n]=hudIcon(worldImg,WORLD_META.sprites[n]);for(const n of ['red','silver','gold','pink'])hudIcons[n]=hudIcon(charImg,CHAR_META.characters[n].idle.d);for(const [key,name]of Object.entries({slime_blue:'bomb',item_speed:'speed',item_range:'range',item_plus:'bonus',potion:'potion'}))hudIcons[key]='assets/pixel-v21/'+name+'.webp';document.getElementById('placeIcon').src=hudIcons.slime_blue;document.querySelector('#potion img').src=hudIcons.potion;}
 function updateRoster(){
  if(!assetsReady||!world||performance.now()-rosterAt<150)return;rosterAt=performance.now();
- const ps=Object.values(world.players).sort((a,b)=>world.teamBattle?(a.team===b.team?a.seat-b.seat:a.team==='blue'?-1:1):a.seat-b.seat),stamp=JSON.stringify(ps.map(p=>[p.sid,p.nick,p.alive,p.bubbled,!!(p.dizzyUntil>gameNow()),p.potions,p.broom,p.maxBombs,p.range,p.speed,p.kos,p.shield]));if(stamp===rosterStamp)return;rosterStamp=stamp;rosterEl.replaceChildren();
+ const ps=Object.values(world.players).sort((a,b)=>world.teamBattle?(a.team===b.team?a.seat-b.seat:a.team==='blue'?-1:1):a.seat-b.seat),stamp=JSON.stringify(ps.map(p=>[p.sid,p.nick,p.alive,p.bubbled,!!(p.dizzyUntil>gameNow()),p.potions,p.maxBombs,p.range,p.speed,p.kos,p.shield]));if(stamp===rosterStamp)return;rosterStamp=stamp;rosterEl.replaceChildren();
  for(const p of ps){
   const row=document.createElement('div');row.dataset.team=world.teamBattle?p.team:'';row.className='playerRow'+(p.sid===bridge.sid?' self':'')+(!p.alive?' out':'');
   const face=document.createElement('img');face.className='portrait';face.src=hudIcons[charName(p)];face.alt='';row.append(face);
   const body=document.createElement('div');body.className='playerInfo';const name=document.createElement('div');name.className='playerName';name.textContent=(p.sid===bridge.sid?'나 · ':'')+p.nick;name.title=p.nick;body.append(name);
   const items=document.createElement('div');items.className='held';
-  const values=[['slime_blue',p.maxBombs,'최대 설치'],['item_range',p.range,'물줄기 범위'],['item_speed',Math.max(1,Math.round((p.speed-2.7)/.35)),'속도 단계'],['potion',p.potions||0,'제거 포션']];if(p.broom)values.push(['item_broom','✓','빗자루 탑승']);if(p.shield)values.push(['shield','1','물방패 · 피격 1회 방어']);
+  const values=[['slime_blue',p.maxBombs,'최대 설치'],['item_range',p.range,'물줄기 범위'],['item_speed',Math.max(1,Math.round((p.speed-2.7)/.35)),'속도 단계'],['potion',p.potions||0,'제거 포션']];if(p.shield)values.push(['shield','1','물방패 · 피격 1회 방어']);
   for(const [key,count,label]of values){const item=document.createElement('span');item.title=label+' '+count;item.setAttribute('aria-label',item.title);const icon=document.createElement('img');icon.src=key==='shield'?'assets/pixel-v21/shield.webp':hudIcons[key];icon.alt='';item.append(icon,document.createTextNode(String(count)));items.append(item);}body.append(items);
-  const state=document.createElement('small');state.className='playerState';state.textContent=!p.alive?'탈락':p.bubbled?'갇힘':p.dizzyUntil>gameNow()?'탈락 위기':p.broom?'빗자루 탑승':'KO '+p.kos;body.append(state);row.append(body);rosterEl.append(row);
+  const state=document.createElement('small');state.className='playerState';state.textContent=!p.alive?'탈락':p.bubbled?'갇힘':p.dizzyUntil>gameNow()?'탈락 위기':'KO '+p.kos;body.append(state);row.append(body);rosterEl.append(row);
  }
 }
 
@@ -430,9 +429,9 @@ function observeArcade(w){
   if(p.bubbled&&!old.bubbled){arcadeSound('trap');arcadeBurst(p.x,p.y,'#87e7ff',10);}
   if(old.bubbled&&!p.bubbled&&p.alive&&!(p.dizzyUntil>gameNow())){arcadeSound('rescue');arcadeLabel(p,'탈출!', '#b0ffe6');arcadeBurst(p.x,p.y,'#a7ffe4',22);}
   if(old.alive&&!p.alive){arcade.outFlights.set(p.sid,{at:performance.now(),dir:p.seat%2?-1:1});arcadeBurst(p.x,p.y,'#e0ffff',28);arcadeSound('out');arcadeLabel(p,'OUT', '#ffe6df');arcadeBurst(p.x,p.y,'#d5f4ff',20);}
-  if((p.pickupSerial||0)>(old.pickupSerial||0)){arcadeSound('pickup');arcadeLabel(p,p.pickupAtCap?({speed:'속도 최대!',range:'물줄기 최대!',bomb:'슬라임 최대!'})[p.pickupKind]:({speed:'속도 증가!',range:'물줄기 증가!',bomb:'슬라임 증가!',bonus:'모든 능력 증가!',broom:'빗자루 탑승!',potion:'제거 포션 획득!',shield:'보호막 획득!',maxpower:'물줄기 최대!'})[p.pickupKind]||'아이템 획득!');arcadeBurst(p.x,p.y,'#fff0a1',10);}
+  if((p.pickupSerial||0)>(old.pickupSerial||0)){arcadeSound('pickup');arcadeLabel(p,p.pickupAtCap?({speed:'속도 최대!',range:'물줄기 최대!',bomb:'슬라임 최대!'})[p.pickupKind]:({speed:'속도 증가!',range:'물줄기 증가!',bomb:'슬라임 증가!',bonus:'모든 능력 증가!',potion:'제거 포션 획득!',shield:'보호막 획득!',maxpower:'물줄기 최대!'})[p.pickupKind]||'아이템 획득!');arcadeBurst(p.x,p.y,'#fff0a1',10);}
  }if(p.shieldBreakAt&&p.shieldBreakAt!==old?.shieldBreakAt){arcadeLabel(p,'방어 성공!','#9cf2ff');arcadeBurst(p.x,p.y,'#b5f5ff',18);}
- arcade.players[p.sid]={pickupSerial:p.pickupSerial,shieldBreakAt:p.shieldBreakAt,pushUntil:p.pushUntil,alive:p.alive,bubbled:p.bubbled,speed:p.speed,range:p.range,maxBombs:p.maxBombs,potions:p.potions,broom:p.broom};}
+ arcade.players[p.sid]={pickupSerial:p.pickupSerial,shieldBreakAt:p.shieldBreakAt,pushUntil:p.pushUntil,alive:p.alive,bubbled:p.bubbled,speed:p.speed,range:p.range,maxBombs:p.maxBombs,potions:p.potions};}
  const now=gameNow(),cue=w.ended?'win':now<w.startAt?String(Math.ceil((w.startAt-now)/1000)):now<w.startAt+650?'start':'';
  if(w.ended&&!arcade.winAt)arcade.winAt=performance.now();
  if(cue&&cue!==arcade.countdown){arcade.countdown=cue;arcadeSound(cue==='win'?'win':cue==='start'?'start':'tick');}
@@ -514,7 +513,7 @@ function arcadeBlast(f,q){const px=ox+q.x*cell,py=oy+q.y*cell,now=gameNow(),age=
  if(q.k==='cap'){ctx.strokeStyle='#ffffff';ctx.lineWidth=cell*.05;ctx.beginPath();const angle=Math.atan2(q.dy,q.dx);ctx.arc(q.dx*cell*.14,q.dy*cell*.14,cell*.32,angle-Math.PI/2,angle+Math.PI/2);ctx.stroke();}
  if(q.k==='center'){ctx.strokeStyle='#e7ffff';ctx.lineWidth=cell*.045;ctx.beginPath();ctx.arc(0,0,cell*(.18+.23*Math.min(1,age/150)),0,7);ctx.stroke();ctx.fillStyle='#f2ffff';ctx.beginPath();ctx.arc(0,0,cell*.28*grow,0,7);ctx.fill();}ctx.restore();}
 function arcadeItem(k,it,now){const [tx,ty]=k.split(',').map(Number),x=ox+(tx+.5)*cell,y=oy+(ty+.5)*cell,birth=clamp((performance.now()-(arcade.itemBirths.get(k)??performance.now()))/380,0,1),bob=Math.sin(now/190+hash(k)%8)*cell*.025-Math.sin(birth*Math.PI)*cell*.3;ctx.fillStyle='#30597535';ctx.beginPath();ctx.ellipse(x,y+cell*.29,cell*.29,cell*.08,0,0,7);ctx.fill();
- const size=cell*.96;if(extraItems[it]?.complete&&extraItems[it].naturalWidth)ctx.drawImage(extraItems[it],x-size/2,y-size/2+bob,size,size);else if(it==='potion')ctx.drawImage(potionImg,x-size/2,y-size/2+bob,size,size);else ws(it==='speed'?'item_speed':it==='range'||it==='maxpower'?'item_range':it==='broom'?'item_broom':'item_plus',x-size/2,y-size/2+bob,size,size);
+ const size=cell*.96;if(extraItems[it]?.complete&&extraItems[it].naturalWidth)ctx.drawImage(extraItems[it],x-size/2,y-size/2+bob,size,size);else if(it==='potion')ctx.drawImage(potionImg,x-size/2,y-size/2+bob,size,size);else ws(it==='speed'?'item_speed':it==='range'||it==='maxpower'?'item_range':'item_plus',x-size/2,y-size/2+bob,size,size);
 }
 function drawShieldAura(x,y,now){if(!shieldFxImg?.naturalWidth)return false;const frames=6,fw=Math.floor(shieldFxImg.naturalWidth/frames),fh=shieldFxImg.naturalHeight,frame=Math.floor(now/110)%frames,w=cell*1.42,h=cell*1.78;ctx.save();ctx.globalAlpha=.43+.08*Math.sin(now/150);ctx.drawImage(shieldFxImg,frame*fw,0,fw,fh,x-w/2,y-h*.88,w,h);ctx.globalAlpha=.18+.07*Math.sin(now/260);ctx.strokeStyle='#a9ecff';ctx.lineWidth=Math.max(1,cell*.03);ctx.beginPath();ctx.ellipse(x,y-cell*.18,cell*.40,cell*.54,0,0,7);ctx.stroke();ctx.restore();return true;}
 function drawKnockout(p,x,y){const flight=arcade.outFlights?.get(p.sid),elapsed=flight?performance.now()-flight.at:1500,dir=flight?.dir||1,progress=clamp(elapsed/650,0,1),col=elapsed<650?0:elapsed<950?1:2+Math.floor(elapsed/700)%2,dx=dir*cell*.55*progress,lift=elapsed<650?Math.sin(progress*Math.PI)*cell*1.15:0,size=cell*(col<2?1.5:1.65);
@@ -524,25 +523,18 @@ function drawKnockout(p,x,y){const flight=arcade.outFlights?.get(p.sid),elapsed=
 // individual frames to their own bounding box (that makes the body pulse).
 function locomotionCell(p){const flip=charName(p)==='silver'&&p.face==='l',row=flip?3:(({d:0,u:1,l:2,r:3})[p.face||'d']??0);return {row,flip,col:p.moving?1+(p._walkFrame||0)%4:0};}
 function drawLocomotion(p,x,y){const img=walkImages[charName(p)];if(!img?.naturalWidth)return false;const {row,col,flip}=locomotionCell(p),size=cell*1.65,fw=img.naturalWidth/5,fh=img.naturalHeight/4;ctx.save();ctx.translate(Math.round(x*DPR)/DPR,Math.round(y*DPR)/DPR);if(flip)ctx.scale(-1,1);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(img,col*fw,row*fh,fw,fh,-size/2,-size+size*4/96,size,size);ctx.restore();return true;}
-function drawCleanBroom(p,x,y,now){
- const dir=p.face||'d',back=dir==='u',bob=Math.sin(now/150)*cell*.035;
- const broom=()=>{ctx.save();ctx.translate(x,y+cell*.12);ctx.rotate(dir==='l'?-.2:.2);ctx.globalAlpha=.95;ctx.strokeStyle='#ad7035';ctx.lineWidth=cell*.065;ctx.beginPath();ctx.moveTo(-cell*.64,0);ctx.lineTo(cell*.5,0);ctx.stroke();ctx.fillStyle='#ebbc63';ctx.beginPath();ctx.moveTo(cell*.23,-cell*.14);ctx.lineTo(cell*.7,-cell*.23);ctx.lineTo(cell*.74,cell*.20);ctx.lineTo(cell*.23,cell*.12);ctx.fill();ctx.strokeStyle='#9c672f';ctx.lineWidth=cell*.025;for(let n=0;n<4;n++){ctx.beginPath();ctx.moveTo(cell*.26,(n-1.5)*cell*.055);ctx.lineTo(cell*.7,(n-1.5)*cell*.095);ctx.stroke();}ctx.restore();};
- if(back)broom();ctx.save();ctx.translate(x,y-cell*.12+bob);ctx.rotate(p.moving?Math.sin(now/120)*.025:0);drawLocomotion({...p,moving:false},0,cell*.15);ctx.restore();if(!back)broom();
- if(now-(p.broomStartAt||0)<450){ctx.save();ctx.strokeStyle='#fff3a1';ctx.globalAlpha=1-(now-p.broomStartAt)/450;ctx.lineWidth=cell*.045;ctx.beginPath();ctx.ellipse(x,y+cell*.22,cell*.42,cell*.13,0,0,7);ctx.stroke();ctx.restore();}
-}
 function arcadePlayer(p,now){arcade.walks??=new Map();const previous=arcade.walks.get(p.sid),distance=previous?Math.hypot(p.x-previous.x,p.y-previous.y):0;
- const canWalk=p.alive&&!p.bubbled&&!(p.dizzyUntil>now)&&!p.broom;
+ const canWalk=p.alive&&!p.bubbled&&!(p.dizzyUntil>now);
  const moved=canWalk&&distance>.001&&distance<.4,travel=(previous?.travel||0)+(moved?distance:0),lastMotionAt=moved?now:previous?.lastMotionAt||0;
  arcade.walks.set(p.sid,{x:p.x,y:p.y,travel,lastMotionAt});
  p={...p,moving:canWalk&&(p.moving||(p.sid!==bridge.sid&&now-lastMotionAt<70)),_walkFrame:Math.floor(travel/.34)%4};const x=ox+p.x*cell,y=oy+p.y*cell;ctx.save();if(!p.alive){drawKnockout(p,x,y);ctx.restore();return;}
- const fly=p.broom,bob=p.bubbled?Math.sin(now/95)*cell*.055:0;ctx.fillStyle='#23625e44';ctx.beginPath();ctx.ellipse(x,y+cell*.24,cell*.24,cell*.085,0,0,7);ctx.fill();
+ const bob=p.bubbled?Math.sin(now/95)*cell*.055:0;ctx.fillStyle='#23625e44';ctx.beginPath();ctx.ellipse(x,y+cell*.24,cell*.24,cell*.085,0,0,7);ctx.fill();
  if(p.sid===bridge.sid){ctx.strokeStyle='#fff4a8';ctx.lineWidth=cell*.04;ctx.beginPath();ctx.ellipse(x,y+cell*.22,cell*.28,cell*.11,0,0,7);ctx.stroke();}
- const broomPose=fly||p.broomDismountUntil>now||now-(p.broomStartAt||0)<450;
- const actionPose=!broomPose&&(p.placeUntil>now||p.pushUntil>now);
- const normal=!fly&&!(p.dizzyUntil>now)&&!(p.broomDismountUntil>now)&&!(p.pushUntil>now)&&!(p.placeUntil>now)&&!(world?.ended&&p.sid===world.winnerSid);
- if(broomPose){drawCleanBroom(p,x,y,now);}else if(!normal||!drawLocomotion(p,x,y+cell*.30+bob)){
+ const actionPose=p.placeUntil>now||p.pushUntil>now;
+ const normal=!(p.dizzyUntil>now)&&!(p.pushUntil>now)&&!(p.placeUntil>now)&&!(world?.ended&&p.sid===world.winnerSid);
+ if(!normal||!drawLocomotion(p,x,y+cell*.30+bob)){
   if(actionPose){const actionH=({red:1.43,silver:1.44,gold:1.44,pink:1.31})[charName(p)]||1.43;cs(charFrame(p,now),x,y+cell*.37+bob,cell*1.62,cell*actionH);}
-  else cs(charFrame(p,now),x,y+cell*.30+bob-(broomPose?cell*.18:0),cell*(broomPose?1.42:1.15),cell*(broomPose?1.88:1.52));
+  else cs(charFrame(p,now),x,y+cell*.30+bob,cell*1.15,cell*1.52);
  }
  if(p.shield&&!drawShieldAura(x,y,now)){ctx.strokeStyle='#a9ecff';ctx.lineWidth=cell*.038;ctx.beginPath();ctx.ellipse(x,y-cell*.2,cell*.47,cell*.57,0,0,7);ctx.stroke();}
  if(p.bubbled){ctx.font=`900 ${Math.max(10,cell*.20)}px system-ui`;ctx.textAlign='center';ctx.fillStyle='#ffffff';ctx.strokeStyle='#207db0';ctx.lineWidth=3;ctx.strokeText('어푸! 어푸!',x,y-cell*.95);ctx.fillText('어푸! 어푸!',x,y-cell*.95);for(let i=0;i<3;i++){const lift=(now/650+i*.33)%1;ctx.strokeStyle='#d7fbff';ctx.lineWidth=cell*.025;ctx.beginPath();ctx.arc(x+Math.sin(i*2+now/250)*cell*.33,y-cell*(.1+lift*.65),cell*(.025+i*.012),0,7);ctx.stroke();}const left=clamp((p.bubbleUntil-now)/STUCK_MS,0,1),r=cell*(.56+.025*Math.sin(now/95));ctx.fillStyle='#71dffa55';ctx.strokeStyle=left<.3?'#ffa4c1':'#a8efff';ctx.lineWidth=cell*.055;ctx.beginPath();ctx.arc(x,y-cell*.09,r,0,7);ctx.fill();ctx.stroke();ctx.strokeStyle='#f4ffff';ctx.lineWidth=cell*.07;ctx.beginPath();ctx.arc(x,y-cell*.09,r*.8,Math.PI*1.05,Math.PI*1.45);ctx.stroke();arcadePixel(x-cell*.36,y+cell*.5,cell*.72,cell*.085,'#245970');arcadePixel(x-cell*.34,y+cell*.52,cell*.68*left,cell*.04,left<.3?'#ff9caa':'#a6f8fa');}
@@ -555,12 +547,12 @@ function renderPlayerPose(p){const local=p.sid===bridge.sid,target=!bridge.isHos
  const stamp=performance.now(),old=renderedPlayers.get(p.sid),snap=!old||old.round!==world.roundId||!p.alive||p.bubbled||p.dizzyUntil>gameNow()||Math.hypot(p.x-old.x,p.y-old.y)>1.5;
  const a=snap?1:1-Math.exp(-Math.min(100,stamp-old.at)/48),view={...p,x:snap?p.x:old.x+(p.x-old.x)*a,y:snap?p.y:old.y+(p.y-old.y)*a};renderedPlayers.set(p.sid,{x:view.x,y:view.y,at:stamp,round:world.roundId});return view;
 }
-function drawArcadeScene(w){const now=gameNow();observeArcade(w);updateCamera(w);townFloor();ctx.save();ctx.beginPath();ctx.rect(viewX,viewY,viewW,viewH);ctx.clip();for(const f of w.fx||[])for(const q of f.parts||[])arcadeBlast(f,q);
- const objects=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(isWall(x,y))objects.push({depth:y+.85,draw:()=>townObstacle(x,y)});
- for(const k of Object.keys(w.crates)){const [x,y]=k.split(',').map(Number);objects.push({depth:y+.9,draw:()=>{const [px,py]=tileRect(x,y);gardenBlock(k,px,py);}});}
- for(const [k,it]of Object.entries(w.items))objects.push({depth:Number(k.split(',')[1])+.6,draw:()=>arcadeItem(k,it,now)});
- for(const b of w.bombs)objects.push({depth:b.y+.8,draw:()=>arcadeSlime(b,now)});
- for(const p of Object.values(w.players)){const view=renderPlayerPose(p);objects.push({depth:view.y+.28+(p.broom?1:0),draw:()=>arcadePlayer(view,now)});}
+function drawArcadeScene(w){const now=gameNow();observeArcade(w);updateCamera(w);townFloor();ctx.save();ctx.beginPath();ctx.rect(viewX,viewY,viewW,viewH);ctx.clip();const visible=(x,y,pad=2)=>ox+(x+pad)*cell>=viewX&&ox+(x-pad)*cell<=viewX+viewW&&oy+(y+pad)*cell>=viewY&&oy+(y-pad)*cell<=viewY+viewH;for(const f of w.fx||[])for(const q of f.parts||[])if(visible(q.x,q.y))arcadeBlast(f,q);
+ const objects=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(isWall(x,y)&&visible(x,y))objects.push({depth:y+.85,draw:()=>townObstacle(x,y)});
+ for(const k of Object.keys(w.crates)){const [x,y]=k.split(',').map(Number);if(!visible(x,y))continue;objects.push({depth:y+.9,draw:()=>{const [px,py]=tileRect(x,y);gardenBlock(k,px,py);}});}
+ for(const [k,it]of Object.entries(w.items)){const [x,y]=k.split(',').map(Number);if(visible(x,y))objects.push({depth:y+.6,draw:()=>arcadeItem(k,it,now)});}
+ for(const b of w.bombs)if(visible(b.x,b.y))objects.push({depth:b.y+.8,draw:()=>arcadeSlime(b,now)});
+ for(const p of Object.values(w.players)){const view=renderPlayerPose(p);objects.push({depth:view.y+.28,draw:()=>arcadePlayer(view,now)});}
  objects.sort((a,b)=>a.depth-b.depth);for(const q of objects)q.draw();
  drawArcadeBreaks();
  for(const p of arcade.particles){ctx.globalAlpha=clamp(p.life/.2,0,1);arcadePixel(ox+p.x*cell,oy+p.y*cell,cell*p.size,cell*p.size,p.color);}ctx.globalAlpha=1;
@@ -573,11 +565,12 @@ function drawArcadeScene(w){const now=gameNow();observeArcade(w);updateCamera(w)
 function updateInventory(p){
  const el=document.getElementById('inventoryBar');if(!el||!p)return;
  const speed=Math.max(0,Math.round((p.speed-3.05)/.35)),range=Math.max(0,p.range-2),bomb=Math.max(0,p.maxBombs-1);
- const entries=[['bomb','슬라임','강화 +'+bomb,'설치 '+p.maxBombs+'개'],['range','물줄기','강화 +'+range,'범위 '+p.range+'칸'],['speed','이동속도','강화 +'+speed,'속도 '+p.speed.toFixed(2)],['potion','포션','보유 '+(p.potions||0)+'개','C키 사용'],['broom','빗자루',p.broom?'탑승 중':'미보유',''],['shield','보호막',p.shield?'보유 1개':'미보유','']];
+ const entries=[['bomb','슬라임','강화 +'+bomb,'설치 '+p.maxBombs+'개'],['range','물줄기','강화 +'+range,'범위 '+p.range+'칸'],['speed','이동속도','강화 +'+speed,'속도 '+p.speed.toFixed(2)],['potion','포션','보유 '+(p.potions||0)+'개','C키 사용'],['shield','보호막',p.shield?'보유 1개':'미보유','']];
  const stamp=JSON.stringify(entries);if(el.dataset.stamp===stamp)return;el.dataset.stamp=stamp;el.replaceChildren();
  for(const [icon,name,level,value]of entries){const card=document.createElement('div');card.className='inventoryItem';const image=document.createElement('img');image.src='assets/pixel-v21/'+icon+'.webp';image.alt='';const text=document.createElement('div'),title=document.createElement('b'),detail=document.createElement('span');title.textContent=name+' · '+level;detail.textContent=value;text.append(title,detail);card.append(image,text);el.append(card);}
 }
-function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}${me.broom?' · 🧹':''}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':'슬라임! 이동키 / 🫧 버튼 연타로 탈출!'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
+let hudAt=-Infinity,hudPhase='';
+function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);const local=w.players?.[bridge.sid],phase=[w.roundId,w.ended,gameNow()<w.startAt,local?.alive,local?.bubbled,local?.dizzyUntil,local?.pickupSerial,local?.potions].join('|');const stamp=performance.now();if(stamp-hudAt<100&&phase===hudPhase)return;hudAt=stamp;hudPhase=phase;updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':'슬라임! 이동키 / 🫧 버튼 연타로 탈출!'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
 function loop(t){
  const d=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;acc+=d;
  if(bridge.isHost){

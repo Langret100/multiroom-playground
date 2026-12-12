@@ -9,7 +9,7 @@ import {
   roomRefs, setRoomState, publishMyState, subscribeOppState,
   pushEvent, subscribeEvents, tryCleanupRoom, hardDeleteRoom,
   releaseSlot, sweepLobbySlots
-} from "./netplay.js?v=20261012-dungeon-render-v12";
+} from "./netplay.js?v=20261212-audit-v7";
 
 const $ = (id)=>document.getElementById(id);
 
@@ -287,12 +287,23 @@ function onKey(e){
   else if(e.code==="KeyP") performAction("pause");
 }
 
-document.addEventListener("keydown", onKey);
-document.addEventListener("keyup", (e)=>{
+function onKeyUp(e){
   if(e.code==="ArrowDown") stopDownHold();
   else if(e.code==="ArrowLeft") stopHorizontal("left");
   else if(e.code==="ArrowRight") stopHorizontal("right");
-});
+}
+if(!CPU_EMBED){
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("keyup", onKeyUp);
+  window.addEventListener("message", e=>{
+    const d=e.data||{};
+    if(e.source!==window.parent||e.origin!==location.origin)return;
+    if(d.type==='focus_game'){ui.cvMe?.focus({preventScroll:true});return;}
+    if(d.type!=='stackga_key'||d.gameId!=='stackga'||!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyP'].includes(d.code))return;
+    const key={code:d.code,repeat:!!d.repeat,preventDefault(){}};
+    if(d.down)onKey(key);else onKeyUp(key);
+  });
+}
 window.addEventListener("blur", stopAllHeld);
 initTouchControls(ui.cvMe, performAction);
 

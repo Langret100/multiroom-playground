@@ -6,7 +6,7 @@ const ok=(v,m)=>{if(!v)throw new Error(m)};
 // Root rule: a correction from the previous dead life cannot cross a pending respawn boundary.
 ok(src.includes('if(corr&&!pendingRespawn&&newCorr>oldCorr)'), 'stale death correction is still allowed during pending respawn');
 ok(src.includes('pendingRespawn=localMe&&pendingRespawnSeq!==0&&respawnAck!==pendingRespawnSeq'), 'respawn lifecycle is not ACK-bound');
-ok(src.includes('correctionAck:Number(p.lastCorrectionSeq)||0'), 'guest does not acknowledge accepted authoritative correction');
+ok(src.includes('correctionAck:Number(bridge.isHost?p.correctionSeq:p.lastCorrectionSeq)||0'), 'guest does not acknowledge accepted authoritative correction');
 
 const ms=src.indexOf('function mergeRemotePlayers(incoming)');
 const me=src.indexOf('function applyPlayerSnapshots(players)',ms);
@@ -40,7 +40,7 @@ const remoteMoveSrc=src.slice(hs,he);
 let painted=0;
 const hp={sid:'guest',deadUntil:0,lastRespawnSeq:7,lastRemoteMoveSeq:10,input:{respawnSeq:7,useSeq:0,pickSeq:0,swapSeq:0},correctionSeq:6,correctionUntil:Date.now()+650,x:900,y:638,vx:0,vy:0,onGround:false,w:40,h:62,face:1};
 const block={id:'b',alive:true,x:850,y:670,w:100,h:40,owner:-1};
-const hctx={game:{players:{guest:hp},mapH:1400,mapW:5200},bridge:{isHost:true,sid:'host'},ensurePlayers(){},respawn(){},Date,Number,Math,remoteHistory:{},recordRemoteSnapshot(){},performance:{now:()=>0},console,seq32Newer(next,prev){next=Number(next)>>>0;prev=Number(prev)>>>0;const d=(next-prev)>>>0;return d!==0&&d<0x80000000},getBlockUnder(){return block},paintBlock(){painted++},killPlayer(){throw new Error('unexpected kill')}};
+const hctx={game:{players:{guest:hp},mapH:1400,mapW:5200},bridge:{isHost:true,sid:'host'},ensurePlayers(){},respawn(){},Date,Number,Math,remoteHistory:{},recordRemoteSnapshot(){},advanceAcceptedHit(){},performance:{now:()=>0},console,seq32Newer(next,prev){next=Number(next)>>>0;prev=Number(prev)>>>0;const d=(next-prev)>>>0;return d!==0&&d<0x80000000},getBlockUnder(){return block},paintBlock(){painted++},killPlayer(){throw new Error('unexpected kill')}};
 vm.createContext(hctx); vm.runInContext(applySrc+'\n'+remoteMoveSrc,hctx);
 hctx.applyPlayerSnapshots({guest:{seq:11,respawnSeq:7,correctionAck:6,x:900,y:639,vx:0,vy:0,onGround:true,face:1,w:40,h:62,lastGroundAt:Date.now()}});
 ok(hp.onGround===true,'host did not accept post-respawn grounded movement after correction ack');

@@ -1,4 +1,4 @@
-import {DungeonGame} from './shared/engine.mjs';
+import {DungeonGame} from './shared/engine.mjs?v=20261212-arena-v1';
 
 export class LocalTransport {
   constructor({team='blue',teamBattle=false}={}){

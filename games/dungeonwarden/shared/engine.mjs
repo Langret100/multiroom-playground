@@ -153,7 +153,7 @@ export class DungeonGame {
       if(!to)continue;
       const type=pool[(r.id+wave)%pool.length],e=this.addMonster(type,tier,r,to);
       const sx=to.x<r.x+r.w/2?-1:1,sy=to.y<r.y+r.h/2?-1:1;
-      e.enterTo={...to};e.enterFrom={x:to.x+sx*2.2,y:to.y+sy*2.2};e.x=e.enterFrom.x;e.y=e.enterFrom.y;e.enterUntil=this.time+1.35;e.invuln=1.35;
+      e.enterTo={...to};e.enterFrom={x:to.x+sx*2.2,y:to.y+sy*2.2};e.x=e.enterFrom.x;e.y=e.enterFrom.y;e.enterUntil=this.time+1.35;e.spawnRevealUntil=e.enterUntil;e.invuln=1.35;
       this.fx('entry',to,0,1.35,{radius:1.15});
     }
     this.arenaWave=wave+1;
@@ -535,7 +535,8 @@ export class DungeonGame {
     this._activePlayerRooms=new Set();for(const p of this.entities)if(p.kind==='player'&&!p.dead){const pr=roomAt(this.map,p);if(pr)this._activePlayerRooms.add(pr.id);}
     for(const e of this.entities){
       if(e.emergeUntil>this.time)continue;
-      if(e.enterUntil>this.time){const t=1-(e.enterUntil-this.time)/1.2;e.x=e.enterFrom.x+(e.enterTo.x-e.enterFrom.x)*t;e.y=e.enterFrom.y+(e.enterTo.y-e.enterFrom.y)*t;continue;}
+      if(e.enterUntil>this.time){const t=clamp(1-(e.enterUntil-this.time)/1.35,0,1);e.x=e.enterFrom.x+(e.enterTo.x-e.enterFrom.x)*t;e.y=e.enterFrom.y+(e.enterTo.y-e.enterFrom.y)*t;continue;}
+      if(e.enterUntil&&e.enterTo){e.x=e.enterTo.x;e.y=e.enterTo.y;e.enterUntil=0;e.enterFrom=null;e.enterTo=null;e.invuln=0;}
       if(e.dead){const i=this.inputs.get(e.id);if(i){e.x=clamp(e.x+i.mx*8*dt,0,this.map.width);e.y=clamp(e.y+i.my*8*dt,0,this.map.height);}continue;}
       for(const k of ['stun','root','slow','immune','invuln','burn','poison','bleed','acid','attackPose','hitPose'])e[k]=Math.max(0,(e[k]||0)-dt);
       for(const k of Object.keys(e.cooldowns))e.cooldowns[k]=Math.max(0,e.cooldowns[k]-dt);
@@ -662,15 +663,16 @@ export class DungeonGame {
     const me=this.entities.find(e=>e.id===id);const master=id===this.masterId;
     const viewer=me?.dead&&me.follow?this.entities.find(e=>e.id===me.follow&&!e.dead)||me:me;
     const sources=this.sightSources(viewer);
-    const visible=p=>master||!!me?.dead||this.phase==='spawn'||this.canSee(viewer,p,sources);
+    const prepared=this.mode==='arena'?sources.map(e=>({...e,radius:this.vision(e),arc:VISION_ARC,fullRoom:e.equipment.off?.type==='lantern'&&e.equipment.off.tier===3,poison:this.zones.some(z=>z.active&&z.kind==='poison'&&distance(e,z)<z.radius)})):null;
+    const visible=p=>master||!!me?.dead||this.phase==='spawn'||(prepared?prepared.some(e=>visibleFrom(this.map,e,p)):this.canSee(viewer,p,sources));
     const clean=e=>{if(cleanCache?.has(e))return cleanCache.get(e);const value={id:e.id,kind:e.kind,type:e.type,name:e.name,headId:e.headId,team:e.team,x:e.x,y:e.y,room:e.room,facing:e.facing,hp:e.hp,maxHp:e.maxHp,dead:e.dead,tier:e.tier,boss:e.boss,bot:e.bot,speech:e.speech?.until>this.time?e.speech:null,aiState:e.aiState,equipment:e.equipment,
-      cooldowns:e.cooldowns,guard:e.guard,guardRecovery:e.guardRecovery,blocking:e.blocking,combo:e.combo||0,comboUntil:e.comboUntil||0,dashing:!!e.dashing,dash:e.dash,dashRecovery:e.dashRecovery,whirl:e.whirl?{ends:e.whirl.ends,slot:e.whirl.slot}:null,attackPose:e.attackPose,attackDuration:e.attackDuration||.25,echoLaunchUntil:e.echoLaunchUntil||0,skillPose:e.skillPose?.ends>this.time?e.skillPose:null,enterUntil:e.enterUntil,emergeUntil:e.emergeUntil,hitPose:e.hitPose,cast:e.cast,bowCharge:e.bowCharge||0,stun:e.stun,root:e.root,slow:e.slow,invuln:e.invuln,follow:e.follow,stats:this.stats(e)};cleanCache?.set(e,value);return value;};
+      cooldowns:e.cooldowns,guard:e.guard,guardRecovery:e.guardRecovery,blocking:e.blocking,combo:e.combo||0,comboUntil:e.comboUntil||0,dashing:!!e.dashing,dash:e.dash,dashRecovery:e.dashRecovery,whirl:e.whirl?{ends:e.whirl.ends,slot:e.whirl.slot}:null,attackPose:e.attackPose,attackDuration:e.attackDuration||.25,echoLaunchUntil:e.echoLaunchUntil||0,skillPose:e.skillPose?.ends>this.time?e.skillPose:null,enterUntil:e.enterUntil,spawnRevealUntil:e.spawnRevealUntil,emergeUntil:e.emergeUntil,hitPose:e.hitPose,cast:e.cast,bowCharge:e.bowCharge||0,stun:e.stun,root:e.root,slow:e.slow,invuln:e.invuln,follow:e.follow,stats:this.stats(e)};cleanCache?.set(e,value);return value;};
     const entities=this.entities.filter(e=>!(e.kind==='monster'&&e.dead)&&(e.id===id||e.kind==='player'&&e.team===me?.team||visible(e)||master)).map(clean);
     const cleanMe=me?(entities.find(e=>e.id===id)||clean(me)):null;
     const q=this.quizByPlayer.get(id);
     let objective=null;if(viewer){let gathered=0,livingParty=0,monsters=0;for(const p of this.entities){if(p.kind==='player'&&!p.dead){livingParty++;if(roomAt(this.map,p)?.heal)gathered++;}else if(p.kind==='monster'&&p.type!=='treasure'&&!p.dead&&p.room===viewer.room)monsters++;}let chests=0;for(const c of this.chests)if(!c.opened&&c.room===viewer.room)chests++;objective={gathered,livingParty,healReady:this.time>=this.healUntil,room:viewer.room,monsters,chests,exit:!this.map.rooms[Math.min(7,viewer.room+1)]?.locked};}
     return {version:1,tick:this.tickId,time:this.time,mode:this.mode,teamBattle:this.teamBattle,phase:this.phase,masterId:this.masterId,possession:this.possession,me:cleanMe,
-      objective,entities,healingOrbs:this.healingOrbs.filter(visible),loot:this.loot.filter(visible),chests:this.chests.filter(visible).map(({contents,...chest})=>chest),traps:this.traps.filter(t=>master||!!me?.dead||sources.some(e=>e.equipment.off?.type==='lantern'&&this.canSee(e,t,[e]))),
+      objective,...(this.mode==='arena'?{arena:{nextWaveAt:Number.isFinite(this.arenaReinforceAt)?this.arenaReinforceAt:null,lavaAt:this.map.rooms.map(r=>60+(3-(Math.abs(r.id%4-1)+Math.abs(Math.floor(r.id/4)-1)))*80)}}:{}),entities,healingOrbs:this.healingOrbs.filter(visible),loot:this.loot.filter(visible),chests:this.chests.filter(visible).map(({contents,...chest})=>chest),traps:this.traps.filter(t=>master||!!me?.dead||sources.some(e=>e.equipment.off?.type==='lantern'&&this.canSee(e,t,[e]))),
       projectiles:this.projectiles.filter(visible),zones:this.zones.filter(visible),effects:this.effects.filter(visible),map:this.map,builders:master?this.builders:{},
       visionSources:master||me?.dead?[]:sources.map(e=>({id:e.id,x:e.x,y:e.y,facing:e.facing,arc:VISION_ARC,nearRadius:3,radius:this.vision(e),fullRoom:e.equipment.off?.type==='lantern'&&e.equipment.off.tier===3,poison:this.zones.some(z=>z.active&&z.kind==='poison'&&distance(e,z)<z.radius)})),
       quiz:q?{chest:q.chest,question:q.question,feedback:q.feedback,done:q.done}:null,roster:this.entities.filter(e=>e.kind==='player').map(e=>({id:e.id,name:e.name,team:e.team,dead:e.dead,hp:e.hp,maxHp:e.maxHp})),

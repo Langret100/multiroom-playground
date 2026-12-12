@@ -18,6 +18,7 @@ const gameId = new URLSearchParams(location.search).get("embedGame") || "stackga
 const EMBED = new URLSearchParams(location.search).get("embed") === "1";
 
 let _init = null;
+let _lastStateWire="",_lastStateAt=0;
 let _initWaiters = [];
 let _roomCb = null;
 let _oppCb = null;
@@ -60,6 +61,7 @@ function _makePlayersSnapshot(){
 }
 
 function _setInit(v){
+  if(!_init||_init.matchId!==v?.matchId){_lastStateWire="";_lastStateAt=0;}
   _init = v;
   try{ if (_readyPingTimer){ clearInterval(_readyPingTimer); _readyPingTimer=null; } }catch{}
   if (v?.mySid) _mySidGuess = v.mySid;
@@ -216,6 +218,9 @@ export async function publishMyState({ state } = {}){
   // Do not await bridge_init; room.html already knows the sender sid.
   if (_init?.role === "spectator") return;
   if (!state) return;
+  const wire=JSON.stringify(state),now=performance.now();
+  if(wire===_lastStateWire&&now-_lastStateAt<1000)return;
+  _lastStateWire=wire;_lastStateAt=now;
   _post({ type:"duel_state", state });
 }
 

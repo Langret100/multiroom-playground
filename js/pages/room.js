@@ -432,9 +432,9 @@ function setupBgm(audioElId, btnId){
     suhaktokki: "미션 수행 → 술래 추리 → 제한시간 생존",
     mathexplorer: "문제 해결 → 전투 보상 → 협동 성장",
     backrooms3d: "열쇠 탐색 → 잠금 해제 → 출구 탈출",
-    snaketail: "먹이 수집 → 몸집 성장 → 최후까지 생존",
+    snaketail: "금색 화살표 따라 수식 완성 → 성장 2배 → 작은 뱀 추격",
     soccer: "문제 대결 → 공방전 → 더 많은 득점",
-    geumchikeo: "금칙어 확인 → 대화 유도 → 점수 방어",
+    geumchikeo: "내 비밀 함정 단어 설정 → 대화로 유도 → 상대 감점·내 회복",
   };
 
   const BRIEFING_TIP = {
@@ -703,13 +703,13 @@ function updatePreview(modeId){
     for(const key of ['mxFrameWin','soccerFrameWin','wbFrameWin','bsFrameWin','skFrameWin'])coop[key]=null;
     resetStarpaintBridgeState();
     soccerLegacyRelayState.round=soccerLegacyRelayState.pos=soccerLegacyRelayState.ball=null;
-    soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;
+    soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;clearTimeout(soccerRelayTimer);soccerRelayTimer=0;soccerRelayLastAt=0;
     duel.active=null;duel.meta=null;duel.iframeLoaded=false;duel.iframeReady=false;
     if(duel.iframeEl)duel.iframeEl.onload=null;
     if(cpuFrame.iframeEl){cpuFrame.iframeEl.onload=null;cpuFrame.iframeEl.remove();cpuFrame.iframeEl=null;}
     cpuFrame.iframeLoaded=false;cpuFrame.iframeReady=false;
     for(const key of Object.keys(inputState))inputState[key]=false;
-    lastSentMask=0;lastDuelStateSent=lastTgStateSent=lastBrStateSent=0;
+    lastSentMask=0;lastDuelStateSent=lastTgStateSent=lastBrStateSent=0;clearTimeout(tgRelayTimer);tgRelayTimer=0;tgRelayPending=null;
   };
   let sim = null;
   let tickRate = 20;
@@ -1091,7 +1091,7 @@ function updatePreview(modeId){
 
   // iframe -> parent bridge
   let lastDuelStateSent = 0;
-  let lastTgStateSent = 0;
+  let lastTgStateSent = 0,tgRelayTimer=0,tgRelayPending=null;
   let lastBrStateSent = 0;
   let lastStarpaintMoveSent = 0;
   let starpaintMoveTimer = null;
@@ -1106,6 +1106,7 @@ function updatePreview(modeId){
     const fr = duel?.iframeEl;
     if(!fr) return;
     const poke = ()=>{
+      if(duel.iframeEl!==fr||(!duel.active&&!coop.active)||!fr.isConnected)return;
       try{ fr.focus({ preventScroll:true }); }catch(_){ try{ fr.focus(); }catch(__){} }
       try{ fr.contentWindow?.postMessage({ type:"focus_game" }, "*"); }catch(_){ }
     };
@@ -1118,6 +1119,7 @@ function updatePreview(modeId){
   const soccerLegacyRelayState = { round:null, pos:null, ball:null };
   const soccerLegacyActionSticky = { until:0, fields:null };
   function soccerStickyActionFields(d){
+    if(soccerLegacyActionSticky.goalSerial!==d.goalSerial){soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;soccerLegacyActionSticky.goalSerial=d.goalSerial;}
     const event=!!(d?.kickAt||d?.headerAt||d?.tackleAt||d?.claimAt);
     const now=Date.now();
     if(event){
@@ -1135,13 +1137,29 @@ function updatePreview(modeId){
     if(soccerLegacyActionSticky.fields){soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;}
     return null;
   }
+  let soccerRelayTimer=0,soccerRelayLastAt=0;
   function sendSoccerLegacyRelay(){
-    if(String(coop?.meta?.id||room?.state?.mode||'')!=='soccer')return;
-    try{ room.send("tg_state", { state:{ __soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos, __soccerBall:soccerLegacyRelayState.ball } }); }catch(_){ }
+    if(!coop.active||String(coop?.meta?.id||'')!=='soccer'||soccerRelayTimer)return;
+    const targetRoom=room, targetFrame=duel?.iframeEl;
+    soccerRelayTimer=setTimeout(()=>{
+      soccerRelayTimer=0;
+      if(!coop.active||String(coop?.meta?.id||'')!=='soccer'||room!==targetRoom||duel?.iframeEl!==targetFrame)return;
+      soccerRelayLastAt=Date.now();
+      try{ room.send("tg_state", { state:{ __soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos, __soccerBall:soccerLegacyRelayState.ball } }); }catch(_){ }
+    },Math.max(0,50-(Date.now()-soccerRelayLastAt)));
+  }
+  function forwardStackgaKeyToGame(code,down,repeat=false){
+    if(!duel.active||String(duel.meta?.id||duel.active?.gameId||'')!=='stackga'||!duel.iframeEl?.contentWindow)return false;
+    if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyP'].includes(code))return false;
+    duel.iframeEl.contentWindow.postMessage({type:'stackga_key',gameId:'stackga',code,down:!!down,repeat:!!repeat},location.origin);return true;
   }
   window.addEventListener("message", (e)=>{
     const d = e.data || {};
     if (!d || typeof d !== "object") return;
+    if(d.type==='embedded_room_key'){
+      if(e.source!==window.parent||e.origin!==location.origin)return;
+      forwardStackgaKeyToGame(String(d.code||''),d.down,d.repeat);return;
+    }
     if(!coop.active&&!duel.active)return;
     const activeGameId=String(coop.active?coop.meta?.id:duel.meta?.id||duel.active?.gameId||'');
     if(d.gameId&&activeGameId&&d.gameId!==activeGameId)return;
@@ -1156,7 +1174,7 @@ function updatePreview(modeId){
       if(!fromMain||e.origin!==location.origin||d.gameId!=='malrang')return;
       if(d.type==='ml_quit'){if(coop.practice)exitGameFullscreen();else room.send('ml_forfeit',{});return;}
       if(coop.practice)return;
-      if(d.type==='ml_ready'){room.send('ml_sync',{});return;}
+      if(d.type==='ml_ready'){if(!coop._mlSyncRequested){coop._mlSyncRequested=true;room.send('ml_sync',{});}return;}
       if(['ml_loaded','ml_input','ml_world'].includes(d.type))room.send(d.type,d.payload||{});
       return;
     }
@@ -1382,7 +1400,8 @@ function updatePreview(modeId){
 
     // In-game "나가기" from embedded SnakeTail iframe (return to room UI only)
     if (d.type === "st_quit"){
-      if (!fromMain) return;
+      if (!fromMain||coop?.meta?.id!=="snaketail") return;
+      try{room.send("st_leave",{});}catch(_){}
       // Snaketail is a shared session; leaving should not end the whole match.
       // But this client should return to the lobby UI (ready list/button visible)
       // even while the server match continues for others.
@@ -1395,7 +1414,7 @@ function updatePreview(modeId){
     // 금칙어 게임: 나가기 (게임 화면 닫고 방으로)
     if (d.type === "gk_quit") {
       const isGkSender = !!(coop.active && coop.meta && coop.meta.id === "geumchikeo");
-      if (!fromMain && !isGkSender) return;
+      if (!fromMain || !isGkSender) return;
       try{ room.send("gk_over", { reason: "quit" }); }catch(_){ }
       forceLobbyUI = true;
       showDuelUI(false);
@@ -1527,12 +1546,12 @@ function updatePreview(modeId){
     }
     if (d.type === "da_draw"){
       if (!fromMain) return;
-      try{ room.send("da_draw", { segs: d.segs || [], c: d.c, w: d.w }); }catch(_){ }
+      try{ room.send("da_draw", { segs: d.segs || [], c: d.c, w: d.w,round:d.round }); }catch(_){ }
       return;
     }
     if (d.type === "da_clear"){
       if (!fromMain) return;
-      try{ room.send("da_clear", {}); }catch(_){ }
+      try{ room.send("da_clear", {round:d.round}); }catch(_){ }
       return;
     }
     if (d.type === "da_chat"){
@@ -1557,11 +1576,8 @@ function updatePreview(modeId){
 // Togester (coop) iframe -> server relay
     if (d.type === "tg_state"){
       if (!fromMainForTg) return;
-      const now = Date.now();
-      if (now - lastTgStateSent >= 50){
-        lastTgStateSent = now;
-        room.send("tg_state", { state: d.state });
-      }
+      tgRelayPending=d.state;
+      if(!tgRelayTimer){const targetRoom=room,targetFrame=duel.iframeEl;tgRelayTimer=setTimeout(()=>{tgRelayTimer=0;const state=tgRelayPending;tgRelayPending=null;if(state&&room===targetRoom&&duel.iframeEl===targetFrame&&coop.active&&coop.meta?.id==="togester"&&!coop.practice){lastTgStateSent=Date.now();room.send("tg_state",{state});}},Math.max(0,50-(Date.now()-lastTgStateSent)));}
       return;
     }
     if (d.type === "tg_button"){
@@ -1719,8 +1735,8 @@ function updatePreview(modeId){
           lastStarpaintMoveSent = Date.now();
           try{
             const relayState = { __starpaintMove:player };
-            if (Date.now() < starpaintCompatSyncUntil) relayState.__starpaintSyncReq = Date.now();
-            if (getMyIsHost() && starpaintCompatStateNeeded && starpaintCompatStateCache) relayState.__starpaintState = starpaintCompatStateCache;
+            if (!room.nativeStateRelay && Date.now() < starpaintCompatSyncUntil) relayState.__starpaintSyncReq = Date.now();
+            if (!room.nativeStateRelay && getMyIsHost() && starpaintCompatStateNeeded && starpaintCompatStateCache) relayState.__starpaintState = starpaintCompatStateCache;
             room.send("tg_state", { state:relayState });
           }catch(_){ }
         };
@@ -1740,7 +1756,7 @@ function updatePreview(modeId){
       const now = Date.now();
       if (!starpaintCompatProbeStartedAt) starpaintCompatProbeStartedAt = now;
       starpaintCompatStateCache = d.state || {};
-      if (d.urgent && getMyIsHost()){
+      if (d.urgent && getMyIsHost() && !room.nativeStateRelay){
         try{ room.send("duel_event", { event:{__starpaintFast:1,kind:"state",state:starpaintCompatStateCache} }); }catch(_){ }
       }
       try{ room.send("pb_state", { state:starpaintCompatStateCache }); }catch(_){ }
@@ -1748,7 +1764,7 @@ function updatePreview(modeId){
       // but piggyback it on the host's normal movement record. Sending a separate
       // tg_state here races with movement because the server stores only the latest
       // state per user before its ~50ms aggregate broadcast.
-      if (starpaintCompatStateNeeded || (!starpaintNativePbStateSeen && now-starpaintCompatProbeStartedAt >= 650)){
+      if (!room.nativeStateRelay && (starpaintCompatStateNeeded || (!starpaintNativePbStateSeen && now-starpaintCompatProbeStartedAt >= 650))){
         starpaintCompatStateNeeded = true;
       }
       return;
@@ -1758,7 +1774,7 @@ function updatePreview(modeId){
       try{ room.send("pb_sync", {}); }catch(_){ }
       // Keep the request piggybacked on several normal movement snapshots so it
       // cannot be overwritten inside the existing tg_state aggregate relay.
-      starpaintCompatSyncUntil = Date.now() + 1800;
+      if(!room.nativeStateRelay)starpaintCompatSyncUntil = Date.now() + 1800;
       return;
     }
     if (d.type === 'pb_finish_visible'){
@@ -1780,11 +1796,12 @@ function updatePreview(modeId){
     }
 
     // SnakeTail (coop competitive) iframe -> server relay
+    if(d.type==="st_sync" && fromMain && coop?.meta?.id==="snaketail"){try{room.send("st_sync",{});}catch(_){}return;}
     if (d.type === "st_state"){
       if (!fromMain) return;
       const now = Date.now();
       if (!window.__lastStStateSent) window.__lastStStateSent = 0;
-      if (now - window.__lastStStateSent >= 120){
+      if (now - window.__lastStStateSent >= 100 || d.state?.alive===false){
         window.__lastStStateSent = now;
         try{ room.send("st_state", { state: d.state }); }catch(_){ }
       }
@@ -1797,12 +1814,12 @@ function updatePreview(modeId){
     }
     if (d.type === "st_spawn"){
       if (!fromMain) return;
-      try{ room.send("st_spawn", { foods: d.foods || [] }); }catch(_){ }
+      try{ room.send("st_spawn", { source:d.source||"", foods: d.foods || [] }); }catch(_){ }
       return;
     }
     if (d.type === "st_event"){
       if (!fromMain) return;
-      try{ room.send("st_event", { event: d.event || {} }); }catch(_){ }
+      try{ room.send("st_event", { event: d.event || {}, foods:d.foods||[] }); }catch(_){ }
       return;
     }
     if (d.type === "st_over"){
@@ -1834,7 +1851,7 @@ function updatePreview(modeId){
       // instead, merged with the math-round packet so neither overwrites the other.
       const stickyAction=soccerStickyActionFields(d);
       soccerLegacyRelayState.pos = {
-        stateSeq:Number(d.stateSeq||0), x:Number(d.x||0), y:Number(d.y||0), dir:Number(d.dir||0),
+        stateSeq:Number(d.stateSeq||0), goalSerial:d.goalSerial, x:Number(d.x||0), y:Number(d.y||0), dir:Number(d.dir||0),
         vx:Number(d.vx||0), vy:Number(d.vy||0),
         dribble:d.dribble==null?undefined:!!d.dribble, dribbleBallX:d.dribbleBallX, dribbleBallY:d.dribbleBallY,
         ...(stickyAction||{}),
@@ -1852,7 +1869,7 @@ function updatePreview(modeId){
       soccerLegacyRelayState.ball = {
         x:Number(d.x||0), y:Number(d.y||0), z:Number(d.z||0),
         vx:Number(d.vx||0), vy:Number(d.vy||0), vz:Number(d.vz||0), owner:d.owner||null,
-        sentAt:Number(d.sentAt||Date.now()), ballSeq:Number(d.ballSeq||0),
+        sentAt:Number(d.sentAt||Date.now()), ballSeq:Number(d.ballSeq||0),goalSerial:d.goalSerial,lastKicker:d.lastKicker||null,noPickupUntil:Number(d.noPickupUntil||0),
         impactAt:String(d.impactAt||""), impactPower:Number(d.impactPower||0), impactDir:Number(d.impactDir||0),
         stunEvents:Array.isArray(d.stunEvents)?d.stunEvents:[],
         restartText:String(d.restartText||""), restartUntil:Number(d.restartUntil||0), restartSerial:Number(d.restartSerial||0)
@@ -1888,7 +1905,7 @@ function updatePreview(modeId){
       }
 
       const now = Date.now();
-      if (now - lastDuelStateSent >= 80){
+      if (!fromCpu && (now - lastDuelStateSent >= 80 || d.state?.dead || d.state?.over)){
         lastDuelStateSent = now;
         const payload = { state: d.state };
         if (senderSid === CPU_SID) payload.sid = CPU_SID;
@@ -1977,7 +1994,7 @@ function updatePreview(modeId){
   }
 
   function maybeSendInputDelta(force=false){
-    if (!room) return;
+    if (!room || !sim || coop.active || duel.active || room.state.phase!=="playing") return;
     const m = maskFromInput(inputState);
     if (!force && m === lastSentMask) return;
     lastSentMask = m;
@@ -2117,10 +2134,12 @@ function updatePreview(modeId){
       // Do this before the generic input-ignore guard; the forwarder itself only accepts Backrooms3D control keys.
       forwardBackroomsPhysicalKey(e,true);
       if (shouldIgnoreKeyEvent(e)) return;
+      if(forwardStackgaKeyToGame(e.code,true,e.repeat)){e.preventDefault();return;}
       setInput(e.key, true); maybeSendInputDelta(); forwardTogesterPhysicalKey(e,true);
     }, { passive:false, capture:true });
     window.addEventListener("keyup", (e)=>{
       forwardBackroomsPhysicalKey(e,false);
+      if(forwardStackgaKeyToGame(e.code,false,e.repeat)){if(!shouldIgnoreKeyEvent(e))e.preventDefault();return;}
       if (shouldIgnoreKeyEvent(e)) return;
       setInput(e.key, false); maybeSendInputDelta(); forwardTogesterPhysicalKey(e,false);
     }, { passive:false, capture:true });
@@ -2153,9 +2172,8 @@ function updatePreview(modeId){
     if (isSystem){
       let msg = rawText || "";
       const join = msg.match(/^(.+?)\s*(접속|입장)$/);
-      const leave = msg.match(/^(.+?)\s*(퇴장|나감|종료)$/);
-      if (join) msg = `${join[1]}님이 접속하셨습니다.`;
-      else if (leave) msg = `${leave[1]}님이 퇴장하셨습니다.`;
+      const leave = msg.match(/^(.+?)\s*(퇴장|나감)$/);
+      if (join || leave) return;
       isSysLine = true;
       html = `<span class="t">[${time}]</span> <span class="sysMsg">${safeText(msg, 200)}</span>`;
     } else {
@@ -2256,14 +2274,14 @@ function updatePreview(modeId){
     // StarPaint keeps gameplay authority in the current host, but its iframe also
     // needs the live room roster so departed players cannot remain as stale actors.
     try{
-      if (coop?.active && (coop?.meta?.id === "starpaint" || coop?.meta?.id === "waterblast" || coop?.meta?.id === "bloomshot") && phase !== "lobby" && duel?.iframeEl){
+      if (coop?.active && (coop?.meta?.id === "starpaint" || coop?.meta?.id === "waterblast" || coop?.meta?.id === "bloomshot" || coop?.meta?.id === "soccer") && !coop.practice && phase !== "lobby" && duel?.iframeEl){
         postToMain({
           type: "bridge_roster",
           gameId: String(coop.meta.id),
           players: entries.map(([sid,p])=>({
             sessionId: String(sid),
             nick: p?.nick ? String(p.nick) : String(sid).slice(0,4),
-            seat: Number.isFinite(Number(seatOf[sid])) ? Number(seatOf[sid]) : 0,
+            seat: Number.isFinite(Number(seatOf[sid])) ? Number(seatOf[sid]) : (coop.meta.id === "soccer" ? -1 : 0),
             isHost: !!p?.isHost,team:p?.team
           }))
         });
@@ -2795,7 +2813,7 @@ function sendCoopBridgeInit(){
   })();
 
   const bridgeIdentity = buildCoopBridgeIdentity();
-  const effectiveIsHost = (isHostFromState === true) ? true : !!bridgeIdentity.isHost;
+  const effectiveIsHost = isHostFromState!==null ? isHostFromState : !!bridgeIdentity.isHost;
   const brBridgeStartPayload = (() => {
     try{
       if (!(coop?.meta?.id === 'backrooms3d' && coop?.startPayload)) return null;
@@ -3131,9 +3149,10 @@ function startCoopEmbed(meta){
   }
   coop.active = true;
   coop.meta = meta;
+  coop._mlSyncRequested=false;
   resetStarpaintBridgeState();
   soccerLegacyRelayState.round=null;soccerLegacyRelayState.pos=null;soccerLegacyRelayState.ball=null;
-  soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;
+  soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;clearTimeout(soccerRelayTimer);soccerRelayTimer=0;soccerRelayLastAt=0;
   coop.iframeLoaded = false;
   coop.iframeReady = false;
   coop._mxGameStartAck = false;
@@ -3171,14 +3190,14 @@ function startCoopEmbed(meta){
   // StarPaint is a fairly large self-contained document. A per-launch timestamp forced
   // the 100KB+ HTML to bypass the browser cache every round. Use a stable asset version
   // for StarPaint; other embeds retain their existing cache-busting behavior.
-  const embedNonce = (meta && meta.id === "starpaint") ? "&v=sp-netfx-v3" : `&_m=${Date.now()}`;
+  const embedNonce = (meta && meta.id === "starpaint") ? "&v=sp-netfx-v8" : `&_m=${Date.now()}`;
   const coopEmbedSep = String(meta.embedPath||'').includes('?') ? '&' : '?';
   const src = `${meta.embedPath}${coopEmbedSep}embed=1&embedGame=${encodeURIComponent(meta.id)}${extra}${embedNonce}`;
   if (duel.iframeEl){
     duel.iframeEl.onload = ()=>{
       coop.iframeLoaded = true;
       installMobileGameTouchGuard(duel.iframeEl);
-      if(meta?.id==='malrang'){room.send('ml_sync',{});return;}
+      if(meta?.id==='malrang'){if(!coop._mlSyncRequested){coop._mlSyncRequested=true;room.send('ml_sync',{});}return;}
       sendCoopBridgeInit();
       if(meta?.id === 'backrooms3d'){
         setTimeout(()=>{
@@ -3424,7 +3443,7 @@ try{
     let hostSid = null;
     forEachP((pp, sid)=>{ if (pp?.isHost) hostSid = sid; });
 
-    if (!hostSid){
+    if (!hostSid && typeof meP?.isHost!=="boolean"){
       // Fallback: lowest seat in order
       try{
         const ord = room?.state?.order;
@@ -3664,10 +3683,10 @@ try{
         postToMain({ type:"da_word", word: msg.word });
       });
       room.onMessage("da_draw", (msg)=>{
-        postToMain({ type:"da_draw", segs: msg.segs || [], c: msg.c, w: msg.w });
+        postToMain({ type:"da_draw", segs: msg.segs || [], c: msg.c, w: msg.w,round:msg.round });
       });
-      room.onMessage("da_clear", ()=>{
-        postToMain({ type:"da_clear" });
+      room.onMessage("da_clear", (msg)=>{
+        postToMain({ type:"da_clear",round:msg?.round });
       });
       room.onMessage("da_replay", (msg)=>{
         postToMain({ type:"da_replay", ops: msg.ops || [] });
@@ -3783,7 +3802,7 @@ try{
 
       // SnakeTail relay: server -> iframe
       room.onMessage("st_timer", (msg)=>{
-        postToMain({ type:"st_timer", startTs: msg.startTs, durationMs: msg.durationMs });
+        postToMain({ type:"st_timer", startTs: msg.startTs, durationMs: msg.durationMs, serverNow:msg.serverNow });
       });
       room.onMessage("st_foods", (msg)=>{
         postToMain({ type:"st_foods", foods: msg.foods || [] });
@@ -3985,7 +4004,9 @@ try{
       window.addEventListener("beforeunload", ()=>{ try{ stopRoomPing(); room?.send?.('client_leave', { at: Date.now() }); }catch(_){} try{ room?.leave(); }catch(_){} });
 
       // start loop
-      setInterval(()=> maybeSendInputDelta(true), 500); // keepalive (최대 2회/초) - 방을 나가면 기록 없음
+      // Legacy canvas simulation only; embedded games own their input protocol.
+      const legacyInputTimer=setInterval(()=>maybeSendInputDelta(true),500);
+      window.addEventListener("pagehide",()=>clearInterval(legacyInputTimer),{once:true});
       resizeCanvas();
       window.addEventListener("resize", resizeCanvas);
       wireInputs();

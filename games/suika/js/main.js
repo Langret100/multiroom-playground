@@ -5,7 +5,7 @@ import {
   publishMyState, subscribeOppState,
   pushEvent, subscribeEvents,
   tryCleanupRoom, releaseSlot, sweepLobbySlots
-} from "./netplay.js";
+} from "./netplay.js?v=20261212-audit-v7";
 
 const EMBED = new URLSearchParams(location.search).get("embed") === "1";
 

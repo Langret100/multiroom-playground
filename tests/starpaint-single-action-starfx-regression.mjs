@@ -17,7 +17,7 @@ ok(ctx.seq32Newer(5,4),'new seq not accepted');
 ok(!ctx.seq32Newer(4,5),'stale seq accepted');
 ok(!ctx.seq32Newer(5,5),'duplicate seq accepted');
 ok(ctx.seq32Newer(0,0xffffffff),'wraparound seq not accepted');
-ok(src.includes('if(seq32Newer(useSeq,p.lastUseSeq)){p.lastUseSeq=useSeq;useItem(p)}'),'host use gate is not monotonic');
+ok(src.includes('if(seq32Newer(useSeq,p.lastUseSeq)){p.lastUseSeq=useSeq;'),'host use gate is not monotonic');
 ok(src.includes('if(seq32Newer(inUse,p.input.useSeq)){p.input.useSeq=inUse'),'host snapshot input can regress');
 
 // Local prediction identity survives pre-ACK states and suppresses the matching authoritative replay.
@@ -34,6 +34,6 @@ ok(src.includes("f.type==='itemuse'")&&src.includes('drawPixelStarRing(x,y,10+k*
 ok(src.includes("pr.type==='beacon'")&&src.includes("drawPixelStarRing(rx,ry,pulse"),'beacon target frame is not star-shaped');
 
 // Cache must force the cleaned game code, while retaining the existing local return flow.
-ok(room.includes('sp-respawn-paint-lifecycle-rootfix'),'StarPaint iframe cache key not advanced');
+ok(room.includes('sp-netfx-v8'),'StarPaint iframe cache key not advanced');
 ok(room.includes('scheduleStarpaintLocalReturn(1950)'),'winner return flow was lost');
 console.log('STARPAINT_SINGLE_ACTION_STARFX_REGRESSION_OK');

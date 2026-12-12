@@ -30,7 +30,7 @@ export class Map3D {
   }
   async load(){try{this.models=globalThis.__DUNGEON_MODELS__||await (await fetch('assets/mini/selected-models.json')).json();this.ready=true;}catch{this.canvas.hidden=true;}}
   mesh(data){const gl=this.gl,buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);return {buffer,count:data.length/6};}
-  release(){if(this.staticProps)this.gl.deleteBuffer(this.staticProps.buffer);this.staticProps=null;this.obstacleKey=null;for(const c of this.chunks)this.gl.deleteBuffer(c.mesh.buffer);this.chunks=[];if(this.dynamic)this.gl.deleteBuffer(this.dynamic.buffer);this.dynamic=null;this.dynamicKey=null;if(this.shadows)this.gl.deleteBuffer(this.shadows.buffer);this.shadows=null;}
+  release(){if(this.staticProps)this.gl.deleteBuffer(this.staticProps.buffer);this.staticProps=null;this.obstacleKey=null;for(const c of this.chunks)this.gl.deleteBuffer(c.mesh.buffer);this.chunks=[];if(this.dynamic)this.gl.deleteBuffer(this.dynamic.buffer);this.dynamic=null;this.dynamicKey=null;if(this.shadows)this.gl.deleteBuffer(this.shadows.buffer);this.shadows=null;this._obstaclesRef=this._dynamicObstaclesRef=this._roomsRef=this._chestsRef=this._trapsRef=null;this._dynamicSignature=null;}
   build(map){
     this.release();this.map=map;this.mapKey=map.rooms.map(r=>[r.x,r.y,r.w,r.h].join(',')).join('|');
     const add=(out,key,x,z,w,h,d,a=0,t,elevation=0)=>appendModel(out,this.models[key],x,z,w,h,d,a,t,elevation);
@@ -69,7 +69,13 @@ export class Map3D {
     if(obstacles!==this._obstaclesRef){this._obstaclesRef=obstacles;const data=[];for(const o of obstacles)appendModel(data,this.models[o.model||(o.fixed?(s.mode==='arena'?'arena/column':'dungeon/column'):'dungeon/barrel')],o.x+o.w/2,o.y+o.h/2,o.w,o.height||Math.max(1.2,o.h*.95),o.h);if(this.staticProps)this.gl.deleteBuffer(this.staticProps.buffer);this.staticProps=this.mesh(data);}
     const rooms=s.map.rooms||[],chests=s.chests||[],traps=s.traps||[];
     if(obstacles===this._dynamicObstaclesRef&&rooms===this._roomsRef&&chests===this._chestsRef&&traps===this._trapsRef)return;
+    // Local snapshots recreate chest arrays every frame; online lava updates also replace rooms.
+    // Only actual prop geometry changes require rebuilding GPU buffers.
+    const obstacleChanged=obstacles!==this._dynamicObstaclesRef;
+    const signature=JSON.stringify([chests.map(c=>[c.id,c.x,c.y,!!c.opened]),traps.map(t=>[t.id,t.x,t.y,t.cool>0]),s.mode==='dungeon'?rooms.map(r=>[r.id,!!r.locked]):[]]);
     this._dynamicObstaclesRef=obstacles;this._roomsRef=rooms;this._chestsRef=chests;this._trapsRef=traps;
+    if(!obstacleChanged && this.dynamic && signature===this._dynamicSignature)return;
+    this._dynamicSignature=signature;
     const out=[],add=(key,x,z,w,h,d,a=0)=>appendModel(out,this.models[key],x,z,w,h,d,a);
     const box=(x,z,w,h,d,color,base=0)=>{const v=[[x-w/2,base,z-d/2],[x+w/2,base,z-d/2],[x+w/2,base+h,z-d/2],[x-w/2,base+h,z-d/2],[x-w/2,base,z+d/2],[x+w/2,base,z+d/2],[x+w/2,base+h,z+d/2],[x-w/2,base+h,z+d/2]];for(const [a,b,c,d,shade] of [[0,1,2,3,.75],[4,7,6,5,1],[0,3,7,4,.85],[1,5,6,2,.9],[3,2,6,7,1.15]])for(const i of [a,b,c,a,c,d])out.push(...v[i],...color.map(t=>t*shade));};
     for(const c of s.chests)add(c.opened?'dungeon/chest-open':'dungeon/chest',c.x,c.y,1.35,1.2,1.2);

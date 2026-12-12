@@ -13,7 +13,7 @@ must(tg.includes('PUSH_IMPULSE_X*1.5'), 'sword is not 1.5x normal push');
 must(tg.includes('stunMs:2000'), 'gun 2 second stun missing');
 must(tg.includes('drawDizzyPixels'), 'gun dizzy pixel effect missing');
 must(tg.includes('PUSH_IMPULSE_X*2'), 'rocket is not 2x normal push');
-must(tg.includes('dist<=210'), 'rocket area blast missing');
+must(tg.includes('blastHits(pos,ex,ey,ITEM_BLAST.missile)'), 'rocket area blast missing');
 
 must(tg.includes('function itemHitSound(kind)'), 'item hit sound dispatcher missing');
 must(tg.includes("if(type==='gun')") && tg.includes("if(kind==='gun')"), 'gun use/hit SFX missing');

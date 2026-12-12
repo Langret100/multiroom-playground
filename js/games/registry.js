@@ -14,7 +14,7 @@
     },
     {
       id:'starpaint', name:'스타페인트', category:'액션 · 점령', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/starpaint/index.html?v=20261013-clean-network-v15', cardImage:'assets/images/game_cards/starpaint.webp',
+      embedPath:'games/starpaint/index.html?v=20261212-audit-v8', cardImage:'assets/images/game_cards/starpaint.webp',
       lobbyDesc:'최대 8명이 말랑한 별빛 블록을 뛰어다니며 자기 색으로 칠하고 아이템으로 상대를 밀쳐내는 점령전.',
       descLines:['3개의 60초 라운드 동안 더 많은 블록을 자기 색으로 칠하세요.','1~4인은 기본 맵, 5~8인은 확장 맵에서 시작하며 10초마다 인원수에 맞춰 아이템이 보급됩니다.','아이템으로 상대를 밀치거나 바닥을 부수세요. 빙결 아이템은 X를 짧게 누르면 바로 앞에 던집니다. 3라운드에는 보스가 등장합니다.'],
       pcHint:'PC: ←→ 이동 · Z 점프 · X 액션 · 폭탄/로켓/대포는 X 길게 조준(↑↓ 각도) · C 아이템 교체',
@@ -24,7 +24,7 @@
     },
     {
       id:'malrang', name:'말랑 라이프', category:'퍼즐 · 대전', type:'coop', badgeClass:'coop', maxClients:5,
-      embedPath:'games/malrang/index.html?v=20261130-4', cardImage:'assets/images/game_cards/malrang.webp?v=1',
+      embedPath:'games/malrang/index.html?v=20261212-audit-v7', cardImage:'assets/images/game_cards/malrang.webp?v=1',
       lobbyDesc:'2~5인: 좌측 상단에 표시된 내 색만 드래그해 6개를 먼저 합체하면 승리! 일반·하드는 방에서 선택하고, 혼자서는 보스에 도전합니다.',
       descLines:['온라인 2~5인: 시작 3초간 내 큐브 위에 화살표와 닉네임이 표시됩니다. 좌측 상단에서 내 색과 합체 블록 수를 확인하고, 목표는 내 색 블록 6개를 모두 하나로 합치는 것입니다. 먼저 완성하면 승리합니다. 2개 이상 합쳐진 내 말랑이를 빠르게 5번 누르면 낱개로 흩어집니다.','일반: 시간 제한 없음. 하드: 가속 20% 증가, 회전 톱니에 닿으면 분해·5초 뒤 재생성, 3분 제한.','싱글: 6개 합체 시 보스 등장, 보스 조각까지 12개를 합치면 성공. 온라인에는 보스가 없습니다.'],
       pcHint:'PC: 내 색을 마우스로 잡아 드래그 · 놓으면 해제 · 2개 이상 뭉친 내 말랑이 5연타 또는 벽 충돌로 분리',
@@ -33,7 +33,7 @@
     },
     {
       id:'stackga', name:'블록쌓기', category:'퍼즐 · 대전', type:'duel', badgeClass:'tetris', maxClients:2,
-      embedPath:'games/stackga/index.html?v=20261011-no-replay', cardImage:'assets/images/game_cards/stackga.webp?v=20260831-cards7',
+      embedPath:'games/stackga/index.html?v=20261212-audit-v8', cardImage:'assets/images/game_cards/stackga.webp?v=20260831-cards7',
       lobbyDesc:'떨어지는 블록으로 줄을 만들고 상대보다 오래 버티는 1:1 퍼즐 대전.',
       descLines:['블록으로 줄을 맞추면 사라집니다.','두 줄 이상 지우면 상대에게 한 줄 추가합니다.'],
       pcHint:'PC: ←→ 이동 · ↓ 빠른 하강 · ↑ 회전 · Space 즉시 낙하 · P 일시정지',
@@ -43,7 +43,7 @@
     },
     {
       id:'suika', name:'도형게임', category:'퍼즐 · 대전', type:'duel', badgeClass:'suika', maxClients:2,
-      embedPath:'games/suika/index.html', cardImage:'assets/images/game_cards/suika.webp?v=20260831-cards7',
+      embedPath:'games/suika/index.html?v=20261212-audit-v7', cardImage:'assets/images/game_cards/suika.webp?v=20260831-cards7',
       lobbyDesc:'같은 도형을 합쳐 더 큰 도형을 만들고 연쇄 합체로 상대를 압박하는 대전 퍼즐.',
       descLines:['같은 도형 두 개를 합쳐 다음 도형이 됩니다.','연속으로 도형을 합치면 상대에게 돌을 뿌립니다.'],
       pcHint:'PC: 마우스로 위치를 잡고 클릭/놓기로 도형을 떨어뜨립니다.',
@@ -53,7 +53,7 @@
     },
     {
       id:'drawanswer', name:'그림맞추기', category:'파티 · 추리', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/drawanswer/index.html', cardImage:'assets/images/game_cards/drawanswer.webp?v=20260831-cards7',
+      embedPath:'games/drawanswer/index.html?v=20261212-audit-v7', cardImage:'assets/images/game_cards/drawanswer.webp?v=20260831-cards7',
       lobbyDesc:'한 명이 제시어를 그림으로 표현하고 나머지가 채팅으로 정답을 맞히는 파티 게임.',
       descLines:['그리는 사람만 제시어를 보고 그림으로 표현합니다.','나머지는 채팅으로 맞추기! 2연속 정답 또는 5문제 최다정답 승리'],
       pcHint:'PC: 마우스로 그리기 · 색/지우개 선택 · 채팅 입력 후 Enter',
@@ -63,7 +63,7 @@
     },
     {
       id:'togester', name:'투게스터', category:'협동 · 퍼즐', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/togester/index.html', cardImage:'assets/images/game_cards/togester.webp?v=20260831-cards7',
+      embedPath:'games/togester/index.html?v=20261212-audit-v8', cardImage:'assets/images/game_cards/togester.webp?v=20260831-cards7',
       lobbyDesc:'함정과 퍼즐을 함께 풀고 아이템을 활용해 20개 스테이지의 깃발까지 도달하는 협동 액션.',
       descLines:['둘이 힘을 합쳐 퍼즐을 풀고 탈출하세요.','버튼을 밟고 박스를 밀어 문을 여는 협동 플랫폼!'],
       pcHint:'PC: ←→ 이동 · Z 점프 · 가까이서 상자 밀기 · 아이템 버튼으로 사용',
@@ -83,7 +83,7 @@
     },
     {
       id:'mathexplorer', name:'수학 탐험대', category:'학습 · 액션 RPG', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/mathexplorer/index.html', cardImage:'assets/images/game_cards/mathexplorer.webp?v=20260831-cards7',
+      embedPath:'games/mathexplorer/index.html?v=20261212-phase-repair-v1', cardImage:'assets/images/game_cards/mathexplorer.webp?v=20260831-cards7',
       lobbyDesc:'수학 문제를 풀고 몬스터를 쓰러뜨리며 아이템과 레벨업 효과로 함께 성장하는 협동 RPG.',
       descLines:['수학 문제를 풀며 몬스터를 물리치는 협동 RPG!','캐릭터 선택 후 라운드를 함께 버티고 성장하세요.'],
       pcHint:'PC: 키보드/마우스로 이동·공격 · 문제/보상은 화면 버튼으로 선택',
@@ -103,11 +103,11 @@
     },
     {
       id:'snaketail', name:'꼬리잡기', category:'액션 · 생존', type:'coop', badgeClass:'snake', maxClients:8,
-      embedPath:'games/snaketail/index.html', cardImage:'assets/images/game_cards/snaketail.webp?v=20260831-cards7',
+      embedPath:'games/snaketail/index.html?v=20261212-party-v6', cardImage:'assets/images/game_cards/snaketail.webp?v=20260831-cards7',
       lobbyDesc:'먹이를 먹어 몸집을 키우고 다른 꼬리를 피하거나 노리며 최후까지 살아남는 생존전.',
-      descLines:['먹이를 먹어 커지고, 작은 뱀을 먹을 수 있습니다.','3분 동안 가장 크게(또는 최후 1인) 되면 승리!'],
+      descLines:['금색 화살표를 따라 수식 4개를 모으면 성장 보너스!','3분 동안 작은 뱀을 추격하고 살아남은 뱀 중 가장 크게 성장하면 승리!'],
       pcHint:'PC: 마우스 포인터 방향으로 회전 이동 · 화면 버튼으로 보조 조작',
-      mobileHint:'모바일: 화면을 누른 방향으로 단계 각도만큼 회전 이동',
+      mobileHint:'모바일: 화면을 누른 방향으로 부드럽게 회전 이동',
       pcControls:[['🖱','포인터 방향으로 회전'],['HOLD','방향 유지']],
       mobileControls:[['☝','가고 싶은 방향 터치'],['↻','터치 방향으로 회전']]
     },
@@ -115,7 +115,7 @@
       id:'soccer', name:'수학축구', category:'스포츠 · 수학', type:'coop', badgeClass:'coop', maxClients:8,
       embedPath:'games/soccer/index.html?v=20261013-clean-network-v15', cardImage:'assets/images/game_cards/soccer.webp?v=20260831-cards7',
       lobbyDesc:'문제를 풀어 선공을 정하고 팀원과 패스·슛·태클로 더 많은 골을 노리는 수학 스포츠.',
-      descLines:['문제를 풀어 선공을 정하고, 2분 동안 더 많은 골을 넣으면 승리!','이동 · 킥(길게 누르면 강슛) · 태클을 사용하세요.','골 뒤에도 짧은 문제 대결로 다음 선공을 정합니다.'],
+      descLines:['문제를 풀어 선공을 정하고, 2분 동안 더 많은 골을 넣으면 승리!','이동 · 킥(길게 누르면 강슛) · 태클을 사용하세요.','득점 후 중앙에서 중립 공으로 바로 재개합니다.'],
       pcHint:'PC: WASD/방향키 이동 · Z/Space 길게 강슛 · X 헤딩 · C/Shift 태클',
       mobileHint:'모바일: 왼쪽 조이스틱 이동 · 킥 버튼 길게 강슛 · 헤딩/태클 버튼',
       pcControls:[['WASD','이동'],['Z / SPACE','킥·강슛'],['X','헤딩'],['C / SHIFT','태클']],
@@ -123,9 +123,9 @@
     },
     {
       id:'geumchikeo', name:'금칙어 게임', category:'파티 · 언어', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/geumchikeo/index.html?v=20260904-spamfix1', cardImage:'assets/images/game_cards/geumchikeo.webp?v=20260831-cards7',
+      embedPath:'games/geumchikeo/index.html?v=20261212-party-v6', cardImage:'assets/images/game_cards/geumchikeo.webp?v=20260831-cards7',
       lobbyDesc:'자연스럽게 대화하며 상대가 자신의 금칙어를 말하게 유도하고 점수를 지키는 심리 파티 게임.',
-      descLines:['상대방이 금지된 단어를 말하게 만들면 점수가 깎입니다.','10초 이상 침묵해도 -30점! 사칙연산으로 점수 회복 가능.'],
+      descLines:['내 비밀 함정 단어를 상대가 말하면 상대 -30점, 나는 +10점(최대 100).','40초마다 대화 주제 변경 · 30초 침묵 감점 · 점수와 함정 성공 횟수로 승부!'],
       pcHint:'PC: 이동키로 캐릭터 이동 · 채팅 입력 후 Enter 또는 전송 버튼',
       mobileHint:'모바일: 조이스틱으로 이동 · 채팅 패널에서 입력/전송',
       pcControls:[['WASD','이동'],['ENTER','채팅 전송'],['💬','대화 유도']],
@@ -133,16 +133,16 @@
     },
     {
       id:'waterblast', name:'슬라임 아레나', category:'액션 · 대전', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/waterblast/index.html?v=20261013-clean-network-v15', cardImage:'assets/images/game_cards/waterblast-v7.webp',
+      embedPath:'games/waterblast/index.html?v=20261212-audit-v7', cardImage:'assets/images/game_cards/waterblast-v7.webp',
       lobbyDesc:'최대 4명이 넓어진 정원에서 슬라임을 설치하고 밀며, 색색의 물줄기를 피해 겨루는 아케이드 대전.',
-      descLines:['Z로 설치, X로 자기 슬라임을 바라보는 방향으로 1칸 밉니다.','제거 포션은 최대 1개. 갇힘·탈락 직전 기절 중 C로 탈출합니다.','희귀 빗자루는 맞을 때까지 계속 탑승합니다. 고정벽은 통과할 수 없습니다.'],
+      descLines:['Z로 설치, X로 자기 슬라임을 바라보는 방향으로 1칸 밉니다.','제거 포션은 최대 1개. 갇힘·탈락 직전 기절 중 C로 탈출합니다.','속도·물줄기·설치 수 강화와 보호막을 활용해 생존하세요.'],
       pcHint:'PC: 방향키/WASD 이동 · Z/SPACE 설치 · X 자기 슬라임 밀기 · C 제거 포션',
       mobileHint:'모바일: 조이스틱 이동 · 설치 / 밀기 / 제거 포션 버튼',
       pcControls:[['WASD / 방향키','이동'],['Z / SPACE','슬라임 설치'],['X','자기 슬라임 밀기'],['C','제거 포션 · 최대 1개'],['이동키 / 설치키 연타','슬라임 탈출']],
       mobileControls:[['왼쪽 조이스틱','이동'],['Z · 설치 버튼','슬라임 설치 / 갇히면 연타'],['X · 밀기 버튼','자기 슬라임 밀기'],['제거 포션 버튼','갇힘/기절 중 사용 · 최대 1개']]
     },
-{"id": "dungeonwarden", "name": "던전 아레나", "category": "액션 · 던전", "type": "coop", "badgeClass": "coop", "maxClients": 8, "embedPath": "games/dungeonwarden/index.html?gameId=dungeonwarden&v=20261014-movement-audit-v17", "cardImage": "assets/images/game_cards/dungeonwarden.webp?v=20261005", "lobbyDesc": "최대 8인 던전 액션. 방 안에서 아레나 생존전 또는 방장이 마스터가 되는 던전 모드를 선택하세요.", "descLines": ["방 안에서 아레나 모드 또는 던전 모드를 선택합니다.", "아레나 개인전/팀전: 시작 위치를 고르고 용암을 피해 생존합니다.", "던전: 방장은 던전마스터, 나머지는 모험가입니다. 장비를 모아 던전을 공략하세요."], "pcHint": "WASD 이동 · Shift 질주 · 클릭/Space 공격 · Q 특수 · E 줍기/상자 · I 장비 · M 지도", "mobileHint": "왼쪽 조이스틱 이동 · 오른쪽 공격/특수/상호작용 버튼", "pcControls": [["WASD", "이동"], ["SHIFT", "질주"], ["CLICK / SPACE", "일반 공격"], ["Q", "특수 공격"], ["E", "줍기 / 상자"], ["I / TAB", "장비"], ["M", "지도"]], "mobileControls": [["조이스틱", "이동"], ["공격", "일반 공격"], ["특수", "무기 고유 공격"], ["상호작용", "줍기 / 상자"]]},
-{ id:'mathfront',name:'매스프론트',category:'3D FPS · 거점 점령',type:'coop',badgeClass:'coop',maxClients:8,embedPath:'games/mathfront/index.html?v=20261014-movement-audit-v17',cardImage:'games/mathfront/assets/card.webp',lobbyDesc:'최대 4 VS 4 · 3분 FPS. 50점 선득점 승리, 3분 종료 시 점수로 승패를 결정합니다. 퇴장한 자리는 AI가 이어받습니다. 플레이어는 수학 문제로, AI는 거점 접촉으로 A·B·C를 점령합니다.',descLines:['2·4·6·8인 팀전 · 싱글 AI 훈련','좌클릭 연사 · 우클릭/Q 조준 · G 수류탄 · Ctrl/C 숙이기 · R 재장전'],pcHint:'WASD 이동 · 마우스 시점 · 좌클릭 연사 · 우클릭 조준 · R 재장전',mobileHint:'왼쪽 이동·발사 · 오른쪽 드래그 시점 · 조준·점프·재장전',pcControls:[['WASD','이동'],['좌클릭','연사'],['우클릭','조준'],['R','재장전'],['G','수류탄']],mobileControls:[['패드','이동/시점'],['FIRE','발사']]}
+{"id": "dungeonwarden", "name": "던전 아레나", "category": "액션 · 던전", "type": "coop", "badgeClass": "coop", "maxClients": 8, "embedPath": "games/dungeonwarden/index.html?gameId=dungeonwarden&v=20261212-arena-v1", "cardImage": "assets/images/game_cards/dungeonwarden.webp?v=20261005", "lobbyDesc": "최대 8인 던전 액션. 방 안에서 아레나 생존전 또는 방장이 마스터가 되는 던전 모드를 선택하세요.", "descLines": ["방 안에서 아레나 모드 또는 던전 모드를 선택합니다.", "아레나 개인전/팀전: 시작 위치를 고르고 용암을 피해 생존합니다.", "던전: 방장은 던전마스터, 나머지는 모험가입니다. 장비를 모아 던전을 공략하세요."], "pcHint": "WASD 이동 · Shift 질주 · 클릭/Space 공격 · Q 특수 · E 줍기/상자 · I 장비 · M 지도", "mobileHint": "왼쪽 조이스틱 이동 · 오른쪽 공격/특수/상호작용 버튼", "pcControls": [["WASD", "이동"], ["SHIFT", "질주"], ["CLICK / SPACE", "일반 공격"], ["Q", "특수 공격"], ["E", "줍기 / 상자"], ["I / TAB", "장비"], ["M", "지도"]], "mobileControls": [["조이스틱", "이동"], ["공격", "일반 공격"], ["특수", "무기 고유 공격"], ["상호작용", "줍기 / 상자"]]},
+{ id:'mathfront',name:'매스프론트',category:'3D FPS · 거점 점령',type:'coop',badgeClass:'coop',maxClients:8,embedPath:'games/mathfront/index.html?v=20261212-audit-v7',cardImage:'games/mathfront/assets/card.webp',lobbyDesc:'최대 4 VS 4 · 3분 FPS. 50점 선득점 승리, 3분 종료 시 점수로 승패를 결정합니다. 퇴장한 자리는 AI가 이어받습니다. 플레이어는 수학 문제로, AI는 거점 접촉으로 A·B·C를 점령합니다.',descLines:['2·4·6·8인 팀전 · 싱글 AI 훈련','좌클릭 연사 · 우클릭/Q 조준 · G 수류탄 · Ctrl/C 숙이기 · R 재장전'],pcHint:'WASD 이동 · 마우스 시점 · 좌클릭 연사 · 우클릭 조준 · R 재장전',mobileHint:'왼쪽 이동·발사 · 오른쪽 드래그 시점 · 조준·점프·재장전',pcControls:[['WASD','이동'],['좌클릭','연사'],['우클릭','조준'],['R','재장전'],['G','수류탄']],mobileControls:[['패드','이동/시점'],['FIRE','발사']]}
   ];
 
   function gameById(id){ return GAME_REGISTRY.find(g => g.id === id) || GAME_REGISTRY[0]; }

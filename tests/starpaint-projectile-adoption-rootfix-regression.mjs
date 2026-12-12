@@ -9,10 +9,10 @@ const checks = [
   ['ack does not filter predicted projectile immediately', /game\.predictedProjectiles=game\.predictedProjectiles\.filter\(pr=>!\(String\(pr\.owner\).*useAck\)\)/, true],
   ['authoritative projectile adopts predicted object', /predictedById=new Map[\s\S]*adoptedPredictedIds\.add\(pid\)/],
   ['adopted projectile removed from prediction list by id', /adoptedPredictedIds\.size\)game\.predictedProjectiles=game\.predictedProjectiles\.filter/],
-  ['adoption blends instead of respawning', /_blendFromX=shown\.x[\s\S]*_blendStartedAt=recvPerf/],
+  ['adoption blends instead of respawning', /old\._localVisual=pred[\s\S]*function projectileRenderPos\(pr\)\{if\(pr\?\._localVisual\)/],
   ['same local action suppression is sequence based not timer based', /handledOwnUse=localMe&&useAck!==0&&useAck===Number\(p\.localVisualHandledUseSeq\|\|0\);/],
   ['pending use cannot create new sequence before ack', /localUsePendingSeq\|\|0\)!==0&&Number\(me\.lastAuthoritativeUseAck\|\|0\)!==Number\(me\.localUsePendingSeq\|\|0\)\)\{sendPlayerState/],
-  ['impact event can retire unmatched predicted projectile', /ev\.impact&&ev\.projectileId/],
+  ['impact event can retire unmatched predicted projectile', /\(ev\.impact\|\|ev\.impactVisual\)&&ev\.projectileId/],
 ];
 let fail = 0;
 for (const [name, re, mustNot=false] of checks) {

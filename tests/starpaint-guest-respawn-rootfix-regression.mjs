@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const src=fs.readFileSync(new URL('../games/starpaint/index.html', import.meta.url),'utf8');
 const ok=(v,m)=>{if(!v)throw new Error(m)};
-ok(src.includes("p.lastRespawnSeq=0;p.localRespawnPendingUntil=0"),'round reset does not clear host respawn ack');
+ok(src.includes("p.lastRespawnSeq=0;if(p.input)p.input.respawnSeq=0;p.localRespawnPendingUntil=0"),'round reset does not clear host respawn ack');
 const fnStart=src.indexOf('function applyPlayerSnapshots(players)');
 const fnEnd=src.indexOf('function playerRenderX',fnStart);
 ok(fnStart>=0&&fnEnd>fnStart,'applyPlayerSnapshots not found');

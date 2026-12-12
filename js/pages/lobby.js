@@ -110,9 +110,10 @@ function setupBgm(audioElId, btnId){
     if (isSystem){
       let msg = rawText || "";
       const join = msg.match(/^(.+?)\s*(접속|입장)$/);
-      const leave = msg.match(/^(.+?)\s*(퇴장|나감|종료)$/);
+      const leave = msg.match(/^(.+?)\s*(퇴장|나감)$/);
+      if (join && join[2] === "입장") return;
       if (join) msg = `${join[1]}님이 접속하셨습니다.`;
-      else if (leave) msg = `${leave[1]}님이 퇴장하셨습니다.`;
+      else if (leave) return;
       line.classList.add("sys");
       line.innerHTML = `<span class="t">[${time}]</span> <span class="sysMsg">${safeText(msg, 200)}</span>`;
     } else {
@@ -264,7 +265,7 @@ function statusDot(room){
     }catch(_){ }
 
     // Best-effort: refresh the rooms list after returning.
-    try{ refreshRooms(); }catch(_){ }
+    // Live room/presence broadcasts already update the list on return.
   }
 
   function forwardEmbeddedRoomKey(e, down){
@@ -272,9 +273,10 @@ function statusDot(room){
       const ov = _embedOverlay || document.getElementById('embedRoomOverlay');
       const fr = _embedFrame || document.getElementById('embedRoomFrame');
       if(!ov || ov.classList.contains('hidden') || !fr?.contentWindow) return false;
+      const target=e?.target;if(target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName))return false;
       const code=String(e?.code||'');
       if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyP'].includes(code)) return false;
-      fr.contentWindow.postMessage({ type:'embedded_room_key', code, down:!!down, repeat:!!e.repeat }, '*');
+      fr.contentWindow.postMessage({ type:'embedded_room_key', code, down:!!down, repeat:!!e.repeat }, location.origin);
       if(['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space'].includes(code)) e.preventDefault?.();
       return true;
     }catch(_){ return false; }
@@ -368,9 +370,11 @@ function statusDot(room){
     }
   }
 
+  let roomsRefreshPending=false,lastRoomsRefreshAt=0;
   async function refreshRooms(){
     // Manual refresh only (to reduce server usage). Primary updates come via LobbyDO push.
-    if (!client) return;
+    if (!client||roomsRefreshPending) return;
+    roomsRefreshPending=true;lastRoomsRefreshAt=Date.now();
     try{
       const pushVersion=roomsPushVersion,requestSeq=++roomsFetchSeq;
       const rooms = await client.getAvailableRooms("game_room");
@@ -381,7 +385,7 @@ function statusDot(room){
       console.warn("rooms fetch failed", err);
       setStatus("방 목록을 불러올 수 없습니다. 서버가 켜져있는지 확인해 주세요.", "error");
       if(!roomsById.size)els.roomsBody.innerHTML = `<tr><td colspan="5" class="muted">방 목록을 불러올 수 없습니다.</td></tr>`;
-    }
+    }finally{roomsRefreshPending=false;}
   }
 
   function currentGameMeta(){
@@ -594,9 +598,7 @@ function statusDot(room){
       lobbyRoom.onMessage("chat", (m)=>{ appendChat(m); });
       lobbyRoom.onMessage("system", (m)=>{ 
         appendChat(m);
-        // If a join/leave system notice arrived, refresh presence promptly (throttled).
-        const t = (m && (m.text||m.message||"")).toString();
-        if (/접속|입장|퇴장|나감|종료/.test(t)) requestPresenceThrottled("system");
+        // Presence is pushed by the server, so lifecycle chat requires no extra request.
       });
       lobbyRoom.onMessage("rooms", (m)=>{
         // Primary room list updates come from LobbyDO push (reduces server usage).
@@ -608,15 +610,13 @@ function statusDot(room){
         renderUsers(m.users || []);
       });
 
-      requestPresenceThrottled("init");
-      try{lobbyRoom.send("list_rooms",{});}catch(_){}
+      // Initial room and presence snapshots are delivered by the hello handshake.
       document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refreshRooms();requestPresenceThrottled("visible");}});
       window.addEventListener("online",()=>refreshRooms());
-      // Optional one-shot fetch as a fallback (manual refresh is also available)
-      await refreshRooms();
-      // Fallback polling (low frequency): room list is primarily pushed from the server.
-      // Keep this light to avoid redundant requests.
-      setInterval(()=>{ try{ if (document.visibilityState === "visible") refreshRooms(); }catch(_){} }, 15000);
+      // Low-frequency maintenance for abandoned pending rooms; normal updates are pushed.
+      // 60s instead of 15s, and no duplicate fetch if the page was just refreshed.
+      const maintenance=setInterval(()=>{if(document.visibilityState==="visible"&&Date.now()-lastRoomsRefreshAt>=60000)refreshRooms();},60000);
+      window.addEventListener("pagehide",(e)=>{if(e.persisted)return;clearInterval(maintenance);clearTimeout(_presenceTimer);try{lobbyRoom?.leave();}catch(_){}});
       setStatus("", "info");
     }catch(err){
       setStatus("서버에 연결할 수 없습니다. 로컬 테스트는 http 서버로 열고, 서버를 먼저 실행하세요.", "error");

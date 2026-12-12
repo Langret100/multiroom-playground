@@ -426,3 +426,9 @@ body.mobile-play.mobile-landscape.team-battle #roster.team-mode .player span{dis
   body.mobile-play .item .item-name{font-size:7.5px!important}
 }
 
+
+/* One light battle chrome; team roster reservation must not expose the old dark body. */
+body.team-battle,body.team-battle main{background:#e5f5f8;background-image:none;color-scheme:light;}
+body.team-battle .dashboard{background:#f7fdff!important;box-shadow:0 2px 8px #79b6c225!important;outline:0!important;}
+body.team-battle .dashboard section{background:transparent!important;border:0!important;outline:0!important;box-shadow:none!important;}
+body.team-battle #roster.team-mode,body.team-battle #roster.team-mode .team-roster{background:transparent!important;box-shadow:none!important;outline:0!important;}

@@ -1,16 +1,14 @@
-import fs from 'node:fs';
-const s=fs.readFileSync(new URL('../cf-worker/src/index.js', import.meta.url),'utf8');
-for (const needle of [
-  'const ghostGraceMs = 45 * 1000',
-  'safeId(p?.roomId || \'\') === roomId',
-  'this._lastLobbyLeaseAt',
-  'this._scheduleLobbyUpdate(0)',
-  'if (t === "client_leave")',
-  'const creationGraceMs = 10 * 60 * 1000'
-]) {
-  if (!s.includes(needle)) throw new Error('missing room-list safeguard: '+needle);
-}
-if (/if \(listedPlayers > 0 \|\| ageMs >= creationGraceMs\)\{\s*delete this\.rooms\[roomId\]/m.test(s)) {
-  throw new Error('live room can still be deleted on first empty health result');
-}
-console.log('room-list live-room regression: ok');
+import assert from 'node:assert/strict';
+import {LobbyDO,RoomDO} from '../cf-worker/src/index.js';
+const state={storage:{get:async()=>({}),put:async()=>{},delete:async()=>{}},getWebSockets:()=>[]};
+const room=new RoomDO(state,{});room.meta.roomId='live';const ws={readyState:1,deserializeAttachment:()=>({uid:'guest'})};room.sockets.set(ws,'guest');
+const health=()=>room.fetch(new Request('https://room/internal/health?roomId=live')).then(r=>r.json());
+const retire=()=>room.fetch(new Request('https://room/internal/retireEmpty?roomId=live')).then(r=>r.json());
+assert.equal((await health()).players,1);assert.equal((await retire()).retired,false);
+room.sockets.clear();assert.equal((await health()).empty,true);room.sockets.set(ws,'guest');assert.equal((await retire()).retired,false);
+room.sockets.clear();assert.equal((await retire()).retired,true);
+const env={ROOM:{idFromName:id=>id,get:id=>({fetch:async url=>new Response(JSON.stringify(url.includes('/health')?{empty:id!=='live',players:id==='live'?1:0}:{retired:id==='empty'}))})}};
+const lobby=new LobbyDO(state,env);const now=Date.now();lobby.rooms={live:{roomId:'live',everJoined:true,players:1},race:{roomId:'race',everJoined:true,players:1},empty:{roomId:'empty',everJoined:true,players:1},pending:{roomId:'pending',createdAt:now-1000,players:0},expired:{roomId:'expired',createdAt:now-601000,players:0}};
+await lobby._pruneExpiredPendingRooms();await lobby._ghostSweepPromise;
+assert.deepEqual(Object.keys(lobby.rooms).sort(),['live','pending','race']);
+console.log('room-list live-room regression: actual health, pending expiry and retirement race passed');

@@ -401,7 +401,8 @@
     const dx = ax - bx, dy = ay - by;
     return dx * dx + dy * dy;
   };
-  const now = () => performance.now();
+  // Absolute monotonic timestamps are comparable between independently loaded clients.
+  const now = () => performance.timeOrigin + performance.now();
   const randId = () => Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
   const strHash = (s) => {
     s = String(s || '');
@@ -545,6 +546,8 @@
     G.state.winner = winner === 'teacher' ? 'teacher' : 'crew';
     G.state.winnerReason = String(reason || 'match_end');
     G.phase = 'end';
+    for(const id of Object.keys(G.state.missions||{}))hostReleaseMission(id,'');
+    closeMissionUI(false);
     G.host.meetingEndsAt = 0;
     // The ejection modal sits above the game canvas. If it remains open, the
     // win/lose overlay is rendered correctly but is completely hidden until
@@ -2804,7 +2807,7 @@
     }catch(_){ }
 
     // Cleanup host caches
-    try{ G.host.inputs && G.host.inputs.delete(pid); }catch(_){ }
+    try{ G.host.inputs && G.host.inputs.delete(pid);G.host._clientReportedState?.delete(pid);G.remoteSmooth?.remotes?.delete(pid); }catch(_){ }
     try{ G.host.votes && G.host.votes.delete(pid); }catch(_){ }
     try{ if (G.host._clientToPlayer && cid) G.host._clientToPlayer.delete(cid); }catch(_){ }
 	    try{ if (G.host._joinTokenToPlayer && jt) G.host._joinTokenToPlayer.delete(jt); }catch(_){ }
@@ -2812,6 +2815,7 @@
 
     // Win rule: if the teacher leaves/disconnects, students win immediately.
     // (Ghost/down players are allowed to exist and do NOT affect win conditions.)
+    G.host._missionProg?.delete(pid);
     if (!st.practice && Number(st.teacherId || 0) === pid) {
       st.teacherId = null;
       broadcast({ t: 'toast', text: '선생토끼가 퇴장해서 학생토끼 승리!' });
@@ -2850,13 +2854,14 @@
 
   function hostActivateRandomMission() {
     const st = G.state;
+    if(st.practice)return false;
     const alive = hostAliveCount();
     const limit = Math.max(1, Math.ceil(alive * 2 / 3));
     const active = Object.values(st.missions).filter(m => m.state === 'active').length;
     if (active >= limit) return false;
 
     const candidates = Object.entries(st.missions)
-      .filter(([_, m]) => m.state === 'idle')
+      .filter(([_, m]) => m.state === 'idle' && !m.inUseBy)
       .map(([id]) => id);
     if (!candidates.length) return false;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
@@ -2873,6 +2878,7 @@
     const m = st.missions[siteId];
     if (!m) return;
 
+    hostReleaseMission(siteId,'미션 시간이 지났어.');
     m.state = 'idle';
     m.expiresAt = 0;
     if (m.activatedAt) m.activatedAt = 0;
@@ -2989,8 +2995,8 @@
 
     // Mission concurrency lock timeout: if a player disappears mid-mission,
     // release the lock so others can use it.
-    for (const m of Object.values(st.missions || {})) {
-      if (m && m.inUseBy && now() >= (m.inUseUntil || 0)) { m.inUseBy = 0; m.inUseUntil = 0; }
+    for (const [id,m] of Object.entries(st.missions || {})) {
+      if (m?.inUseBy && now() >= (m.inUseUntil || 0)) hostReleaseMission(id,'미션 시간이 지났어.');
     }
     for (const [wbId, wb] of Object.entries(st.waterBlocks)) {
       if (now() >= wb.until) delete st.waterBlocks[wbId];
@@ -3240,8 +3246,8 @@
         missions.sort((a,b)=>{const pa=getObjInteractPoint(a),pb=getObjInteractPoint(b);return threatened?dist2(pb.x,pb.y,teacher.x,teacher.y)-dist2(pa.x,pa.y,teacher.x,teacher.y):dist2(pa.x,pa.y,p.x,p.y)-dist2(pb.x,pb.y,p.x,p.y);});
         brain.siteId=missions[0]?.id;brain.target=missions[0]?getObjInteractPoint(missions[0]):null;
         if(!brain.pause&&!threatened&&brain.target&&dist2(p.x,p.y,brain.target.x,brain.target.y)<(INTERACT_RANGE*.8)**2&&lineOfSight(p.x,p.y,brain.target.x,brain.target.y)&&stamp>Number(brain.answerAt||0)){
-          const m=st.missions[brain.siteId];m.inUseBy=p.id;m.inUseUntil=stamp+6500+cfg.reaction*2;let prog=hostGetMissionProg(p.id,brain.siteId)||hostInitMissionProg(p.id,brain.siteId,m.kind,false);
-          hostMissionSubmit(p.id,{siteId:brain.siteId,answer:prog.question.answer});brain.answerAt=stamp+3500+cfg.reaction*2;
+          const m=st.missions[brain.siteId];if(Number(m.inUseBy)!==p.id||!hostGetMissionProg(p.id,brain.siteId))hostOpenMission(p.id,brain.siteId);const prog=hostGetMissionProg(p.id,brain.siteId);
+          if(prog)hostMissionSubmit(p.id,{siteId:brain.siteId,token:prog.token,questionId:prog.questionId,answer:prog.question.answer});brain.answerAt=stamp+3500+cfg.reaction*2;
         }
       }
       if(!brain.target){const objects=Object.values(st.objects).filter(o=>o.type==='mission');brain.target=objects.length?getObjInteractPoint(objects[Math.floor(Math.random()*objects.length)]):{x:p.x,y:p.y};}
@@ -3692,6 +3698,7 @@ function doorSolidAt(tx, ty) {
   }
 
 function hostHandleInteract(playerId) {
+    if (!inPlay() || G.state.winner) return;
     const st = G.state;
     const p = st.players[playerId];
     if (!p || !p.alive) return;
@@ -3900,31 +3907,7 @@ function hostHandleInteract(playerId) {
         sendToPlayer(playerId, { t: 'toast', text: '이미 당근으로 막았어!' });
         return;
       }
-      // Mission concurrency lock (site-specific): only one player can work on a mission at a time.
-      if (m.inUseBy && Number(m.inUseBy) !== Number(playerId) && now() < (m.inUseUntil || 0)) {
-        sendToPlayer(playerId, { t: 'toast', text: '이미 미션 수행중입니다.' });
-        return;
-      }
-      m.inUseBy = Number(playerId);
-      m.inUseUntil = now() + 45000;
-      const practice = m.state !== 'active';
-      const ui = buildMissionUI(obj.id, m.kind, practice);
-
-      // 그래프 페널티 등으로 UI가 닫혔다가 다시 열릴 때 진행도 유지
-      let prog = hostGetMissionProg(playerId, obj.id);
-      if (!prog || prog.practice !== !!practice) {
-        hostInitMissionProg(playerId, obj.id, m.kind, practice);
-        prog = hostGetMissionProg(playerId, obj.id);
-      }
-
-      // Show mission progress % over the character until the mission UI is closed.
-      // Stage mapping: 1->33%, 2->66%, 3->100%
-      p.missionSiteId = obj.id;
-      p.missionStage = clamp((prog?.correct || 0) + 1, 1, 3);
-      p.missionClearAt = 0;
-      broadcastState(true);
-
-      sendToPlayer(playerId, { t: 'uiMissionOpen', ...ui, correct: prog?.correct || 0 });
+      hostOpenMission(playerId, obj.id);
       return;
     }
 
@@ -3952,6 +3935,8 @@ function hostHandleInteract(playerId) {
 
   function hostStartMeeting(kind = 'emergency', reason = '회의!') {
     const st = G.state;
+    if(!inPlay()||st.practice||st.winner)return;
+    for(const id of Object.keys(st.missions))hostReleaseMission(id,'회의가 시작되었어.');
     const tNow = now();
     const endsAt = tNow + 10000;
     G.phase = 'meeting';
@@ -4078,6 +4063,7 @@ function hostHandleInteract(playerId) {
   }
 
   function hostHandleKill(playerId) {
+    if (!inPlay() || G.state.winner) return;
     const st = G.state;
     if (st.practice || !st.teacherId) return;
     const killer = st.players[playerId];
@@ -4092,7 +4078,7 @@ function hostHandleInteract(playerId) {
     for (const p of Object.values(st.players)) {
       if (!p.alive || p.down) continue;
       if (p.id === killer.id) continue;
-      if(LOCAL_SOLO&&!lineOfSight(killer.x,killer.y,p.x,p.y))continue;
+      if(!lineOfSight(killer.x,killer.y,p.x,p.y))continue;
       const d2 = dist2(killer.x, killer.y, p.x, p.y);
       if (d2 < bestD2) { bestD2 = d2; target = p; }
     }
@@ -4296,6 +4282,7 @@ function hostHandleInteract(playerId) {
   }
 
   function hostHandleSabotage(playerId) {
+    if (!inPlay() || G.state.winner) return;
     const st = G.state;
     const p = st.players[playerId];
     if (!p || !p.alive || p.role !== 'teacher' || st.practice) return;
@@ -4325,6 +4312,7 @@ function hostHandleInteract(playerId) {
   }
 
   function hostHandleForceMission(playerId) {
+    if (!inPlay() || G.state.winner) return;
     const st = G.state;
     const p = st.players[playerId];
     if (!p || !p.alive || p.role !== 'teacher' || st.practice) return;
@@ -4640,75 +4628,73 @@ function showToast(text) {
     }
   }
 
-  function buildMissionUI(siteId, kind, practice) {
-    return { siteId, kind, practice: !!practice, question: _makeMissionQuestion(kind) };
-  }
-
   function hostGetMissionProg(playerId, siteId) {
-    if (!G.host._missionProg) G.host._missionProg = new Map();
-    const byPlayer = G.host._missionProg.get(Number(playerId));
-    return byPlayer ? (byPlayer.get(String(siteId)) || null) : null;
+    return G.host._missionProg?.get(Number(playerId))?.get(String(siteId)) || null;
   }
-
   function hostInitMissionProg(playerId, siteId, kind, practice) {
     if (!G.host._missionProg) G.host._missionProg = new Map();
     const pid = Number(playerId);
     let byPlayer = G.host._missionProg.get(pid);
     if (!byPlayer) { byPlayer = new Map(); G.host._missionProg.set(pid, byPlayer); }
-    byPlayer.set(String(siteId), { kind, practice: !!practice, correct: 0, hadWrong: false, question: _makeMissionQuestion(kind) });
-    return byPlayer.get(String(siteId));
+    const prog = {kind, practice:!!practice, correct:0, question:_makeMissionQuestion(kind), token:randId(), questionId:randId(), revision:0};
+    byPlayer.set(String(siteId), prog);
+    return prog;
   }
-
-  function hostMissionSubmit(playerId, payload) {
-    const st = G.state;
-    const pid = Number(playerId || 0);
-    const siteId = String(payload && payload.siteId || '');
-    const p = st.players && st.players[pid];
-    const mm = siteId ? st.missions[siteId] : null;
-    if (!p || !mm) return;
-    let prog = hostGetMissionProg(pid, siteId);
-    if (!prog) prog = hostInitMissionProg(pid, siteId, mm.kind, !!st.practice);
-    const q = prog.question || payload.question || _makeMissionQuestion(mm.kind);
-    const ok = _normAnswer(payload.answer) === _normAnswer(q.answer);
-    if (!ok) {
-      prog.hadWrong = true;
-      prog.correct = 0;
-      prog.question = _makeMissionQuestion(mm.kind);
-      p.missionStage = 1;
-      broadcastState(true);
-      sendToPlayer(pid, { t: 'uiMissionNext', siteId, correct: 0, question: prog.question });
-      sendToPlayer(pid, { t: 'toast', text: '틀렸어! 처음부터 다시.' });
-      return;
-    }
-    prog.correct = Number(prog.correct || 0) + 1;
-    if (prog.correct >= 3) {
-      if (st.practice) {
-        st.timeLeft = Math.min(st.maxTime || 180, Math.floor((st.timeLeft || 0) + 15));
-      } else {
-        st.timeLeft = Math.min(st.maxTime || 180, Math.floor((st.timeLeft || 0) + 15));
-        st.solved = Number(st.solved || 0) + 1;
-        mm.state = 'solved';
-        mm.expiresAt = 0;
-        mm.activatedAt = 0;
-        mm.sealedAt = 0;
-        if (st.infiniteMissions) mm.respawnAt = now() + 12000 + Math.random() * 10000;
-      }
-      mm.inUseBy = 0;
-      mm.inUseUntil = 0;
-      p.missionSiteId = null;
-      p.missionStage = 3;
-      p.missionClearAt = now() + 700;
-      sendToPlayer(pid, { t: 'uiMissionExit', siteId, toast: '미션 해결!' });
-      broadcastState(true);
-      return;
-    }
-    p.missionStage = clamp((prog.correct || 0) + 1, 1, 3);
-    prog.question = _makeMissionQuestion(mm.kind);
+  function missionPacket(prog){
+    // The answer stays on the host. Only the question and opaque IDs are sent.
+    const {answer,...question}=prog.question;
+    return {kind:prog.kind,practice:prog.practice,correct:prog.correct,token:prog.token,questionId:prog.questionId,revision:prog.revision,question};
+  }
+  function hostReleaseMission(siteId, reason='', notify=true) {
+    const mm=G.state.missions?.[siteId];
+    if(!mm || !mm.inUseBy)return;
+    const pid=Number(mm.inUseBy), p=G.state.players[pid],prog=hostGetMissionProg(pid,siteId);
+    mm.inUseBy=0;mm.inUseUntil=0;
+    G.host._missionProg?.get(pid)?.delete(String(siteId));
+    if(p && String(p.missionSiteId)===String(siteId)){p.missionSiteId=null;p.missionStage=0;p.missionClearAt=0;}
+    if(notify)sendToPlayer(pid,{t:'uiMissionExit',siteId,token:prog?.token,toast:reason});
+  }
+  function hostOpenMission(playerId,siteId){
+    const st=G.state,pid=Number(playerId),p=st.players[pid],mm=st.missions[siteId];
+    if(!inPlay()||st.winner||!p?.alive||(!st.practice&&p.role==='teacher')||!mm||mm.state==='solved')return;
+    if(now()<G.host.missionDisabledUntil){sendToPlayer(pid,{t:'toast',text:'지금은 미션을 풀 수 없어!'});return;}
+    if(!st.practice&&mm.state==='active'&&now()>=mm.expiresAt){hostFailMission(siteId,'timeout');broadcastState(true);return;}
+    if(mm.inUseBy&&now()>=mm.inUseUntil)hostReleaseMission(siteId,'미션 시간이 지났어.');
+    if(mm.inUseBy&&Number(mm.inUseBy)!==pid){sendToPlayer(pid,{t:'toast',text:'이미 미션 수행중입니다.'});return;}
+    if(p.missionSiteId&&p.missionSiteId!==siteId&&Number(st.missions[p.missionSiteId]?.inUseBy)===pid)hostReleaseMission(p.missionSiteId,'',false);
+    if(!st.practice&&mm.state==='idle'){mm.state='active';mm.expiresAt=now()+60000;mm.activatedAt=now();mm.sealedAt=0;}
+    let prog=Number(mm.inUseBy)===pid?hostGetMissionProg(pid,siteId):null;
+    if(!prog)prog=hostInitMissionProg(pid,siteId,mm.kind,st.practice);
+    mm.inUseBy=pid;mm.inUseUntil=Math.min(now()+45000,mm.state==='active'&&!st.practice?mm.expiresAt:Infinity);
+    p.missionSiteId=siteId;p.missionStage=clamp(prog.correct+1,1,3);p.missionClearAt=0;
+    sendToPlayer(pid,{t:'uiMissionOpen',siteId,...missionPacket(prog)});
     broadcastState(true);
-    sendToPlayer(pid, { t: 'uiMissionNext', siteId, correct: prog.correct, question: prog.question });
+  }
+  function hostMissionSubmit(playerId,payload){
+    const st=G.state,pid=Number(playerId),siteId=String(payload?.siteId||''),p=st.players[pid],mm=st.missions[siteId];
+    if(!inPlay()||st.winner||!p?.alive||(!st.practice&&p.role==='teacher')||!mm||Number(mm.inUseBy)!==pid)return;
+    const prog=hostGetMissionProg(pid,siteId);
+    if(!prog||payload.token!==prog.token)return;
+    if(payload.questionId!==prog.questionId){sendToPlayer(pid,{t:'uiMissionNext',siteId,...missionPacket(prog)});return;}
+    if(now()>=mm.inUseUntil||(!st.practice&&(mm.state!=='active'||now()>=mm.expiresAt))||now()<G.host.missionDisabledUntil){hostReleaseMission(siteId,'미션이 종료되었어.');broadcastState(true);return;}
+    const ok=_normAnswer(payload.answer)===_normAnswer(prog.question.answer);
+    prog.correct=ok?prog.correct+1:0;
+    if(prog.correct>=3){
+      st.timeLeft=Math.min(st.maxTime||180,st.timeLeft+15);
+      if(!st.practice){st.solved=Number(st.solved||0)+1;mm.state='solved';mm.expiresAt=0;mm.activatedAt=0;mm.sealedAt=0;delete mm.forceFailAt;delete mm.forcedBy;if(st.infiniteMissions)mm.respawnAt=now()+12000+Math.random()*10000;}
+      hostReleaseMission(siteId,'미션 해결!');
+      p.missionSiteId=siteId;p.missionStage=3;p.missionClearAt=now()+700;
+      broadcastState(true);return;
+    }
+    prog.question=_makeMissionQuestion(mm.kind);prog.questionId=randId();prog.revision++;
+    p.missionStage=clamp(prog.correct+1,1,3);
+    sendToPlayer(pid,{t:'uiMissionNext',siteId,...missionPacket(prog)});
+    if(!ok)sendToPlayer(pid,{t:'toast',text:'틀렸어! 처음부터 다시.'});
+    broadcastState(true);
   }
 
   function openMissionUI(payload) {
+    if(!inPlay()||G.state.winner||!payload.question||!payload.token||!payload.questionId)return;
     const me = G.state?.players?.[G.net?.myPlayerId];
     if (me && me.role === 'teacher' && !G.state?.practice) {
       try { showCenterNotice('선생토끼는 문제를 풀 수 없어!', 1200); } catch (_) {}
@@ -4719,12 +4705,13 @@ function showToast(text) {
       } catch (_) {}
       return;
     }
+    if(G.ui.mission?.token===payload.token && G.ui.mission.revision>Number(payload.revision||0))return;
     G.ui.mission = {
       siteId: payload.siteId,
       kind: payload.kind,
       practice: payload.practice,
       correct: payload.correct || 0,
-      question: payload.question,
+      question: payload.question,token:payload.token,questionId:payload.questionId,revision:payload.revision||0,pending:false,
     };
 
     missionTitle.textContent = `${KIND_LABEL[payload.kind] || '미션'} 미션`;
@@ -4735,28 +4722,13 @@ function showToast(text) {
     renderQuestion();
   }
 
-  function closeMissionUI() {
-    const ui = G.ui.mission;
-    missionModal.classList.remove('show');
-    G.ui.mission = null;
-    // Tell host to clear the "mission in progress" marker above my head.
-    try{
-      if (ui && G.net && ui.siteId) {
-        const packet = { t: 'missionClose', playerId: Number(G.net.myPlayerId || 0), joinToken: G.net.joinToken || null, siteId: ui.siteId };
-        if (G.net.isHost && G.net.myPlayerId) {
-          const st = G.state;
-          const pid = Number(G.net.myPlayerId || 0);
-          const p = st.players && st.players[pid];
-          const mm = st.missions && st.missions[ui.siteId];
-          if (mm && mm.kind) hostInitMissionProg(pid, ui.siteId, mm.kind, !!st.practice);
-          if (mm && Number(mm.inUseBy) === pid) { mm.inUseBy = 0; mm.inUseUntil = 0; }
-          if (p) { p.missionSiteId = null; p.missionStage = 0; p.missionClearAt = 0; }
-          broadcastState(true);
-        } else {
-          G.net.post(packet);
-        }
-      }
-    }catch(_){ }
+  function closeMissionUI(notify=true) {
+    const ui=G.ui.mission;
+    missionModal.classList.remove('show');G.ui.mission=null;
+    if(!notify||!ui||!G.net)return;
+    const pid=Number(G.net.myPlayerId||0),packet={t:'missionClose',playerId:pid,joinToken:G.net.joinToken||null,siteId:ui.siteId,token:ui.token};
+    if(G.net.isHost){const mm=G.state.missions[ui.siteId],prog=hostGetMissionProg(pid,ui.siteId);if(Number(mm?.inUseBy)===pid&&prog?.token===ui.token){hostReleaseMission(ui.siteId,'',false);broadcastState(true);}}
+    else G.net.post(packet);
   }
 
   function renderQuestion(resultText) {
@@ -4829,6 +4801,7 @@ function showToast(text) {
         b.className = 'ui wide';
         b.textContent = '제출';
         b.onclick = () => submitMissionAnswer(input.value);
+        input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.repeat){e.preventDefault();submitMissionAnswer(input.value);}});
         qArea.appendChild(b);
         setTimeout(() => input.focus(), 0);
       }
@@ -4855,6 +4828,7 @@ function showToast(text) {
       b.className = 'ui wide';
       b.textContent = '제출';
       b.onclick = () => submitMissionAnswer(input.value);
+      input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.repeat){e.preventDefault();submitMissionAnswer(input.value);}});
       qArea.appendChild(b);
       setTimeout(() => input.focus(), 0);
     }
@@ -4941,7 +4915,9 @@ function showToast(text) {
 
   function submitMissionAnswer(ans) {
     const ui = G.ui.mission;
-    if (!ui || !G.net) return;
+    if (!ui || !G.net || ui.pending || !inPlay()) return;
+    if(!String(ans??'').trim())return;
+    ui.pending=true;
     const payload = {
       t: 'missionSubmit',
       playerId: Number(G.net.myPlayerId || 0),
@@ -4950,7 +4926,7 @@ function showToast(text) {
       kind: ui.kind,
       practice: ui.practice,
       correct: ui.correct,
-      question: ui.question,
+      token:ui.token,questionId:ui.questionId,
       answer: ans,
     };
     if (G.net.isHost && G.net.myPlayerId) {
@@ -4958,6 +4934,8 @@ function showToast(text) {
       return;
     }
     G.net.post(payload);
+    // If a response is lost, a retry is safe: the host accepts each question ID only once.
+    setTimeout(()=>{if(G.ui.mission===ui)ui.pending=false;},1500);
   }
 
   closeMission.addEventListener('click', () => closeMissionUI());
@@ -5111,6 +5089,7 @@ function showToast(text) {
   }
 
   function sendToPlayer(playerId, msg) {
+    if(G.state.players?.[playerId]?.isBot)return;
     const packet = { ...msg, to: playerId };
     // BroadcastChannel does not deliver to the same tab/window.
     // In 1인 로컬/연습모드에서 호스트 자신에게 보내는 미션 UI/토스트는
@@ -5258,6 +5237,7 @@ function showToast(text) {
   }
 
   function openMeetingUI(kind, reason, endsAt) {
+    closeMissionUI(false);G.ui.reopenMission=null;
     meetingModal.classList.add('show');
 
     // Initialize meeting chat (new meeting instance id)
@@ -9518,7 +9498,7 @@ try{
   let lastFrame = now();
   function frame() {
     const t = now();
-    const dt = Math.min(0.05, (t - lastFrame) / 1000);
+    const dt = clamp((t - lastFrame) / 1000,0,0.05);
     lastFrame = t;
 
     // Capture host local input *before* simulation so the host's own movement
@@ -9651,7 +9631,7 @@ try{
     try { clientUpdateRemoteRender(dt); } catch (_) {}
 
     // graph penalty: reopen mission UI after lock ends (if player stayed near)
-    if (G.ui.reopenMission && !G.ui.mission && G.net && G.net.myPlayerId) {
+    if (inPlay() && G.ui.reopenMission && !G.ui.mission && G.net && G.net.myPlayerId) {
       const rm = G.ui.reopenMission;
       if (now() >= rm.at && now() >= (G.host.missionDisabledUntil || 0)) {
         const st = G.state;
@@ -9886,7 +9866,7 @@ try{
       // stop join retry loop
       try{ if (net._joinRetry) { clearInterval(net._joinRetry); net._joinRetry = null; } }catch(_){ }
 
-      G.phase = 'lobby';
+      if(!G.state.started)G.phase = 'lobby';
       setRolePill();
       setHUD();
       applyPhaseUI();
@@ -9986,45 +9966,7 @@ try{
       const oy = pt.y;
       if (dist2(p.x, p.y, ox, oy) > MISSION_INTERACT_RANGE ** 2) return;
 
-      // reuse the same logic as interact-mission block
-      if (now() < G.host.missionDisabledUntil) {
-        sendToPlayer(pid, { t: 'toast', text: '지금은 미션을 풀 수 없어!' });
-        return;
-      }
-      const mm = st.missions[obj.id];
-      if (!mm || mm.state === 'solved') {
-        sendToPlayer(pid, { t: 'toast', text: '이미 당근으로 막았어!' });
-        return;
-      }
-      // Mission concurrency lock (site-specific)
-      if (mm.inUseBy && Number(mm.inUseBy) !== Number(pid) && now() < (mm.inUseUntil || 0)) {
-        sendToPlayer(pid, { t: 'toast', text: '이미 미션 수행중입니다.' });
-        return;
-      }
-      mm.inUseBy = Number(pid);
-      mm.inUseUntil = now() + 45000;
-      // In real game (4+), missions are always treated as real missions (not practice).
-      // In practice mode, every mission is treated as practice regardless of activation state.
-      if (!st.practice && mm.state === 'idle') {
-        mm.state = 'active';
-        mm.expiresAt = now() + 60_000;
-        mm.activatedAt = now();
-        if (mm.sealedAt) mm.sealedAt = 0;
-      }
-      const practice = !!st.practice;
-      const ui = buildMissionUI(obj.id, mm.kind, practice);
-      let prog = hostGetMissionProg(pid, obj.id);
-      if (!prog || prog.practice !== !!practice) {
-        hostInitMissionProg(pid, obj.id, mm.kind, practice);
-        prog = hostGetMissionProg(pid, obj.id);
-      }
-
-      // Mission-in-progress % marker
-      p.missionSiteId = obj.id;
-      p.missionStage = clamp((prog?.correct || 0) + 1, 1, 3);
-      p.missionClearAt = 0;
-      broadcastState(true);
-      sendToPlayer(pid, { t: 'uiMissionOpen', ...ui, correct: prog?.correct || 0 });
+      hostOpenMission(pid, obj.id);
     });
 
 
@@ -10042,19 +9984,9 @@ try{
       const st = G.state;
       const p = st.players[pid];
       if (!p) return;
-      // If a player closes the mission UI mid-run, treat it as a reset so the
-      // next open starts from 0/3 ("한 번에 문제 3개" 규칙).
-      const siteId = m.siteId;
-      const mm = siteId ? st.missions[siteId] : null;
-      if (mm && mm.kind) {
-        hostInitMissionProg(pid, siteId, mm.kind, !!st.practice);
-      }
-      // Release mission lock when UI closes.
-      if (mm && Number(mm.inUseBy) === Number(pid)) { mm.inUseBy = 0; mm.inUseUntil = 0; }
-      // clear mission marker
-      p.missionSiteId = null;
-      p.missionStage = 0;
-      p.missionClearAt = 0;
+      const mm=st.missions[m.siteId],prog=hostGetMissionProg(pid,m.siteId);
+      if(Number(mm?.inUseBy)!==Number(pid)||!prog||m.token!==prog.token)return;
+      hostReleaseMission(m.siteId,'',false);
       broadcastState(true);
     });
 
@@ -10073,6 +10005,7 @@ try{
       if (net.isHost) return;
       try { net._lastHostSeenAt = now(); } catch (_) {}
       G.phase = m.phase;
+      if(G.phase!=='play'){closeMissionUI(false);G.ui.reopenMission=null;}
       if (typeof m.started !== 'undefined') G.state.started = !!m.started;
       // Embed: hide the HTML boot loading overlay as soon as the match is running.
       try{
@@ -10694,9 +10627,9 @@ G.state.missions = m.missions;
 
     net.on('uiMissionNext', (m) => {
       if (m.to != null && Number(m.to) !== Number(net.myPlayerId)) return;
-      if (!G.ui.mission) return;
-      if (typeof m.correct === 'number') G.ui.mission.correct = m.correct;
-      G.ui.mission.question = m.question;
+      const ui=G.ui.mission;
+      if(!ui||ui.siteId!==m.siteId||ui.token!==m.token||!m.questionId||Number(m.revision)<=ui.revision)return;
+      ui.correct=m.correct;ui.question=m.question;ui.questionId=m.questionId;ui.revision=m.revision;ui.pending=false;
       renderQuestion();
     });
 
@@ -10705,8 +10638,8 @@ G.state.missions = m.missions;
       if (m.to != null && Number(m.to) !== Number(net.myPlayerId)) return;
       // Close mission immediately (used on wrong answer / mission complete)
       if (G.ui.mission) {
-        if (!m.siteId || String(G.ui.mission.siteId) === String(m.siteId)) {
-          closeMissionUI();
+        if ((!m.siteId || String(G.ui.mission.siteId) === String(m.siteId))&&(!m.token||m.token===G.ui.mission.token)) {
+          closeMissionUI(false);
         }
       }
       if (m.toast) showToast(m.toast);
@@ -10857,7 +10790,7 @@ net.on('uiMeetingOpen', (m) => {
         if (!G.host._sidToPlayer) G.host._sidToPlayer = new Map();
         if (net.sessionId) G.host._sidToPlayer.set(String(net.sessionId), pid);
       }catch(_){ }
-      G.phase = 'lobby';
+      if(!G.state.started)G.phase = 'lobby';
       setRolePill();
       setHUD();
       setLobbyStatus('대기실: 플레이어를 추가하고 시작하세요. (1명일 때 연습 모드)', null);

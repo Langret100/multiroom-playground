@@ -1,4 +1,6 @@
+import {buildBackroomsLayout,backroomsClearLine} from './backrooms-layout.mjs';
 import {createMalrang,malrangPublic,cleanMalrangInput,validateMalrangWorld} from "./malrang.mjs";
+import {ForbiddenRound} from './forbidden-round.mjs';
 import {DungeonRoomRuntime} from './dungeon/room-runtime.mjs';
 /**
  * Cloudflare Workers + Durable Objects backend (Colyseus replacement).
@@ -70,7 +72,7 @@ function buildBackroomsStartPayload(rosterInput, seedInput, startedAtInput){
     roles[monsterSid]={role:'monster',seat:monsterSeat,spawn:{x:0,y:0.05,z:-161.6,yaw:0}};
   }
   return {
-    mode:'backrooms3d',seed,startedAt,releaseAt:startedAt+10000,
+    mode:'backrooms3d',layoutVersion:3,seed,startedAt,releaseAt:startedAt+10000,
     startId:`br-${startedAt}-${seed}`,playerCount:roster.length,roster,
     monsterSid,monsterSeat,roles,spawnLockMs:10000,ignoreCaughtMs:10000
   };
@@ -241,7 +243,7 @@ export class LobbyDO{
               const retired=await Promise.race([stub.fetch('https://room/internal/retireEmpty?roomId='+encodeURIComponent(id)),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Room retirement timeout')),1500);})]);
               if(!retired.ok)return;const result=await retired.json();
               if(!result.retired||this.rooms[id]!==record)return;
-              delete this.rooms[id];for(const [uid,p]of this.presence)if(p.roomId===id)this.presence.delete(uid);changed=true;
+              delete this.rooms[id];for(const [uid,p]of this.presence)if(p.roomId===id){if(this.userSockets.has(uid))this.presence.set(uid,{nick:this.nicks.get(uid)||p.nick,roomId:"",lastSeen:now()});else this.presence.delete(uid);}changed=true;
             }
           }catch(_){ /* A failed health check is not evidence of an empty room. */ }
           finally{clearTimeout(timer);}
@@ -285,9 +287,10 @@ export class LobbyDO{
 
         // Enforce one connection per uid in lobby.
         const prev = this.userSockets.get(wantUid);
+        const announce = !d.returningLobby && !prev && !this.presence.has(wantUid) && !uid;
         if (prev && prev !== ws){
-          try{ prev.close(1000, "replaced"); }catch(_){}
           this.sockets.delete(prev);
+          try{ prev.close(1000, "replaced"); }catch(_){}
         }
 
         this.sockets.set(ws, wantUid);
@@ -296,12 +299,12 @@ export class LobbyDO{
         wsSetAttachment(ws, { uid: wantUid, nick });
 
         // Register as online in lobby (roomId=""). RoomDO can override roomId later.
-        this.presence.set(wantUid, { nick, roomId:"", lastSeen: now() });
+        this.presence.set(wantUid, { nick, roomId:this.presence.get(wantUid)?.roomId || "", lastSeen: now() });
 
         await this._pruneExpiredPendingRooms();
-        this._send(ws, "hello_ok", { userId: wantUid, nick, protocolVersion:PROTOCOL_VERSION });
+        this._send(ws, "hello_ok", { userId: wantUid, nick, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         this._send(ws, "rooms", { list: this._roomsList() });
-        this._broadcast("system", { text: `${nick} 접속`, ts: now() });
+        if (announce) this._broadcast("system", { text: `${nick} 접속`, ts: now() });
         this._broadcastPresence();
         return;
       }
@@ -331,7 +334,7 @@ export class LobbyDO{
         const res = await this.fetch(new Request("https://lobby/internal/createRoom", {
           method:"POST",
           headers:{ "content-type":"application/json" },
-          body: JSON.stringify(d || {})
+          body: JSON.stringify({...d,creatorUserId:this.sockets.get(ws)||""})
         }));
         const out = await res.json();
         this._send(ws, "room_created", { roomId: out.roomId });
@@ -342,9 +345,8 @@ export class LobbyDO{
     ws.addEventListener("close", ()=>{
       const uid = this.sockets.get(ws);
       this.sockets.delete(ws);
-      if (uid){
+      if (uid && this.userSockets.get(uid)===ws){
         this.userSockets.delete(uid);
-        const nick = this.nicks.get(uid);
         this.nicks.delete(uid);
         // Remove from presence only if not known to be inside a room.
         // (RoomDO will set roomId when the user joins a room.)
@@ -356,7 +358,7 @@ export class LobbyDO{
           this.presence.set(uid, p);
         }
         this._broadcastPresence();
-        if (nick) this._broadcast("system", { text: `${nick} 퇴장`, ts: now() });
+
       }
     });
   }
@@ -373,6 +375,7 @@ export class LobbyDO{
           this.sockets.set(ws, uid);
           this.userSockets.set(uid, ws);
           this.nicks.set(uid, nick);
+          if(!this.presence.has(uid))this.presence.set(uid,{nick,roomId:"",lastSeen:now()});
         } else {
           this.sockets.set(ws, "");
         }
@@ -417,6 +420,7 @@ export class LobbyDO{
         status: "waiting",
         createdAt,
         updatedAt: createdAt,
+        creatorUserId: safeId(opts.creatorUserId),
         everJoined: false
       };
       await this._scheduleSaveRooms();
@@ -480,7 +484,8 @@ export class LobbyDO{
       const cur = this.presence.get(uid);
       // Only clear if matches (avoids racing with a new room join).
       if (cur && (!roomId || cur.roomId === roomId)){
-        this.presence.delete(uid);
+        if(this.userSockets.has(uid)) this.presence.set(uid,{nick:this.nicks.get(uid)||cur.nick,roomId:"",lastSeen:now()});
+        else this.presence.delete(uid);
         this._broadcastPresence();
       }
       return json({ ok:true });
@@ -724,10 +729,16 @@ export class RoomDO{
       return;
     }
     const current = this.meta.ownerUserId;
-    if (current && this.users.has(current)) return;
+    if (current && current!==this._cpuUid() && this.users.has(current)) return;
+    if(this._pendingCreator){
+      if(this.users.has(this._pendingCreator)){this.meta.ownerUserId=this._pendingCreator;this._pendingCreator="";clearTimeout(this._creatorTimer);return;}
+      if(now()<this._creatorDeadline){this.meta.ownerUserId="";return;}
+      this._pendingCreator="";
+    }
     let bestUid = null;
     let bestSeat = 999;
     for (const [uid, u] of this.users.entries()){
+      if(uid===this._cpuUid())continue;
       const s = u.seat ?? 99;
       if (s < bestSeat){
         bestSeat = s;
@@ -738,8 +749,17 @@ export class RoomDO{
   }
 
   _applyHostFlags(){
+    // Lobby seats can be rearranged safely; keep the legacy seat-zero convention
+    // for games that still derive their initial simulation authority from it.
+    const owner=this.users.get(this.meta.ownerUserId);
+    if(this.meta.phase==='lobby'&&owner&&owner.seat!==0){
+      const previous=[...this.users.values()].find(p=>p!==owner&&p.seat===0);
+      if(previous)previous.seat=owner.seat;owner.seat=0;
+    }
     for (const [uid, u] of this.users.entries()){
       u.isHost = (uid === this.meta.ownerUserId);
+      const socket=this.userSockets.get(uid),att=socket&&wsGetAttachment(socket);
+      if(att?.uid===uid&&(att.isHost!==u.isHost||att.seat!==u.seat))wsSetAttachment(socket,{...att,isHost:u.isHost,seat:u.seat});
     }
   }
 
@@ -774,11 +794,12 @@ export class RoomDO{
     return true;
   }
 
-  _assignSeat(){
+  _assignSeat(uid){
     const used = new Set();
     for (const u of this.users.values()){
       used.add(Number(u.seat ?? 99));
     }
+    if(this._pendingCreator&&uid!==this._pendingCreator&&now()<this._creatorDeadline)used.add(0);
     for (let i=0; i< (this.meta.maxPlayers||4); i++){
       if (!used.has(i)) return i;
     }
@@ -794,6 +815,10 @@ export class RoomDO{
       const response=await lobby.fetch('https://lobby/internal/roomMeta?roomId='+encodeURIComponent(roomId)),data=await response.json();
       if(!data.meta||generation!==(this._metaGeneration||0))return false;
       const meta=data.meta;this.meta.randomGame=!!meta.randomGame;this.meta.title=meta.title??this.meta.title;this.meta.mode=meta.mode??this.meta.mode;this.meta.maxPlayers=meta.maxPlayers??this.meta.maxPlayers;
+      if(meta.creatorUserId&&!this.meta.ownerUserId&&(!meta.everJoined||now()<Number(meta.createdAt||0)+20000)){
+        this._pendingCreator=safeId(meta.creatorUserId);this._creatorDeadline=Number(meta.createdAt||now())+20000;
+        clearTimeout(this._creatorTimer);this._creatorTimer=setTimeout(()=>{this._recalcHost();this._applyHostFlags();this._broadcast('room_state',this._snapshot());},Math.max(0,this._creatorDeadline-now())+10);
+      }
       this._metaReadyRoomId=roomId;return true;
     }catch(_){return false;}})();
     this._metaLoadPromise=task;
@@ -912,7 +937,7 @@ export class RoomDO{
         // Existing uid reconnects are still allowed; only brand-new entrants are blocked.
         if (this.meta.phase === "playing" && !this.users.has(wantUid)) {
           const duel = isDuelMode(this.meta.mode);
-          const matchLocked = this.meta.mode === "soccer" || this.meta.mode === "malrang";
+          const matchLocked = ["soccer","malrang","snaketail","geumchikeo"].includes(this.meta.mode);
           if (duel || matchLocked) {
             const text = this.meta.mode === "soccer"
               ? "수학축구 경기 중에는 새로 참가할 수 없습니다. 다음 경기에서 입장해 주세요."
@@ -927,7 +952,7 @@ export class RoomDO{
           this._send(ws,'system',{text:'던전 경기가 진행 중입니다. 경기 종료 후 참가해 주세요.'});try{ws.close(1008,'match-in-progress');}catch(_){}return;
         }
         // capacity check: reconnecting an existing uid does not consume a new seat.
-        if (!this.users.has(wantUid) && this.users.size >= (this.meta.maxPlayers || 4)){
+        if (!this.users.has(wantUid) && this.users.size >= (this.meta.maxPlayers || 4)-(this._pendingCreator&&wantUid!==this._pendingCreator&&now()<this._creatorDeadline?1:0)){
           this._send(ws, "system", { text:"방이 꽉 찼습니다.", ts: now() });
           try{ ws.close(1008, "full"); }catch(_){}
           return;
@@ -937,15 +962,15 @@ export class RoomDO{
         const prev = this.userSockets.get(wantUid);
         if (prev && prev !== ws){
           if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._finishMalrang(null,'참가자가 다시 접속하여 경기가 종료되었습니다.');
-          try{ prev.close(1000, "replaced"); }catch(_){}
           this.sockets.delete(prev);
+          try{ prev.close(1000, "replaced"); }catch(_){}
         }
 
         this.sockets.set(ws, wantUid);
         this.userSockets.set(wantUid, ws);
 
         if (!this.users.has(wantUid)){
-          const seat = this._assignSeat();
+          const seat = this._assignSeat(wantUid);
           const teamCounts={blue:0,red:0};for(const [pid,pu]of this.users)if(pid!==this._cpuUid())teamCounts[pu.team==='red'?'red':'blue']++;const team=teamCounts.blue<=teamCounts.red?'blue':'red';this.users.set(wantUid, { nick, ready:false, seat, isHost:false,team });
         } else {
           const u = this.users.get(wantUid);
@@ -974,7 +999,7 @@ export class RoomDO{
           this._removeCpuUser();
         }
 
-        wsSetAttachment(ws, { uid: wantUid, nick, ready: !!this.users.get(wantUid).ready, seat: this.users.get(wantUid).seat, team:this.users.get(wantUid).team, lastSeen: now() });
+        wsSetAttachment(ws, { uid: wantUid, nick, ready: !!this.users.get(wantUid).ready, seat: this.users.get(wantUid).seat, team:this.users.get(wantUid).team, isHost:this.users.get(wantUid).isHost, lastSeen: now() });
 
         this.meta.status = (this.meta.phase === "playing") ? "playing" : "waiting";
         this._scheduleLobbyUpdate();
@@ -982,8 +1007,8 @@ export class RoomDO{
         // joinById() on hello_ok, so this prevents it from briefly booting the default
         // stackga/4-player state while the real room_state is still in flight.
         this._broadcast("room_state", this._snapshot());
-        this._send(ws, "hello_ok", { userId: wantUid, protocolVersion:PROTOCOL_VERSION });
-        this._broadcast("system", { text: `${nick} 입장`, ts: now() });
+        this._send(ws, "hello_ok", { userId: wantUid, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
+
         if(this.meta.mode==='stackga')this._send(ws,'stack_mode',{stackMode:this.meta.stackMode||'items'});
 
         // SuhakTokki: if a match is already running, sync authoritative start payload to the joining client.
@@ -1020,7 +1045,7 @@ export class RoomDO{
         // SnakeTail: if a match is already running, sync timer/foods/snapshots to the joining client
         // (prevents missing initial food spawn due to iframe load timing).
         if (this.meta.phase === "playing" && this.meta.mode === "snaketail"){
-          try{ this._send(ws, "st_timer", { startTs: this.st.startedAt || now(), durationMs: this.st.durationMs || 180000 }); }catch(_){ }
+          try{ this._send(ws, "st_timer", { startTs: this.st.startedAt || now(), durationMs: this.st.durationMs || 180000, serverNow:now() }); }catch(_){ }
           try{ this._send(ws, "st_foods", { foods: Array.isArray(this.st.foods) ? this.st.foods : [] }); }catch(_){ }
           try{ this._send(ws, "st_players", { players: this.st.players || {} }); }catch(_){ }
           try{ this._send(ws, "st_scores", { scores: this.st.scores || {} }); }catch(_){ }
@@ -1083,7 +1108,7 @@ export class RoomDO{
         if (!u) return;
         if (this.meta.phase !== "lobby") return;
         u.ready = !!(d.v ?? d.ready);
-        wsSetAttachment(ws, { uid, nick: u.nick, ready: !!u.ready, seat: u.seat, team:u.team });
+        wsSetAttachment(ws, { uid, nick: u.nick, ready: !!u.ready, seat: u.seat, team:u.team, isHost:u.isHost });
         this._broadcast("room_state", this._snapshot());
         return;
       }
@@ -1316,7 +1341,7 @@ export class RoomDO{
             this.br.latestChat = [];
             this.br.ending = false;
             this.br.catchCooldown = {};
-            this.br.caughtCounts = {};
+            this.br.caughtCounts = {};this.br.catchDeadlines={};this.br.layoutGrid=null;
           }catch(_){
             try{ this.br.startPayload = null; this.br.latestStates = {}; this.br.latestWorld = null; this.br.latestChat = []; this.br.ending = false; this.br.catchCooldown = {}; this.br.caughtCounts = {}; }catch(_e){}
           }
@@ -1334,28 +1359,33 @@ export class RoomDO{
         this._scheduleLobbyUpdate();
         if(this.meta.mode==='malrang'){this._broadcast('started',{mode:'malrang',startPayload:malrangPublic(this.ml),protocolVersion:PROTOCOL_VERSION});}
         else if(this.meta.mode==='mathfront'){this._broadcast('started',{mode:'mathfront',startPayload:this.mf.startPayload,protocolVersion:PROTOCOL_VERSION});}else if (this.meta.mode === "suhaktokki"){
-          this._broadcast("started", { mode: this.meta.mode, startPayload: skStartPayload, protocolVersion:PROTOCOL_VERSION });
+          this._broadcast("started", { mode: this.meta.mode, startPayload: skStartPayload, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         } else if (this.meta.mode === "mathexplorer" || this.meta.mode === "math-explorer"){
-          this._broadcast("started", { mode: this.meta.mode, startPayload: mxStartPayload, protocolVersion:PROTOCOL_VERSION });
+          this._broadcast("started", { mode: this.meta.mode, startPayload: mxStartPayload, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         } else if (this.meta.mode === "backrooms3d"){
-          this._broadcast("started", { mode: this.meta.mode, startPayload: this.br && this.br.startPayload, protocolVersion:PROTOCOL_VERSION });
+          this._broadcast("started", { mode: this.meta.mode, startPayload: this.br && this.br.startPayload, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         } else {
           this._broadcast("started", { mode: this.meta.mode, stackMode:this.meta.stackMode||"items",
-        dungeonMode:this.meta.dungeonMode||"arena", protocolVersion:PROTOCOL_VERSION });
+        dungeonMode:this.meta.dungeonMode||"arena", protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         }
 
         // SnakeTail: start 3-minute round timer (server is source of truth)
         if (this.meta.mode === "snaketail"){
           this.st.startedAt = now();
           this.st.durationMs = 180000;
-          try{ this._spawnInitialSnakeTailFoods(160); }catch(_){ }
-          this._broadcast("st_timer", { startTs: this.st.startedAt, durationMs: this.st.durationMs });
+          this.st.ended=false;this.st.participantCount=0;
+          for(const [id,u] of this.users)if(id!==this._cpuUid())this.st.scores[id]={mass:14,alive:true,nick:u.nick};
+          this.st.participantCount=Object.keys(this.st.scores).length;
+          try{ this._spawnInitialSnakeTailFoods(600); }catch(_){ }
+          this._broadcast("st_timer", { startTs: this.st.startedAt, durationMs: this.st.durationMs, serverNow:now() });
 
           if (this.st.timer){ try{ clearTimeout(this.st.timer); }catch(_){ } this.st.timer = null; }
           this.st.timer = setTimeout(()=>{
             try{ this._endSnakeTail("timeout"); }catch(_){ }
           }, this.st.durationMs + 200);
         }
+
+        if(this.meta.mode==="geumchikeo")this._startForbiddenRound();
 
         // Soccer: 2-minute match init (server builds roster + teams, owns timer/score)
         if (this.meta.mode === "soccer"){
@@ -1411,6 +1441,7 @@ export class RoomDO{
         if (this.meta.phase !== "playing") return;
         if (this.meta.mode !== "suhaktokki" && this.meta.mode !== "geumchikeo") return;
         const inner = (d && d.msg && typeof d.msg === "object") ? d.msg : {};
+        if(this.meta.mode==="geumchikeo"){this._handleForbidden(uid,ws,inner);return;}
         // throttle high-frequency state packets
         if (String(inner.t||"") === "state"){
           const lim = this._relayLimiter.get(uid) || { duelTs:0, tgTs:0, stTs:0, skTs:0 };
@@ -1433,7 +1464,7 @@ export class RoomDO{
       if (t === "sk_over"){
         if (this.meta.mode !== "suhaktokki" || this.meta.phase !== "playing") return;
         const sender = this.users.get(uid);
-        if (!sender?.isHost && Number(sender?.seat ?? -1) !== 0) return;
+        if (!sender?.isHost || uid!==this.meta.ownerUserId) return;
         this._endAndBackToLobby(300);
         return;
       }
@@ -1441,7 +1472,8 @@ export class RoomDO{
       // Geumchikeo shares sk_msg for its realtime packets, but has its own end signal.
       if (t === "gk_over"){
         if (this.meta.mode !== "geumchikeo" || this.meta.phase !== "playing") return;
-        this._endAndBackToLobby(2600);
+        if(d.reason==="quit"&&this.gk){this.gk.exit(uid,now());this._publishForbidden();}
+        return;
         return;
       }
 
@@ -1480,7 +1512,7 @@ export class RoomDO{
         // Host-only kinds (room host or seat0 authoritative broadcast)
         const sender = this.users.get(uid);
         const senderSeat = Number(sender?.seat ?? 99);
-        const isAuthoritativeSender = !!sender?.isHost || senderSeat === 0;
+        const isAuthoritativeSender = uid===this.meta.ownerUserId && !!sender?.isHost;
         const mxEventName = String(inner.evt || inner.event || "");
         const guestMxEvents = new Set([
           "remote_attack", "choice_done", "choice_apply", "choice_request",
@@ -1497,7 +1529,7 @@ export class RoomDO{
         try{
           if (!this.mx) this.mx = { startPayload:null, latestStates:{}, latestWorld:null, latestPhase:null, latestEvent:null, lastActiveAt:0 };
           this.mx.lastActiveAt = now();
-          if (kind === "state") {
+          if (kind === "state" || kind === "mx_state") {
             this.mx.latestStates[String(uid)] = Object.assign({}, inner, { from:String(uid) });
           } else if (kind === "world" || kind === "mx_world") {
             this.mx.latestWorld = Object.assign({}, inner, { from:String(uid) });
@@ -1574,7 +1606,7 @@ export class RoomDO{
 
         const sender = this.users.get(uid);
         const senderSeat = Number(sender?.seat ?? 99);
-        const isAuthoritativeSender = !!sender?.isHost || senderSeat === 0;
+        const isAuthoritativeSender = uid===this.meta.ownerUserId && !!sender?.isHost;
         if ((kind === "world" || kind === "caught" || kind === "game_end") && !isAuthoritativeSender) {
           return;
         }
@@ -1666,20 +1698,21 @@ export class RoomDO{
 
       if (t === "da_sync"){
         if (this.meta.mode !== "drawanswer") return;
+        if(this.da?.active&&this.da.endAt<=now())this._daOnTimeout(this.da._roundToken);
         this._sendDaSync(ws, uid);
         return;
       }
 
       if (t === "da_draw"){
         if (this.meta.mode !== "drawanswer" || this.meta.phase !== "playing") return;
-        if (!this.da || uid !== this.da.drawerUid) return;
+        if (!this.da?.active || uid !== this.da.drawerUid || (d.round!=null&&Number(d.round)!==this.da.round)) return;
         const lim = this._relayLimiter.get(uid) || { duelTs:0, tgTs:0, stTs:0, skTs:0, daTs:0 };
         const n = now();
         if (n - (lim.daTs||0) < 35) return;
         lim.daTs = n;
         this._relayLimiter.set(uid, lim);
 
-        const segs = Array.isArray(d.segs) ? d.segs : [];
+        const segs = (Array.isArray(d.segs) ? d.segs : []).slice(0,120).filter(s=>Array.isArray(s)&&s.length===4&&s.every(Number.isFinite)).map(s=>s.map(v=>Math.max(0,Math.min(1,v))));
         if (!segs.length) return;
         const c = String(d.c || "#000000").slice(0, 20);
         const w = Math.max(1, Math.min(24, Number(d.w||5)));
@@ -1690,18 +1723,20 @@ export class RoomDO{
           if (this.da.ops.length > 450) this.da.ops.splice(0, this.da.ops.length - 450);
         }catch(_){ }
 
-        this._broadcast("da_draw", { segs: segs.slice(0, 120), c, w });
+        const draw={segs,c,w,round:this.da.round};const wire=JSON.stringify({t:"da_draw",d:draw});
+        for(const [sock,sid] of this.sockets)if(sid!==uid)this._send(sock,"da_draw",draw,wire);
         return;
       }
 
       if (t === "da_clear"){
         if (this.meta.mode !== "drawanswer" || this.meta.phase !== "playing") return;
-        if (!this.da || uid !== this.da.drawerUid) return;
+        if (!this.da?.active || uid !== this.da.drawerUid || (d.round!=null&&Number(d.round)!==this.da.round)) return;
         try{
-          this.da.ops.push({ t:"clear" });
+          this.da.ops=[];
           if (this.da.ops.length > 450) this.da.ops.splice(0, this.da.ops.length - 450);
         }catch(_){ }
-        this._broadcast("da_clear", {});
+        const clear={round:this.da.round};
+        for(const [sock,sid] of this.sockets)if(sid!==uid)this._send(sock,"da_clear",clear);
         return;
       }
 
@@ -1719,6 +1754,7 @@ export class RoomDO{
 
       // ----- Coop aggregation (togester) -----
       if (t === "tg_state"){
+        if(this.meta.phase!=="playing"||!["togester","waterblast","starpaint","soccer"].includes(this.meta.mode))return;
         // rate-limit client spam (client already throttles)
         const lim = this._relayLimiter.get(uid) || { duelTs:0, tgTs:0 };
         const n = now();
@@ -1733,6 +1769,7 @@ export class RoomDO{
         const nextState = d.state || {};
         const nextDead = !!nextState.isDead;
         this.tg.players[uid] = nextState;
+        if(this.meta.mode==="soccer"&&this._acceptSoccerCompatState(uid,nextState))return;
 
         // Death/respawn => reset this player's floor quota on the server
         if (this.meta.mode === "togester"){
@@ -1766,8 +1803,11 @@ export class RoomDO{
         return;
       }
       if (t === "tg_level"){
+        if (this.meta.mode!=="togester"||this.meta.phase!=="playing")return;
+        const next=Number(d.level);
+        if(!Number.isSafeInteger(next)||next!==(Number(this.tg.level)||1)+1)return;
         if (this.meta.mode === "togester"){
-          this.tg.level = d.level;
+          this.tg.level = next;
           // Level change: clear transient state (floors/buttons) so everyone stays in sync
           this.tg.floors = {};
           this.tg.buttons = {};
@@ -1784,6 +1824,7 @@ export class RoomDO{
         return;
       }
       if (t === "tg_reset"){
+        if(this.meta.mode!=="togester"||this.meta.phase!=="playing"||!this.users.get(uid)?.isHost)return;
         if (this.meta.mode === "togester"){
           this.tg.floors = {};
           this.tg.buttons = {};
@@ -1864,10 +1905,11 @@ export class RoomDO{
       }
 
       if (t === "tg_puzzle") {
-        if (this.meta.mode !== "togester") return;
+        if (this.meta.mode !== "togester"||this.meta.phase!=="playing") return;
         const sender = this.users.get(uid);
         if (!sender || !sender.isHost) return;
         const level = Number(d.level) || (this.tg.level || 1);
+        if(level!==(this.tg.level||1))return;
         const buttons = (d.buttons && typeof d.buttons === 'object') ? d.buttons : {};
         const doors = Array.isArray(d.doors) ? d.doors.map(x => ({ open: !!(x && x.open) })) : [];
         const lifts = Array.isArray(d.lifts) ? d.lifts.map(x => ({ y: Number(x && x.y) || 0 })) : [];
@@ -2045,7 +2087,7 @@ export class RoomDO{
         // Client asks for a resync (useful when iframe loads after initial broadcast)
         if (this.meta.mode !== "snaketail") return;
         if (this.meta.phase !== "playing") return;
-        try{ this._send(ws, "st_timer", { startTs: this.st.startedAt || now(), durationMs: this.st.durationMs || 180000 }); }catch(_){ }
+        try{ this._send(ws, "st_timer", { startTs: this.st.startedAt || now(), durationMs: this.st.durationMs || 180000, serverNow:now() }); }catch(_){ }
         try{ this._send(ws, "st_foods", { foods: Array.isArray(this.st.foods) ? this.st.foods : [] }); }catch(_){ }
         try{ this._send(ws, "st_players", { players: this.st.players || {} }); }catch(_){ }
         try{ this._send(ws, "st_scores", { scores: this.st.scores || {} }); }catch(_){ }
@@ -2053,6 +2095,7 @@ export class RoomDO{
       }
 
       if (t === "st_state"){
+        if(this.meta.mode!=="snaketail"||this.meta.phase!=="playing"||this.st.ended)return;
         const lim = this._relayLimiter.get(uid) || { duelTs:0, tgTs:0, stTs:0 };
         const n = now();
         if (n - (lim.stTs||0) < 80) return;
@@ -2062,7 +2105,8 @@ export class RoomDO{
         const state = d.state || {};
         const prevState = this.st.players[uid] || null;
         const prevScore = this.st.scores[uid] || null;
-        this.st.players[uid] = state;
+        if(!prevScore||prevScore.alive===false)return;
+        this.st.players[uid] = {...prevState,...state};
 
         // Keep a lightweight score snapshot on the server (mass, alive)
         const mass = Number(state.mass || state.score || 0) || 0;
@@ -2095,7 +2139,8 @@ export class RoomDO{
       }
 
       if (t === "st_eat"){
-        // Any client can request an eat. Server validates by existence only (best-effort).
+        if(this.meta.mode!=="snaketail"||this.meta.phase!=="playing"||this.st.ended||this.st.scores[uid]?.alive!==true)return;
+        // A food ID is consumed only once.
         const id = String(d.id || "");
         if (!id) return;
         const idx = (this.st.foods || []).findIndex(f => String(f.id) === id);
@@ -2105,7 +2150,7 @@ export class RoomDO{
         this._broadcast("st_eaten", { id, eaterSid: uid, value: Number(food?.value||2)||2, kind: Number(food?.kind||0)||0 });
         // Update server score immediately
         const cur = this.st.scores[uid] || { mass:0, alive:true, nick: this.users.get(uid)?.nick || "" };
-        cur.mass = (Number(cur.mass)||0) + (Number(food?.value||2)||2);
+        cur.mass = (Number(cur.mass)||0) + (Number(food?.value||2)||2)*0.5;
         cur.alive = cur.alive !== false;
         this.st.scores[uid] = cur;
         // Keep food count roughly constant
@@ -2116,6 +2161,7 @@ export class RoomDO{
       }
 
       if (t === "st_spawn"){
+        if(this.meta.mode!=="snaketail"||this.meta.phase!=="playing"||this.st.ended||this.st.scores[uid]?.alive!==true)return;
         // Host spawns extra food (kills). Non-host players can request *boost pellets* only.
         const foods = Array.isArray(d.foods) ? d.foods : [];
         if (!foods.length) return;
@@ -2137,7 +2183,8 @@ export class RoomDO{
         }
 
         const normalized = [];
-        for (const f of foods){
+        for (const f of foods.slice(0,80)){
+          if(this.st.foods.length>=1400)break;
           if (!f || typeof f !== "object") continue;
           const id = String(f.id || crypto.randomUUID());
           const x = Number(f.x||0) || 0;
@@ -2147,7 +2194,7 @@ export class RoomDO{
 
           // Clamp non-host boost pellets to small values only
           if (!isHost){
-            if (x < 0 || y < 0 || x > 2000 || y > 2000) continue;
+            if (x < 0 || y < 0 || x > 7200 || y > 4400) continue;
             if (valueIn > 1.6) continue;
             if (kindIn && kindIn !== 1) continue;
           }
@@ -2155,6 +2202,7 @@ export class RoomDO{
           const ft = this._foodTypeFromValue(valueIn);
           const kind = (kindIn >= 1 && kindIn <= 5) ? kindIn : ft.kind;
           const value = (valueIn > 0) ? valueIn : ft.value;
+          if(x<0||y<0||x>7200||y>4400||this.st.foods.some(f=>f.id===id))continue;
           const rec = { id, x, y, kind, value };
           this.st.foods.push(rec);
           normalized.push(rec);
@@ -2165,30 +2213,19 @@ export class RoomDO{
       }
 
       if (t === "st_event"){
-        // Only host can broadcast authoritative events (kills, roundStart, etc.)
-        if (uid !== this.meta.ownerUserId) return;
-        const ev = d.event || {};
-        this._broadcast("st_event", { event: ev });
-        if (ev && ev.kind === "kill"){
-          const victimSid = String(ev.victimSid || "");
-          if (victimSid){
-            const cur = this.st.scores[victimSid] || { mass:0, alive:true, nick:this.users.get(victimSid)?.nick || "" };
-            cur.alive = false;
-            this.st.scores[victimSid] = cur;
-            if (this.st.players[victimSid]) this.st.players[victimSid].alive = false;
-            this._maybeEndSnakeTail();
-          }
-        }
-        return;
+        if(this.meta.mode!=="snaketail"||this.meta.phase!=="playing"||this.st.ended||uid!==this.meta.ownerUserId)return;
+        const ev=d.event||{},victimSid=String(ev.victimSid||""),killerSid=String(ev.killerSid||"");
+        if(ev.kind!=="kill"||victimSid===killerSid||this.st.scores[victimSid]?.alive!==true||this.st.scores[killerSid]?.alive!==true)return;
+        if(this.st.scores[killerSid].mass<=this.st.scores[victimSid].mass)return;
+        this.st.scores[victimSid].alive=false;if(this.st.players[victimSid])this.st.players[victimSid].alive = false;
+        const pellets=[];for(const f of (Array.isArray(d.foods)?d.foods:[]).slice(0,80)){if(!f||!f.id||!Number.isFinite(f.x)||!Number.isFinite(f.y)||f.x<0||f.y<0||f.x>7200||f.y>4400||this.st.foods.some(p=>p.id===f.id))continue;const value=Math.max(1,Math.min(4,Number(f.value)||1));const rec={id:String(f.id),x:f.x,y:f.y,kind:this._foodTypeFromValue(value).kind,value};pellets.push(rec);this.st.foods.push(rec);}
+        if(pellets.length)this._broadcast("st_spawn",{foods:pellets});this._broadcast("st_event",{event:{kind:"kill",victimSid,killerSid,t:now()}});this._scheduleStBroadcast();this._maybeEndSnakeTail();return;
       }
-
-      if (t === "st_over"){
-        if (this.meta.phase !== "playing") return;
-        const reason = String(d.reason || "client_over");
-        const winnerSid = String(d.winnerSid || "");
-        this._endSnakeTail(reason, winnerSid);
-        return;
+      if(t==="st_leave"){
+        if(this.meta.mode!=="snaketail"||this.meta.phase!=="playing"||this.st.ended||this.st.scores[uid]?.alive!==true)return;
+        this.st.scores[uid].alive=false;if(this.st.players[uid])this.st.players[uid].alive=false;this._scheduleStBroadcast();this._maybeEndSnakeTail();return;
       }
+      if (t === "st_over")return;
 
       // ----- Soccer relay (soccer) -----
       if (t === "sc_math_submit"){
@@ -2398,13 +2435,15 @@ export class RoomDO{
 
       // ----- Duel relay (spectate snapshots) -----
       if (t === "duel_state"){
+        if(this.meta.phase!=="playing"||!this.tour?.current)return;
+        const state=d.state||{};
         const lim = this._relayLimiter.get(uid) || { duelTs:0, tgTs:0 };
         const n = now();
-        if (n - lim.duelTs < 70) return; // ~14fps cap
+        if (n - lim.duelTs < 70 && !state.dead && !state.over) return; // ~14fps cap
         lim.duelTs = n;
         this._relayLimiter.set(uid, lim);
 
-        this._broadcast("duel_state", { sid: uid, state: d.state || {} });
+        this._broadcast("duel_state", { sid: uid, state });
         return;
       }
       if (t === "duel_event"){
@@ -2414,7 +2453,10 @@ export class RoomDO{
 
       // duel over signals
       if (t === "duel_over" || t === "sg_over"){
-        this._onDuelOver(uid);
+        const cur=this.tour?.current,cpu=this._cpuUid();
+        // A local CPU iframe is simulated by its human opponent. Only that opponent may report its loss.
+        const cpuLoss=d.loserSid===cpu&&cur&&((cur.a===uid&&cur.b===cpu)||(cur.b===uid&&cur.a===cpu));
+        this._onDuelOver(cpuLoss?cpu:uid);
         return;
       }
     });
@@ -2530,6 +2572,7 @@ export class RoomDO{
         }
       }catch(_){ }
 
+      if(this.meta.mode==="geumchikeo"&&this.gk){this.gk.exit(uid,now());this._publishForbidden();}
       // Soccer: drop the leaver's tracked position and let everyone know the roster shrank.
       try{
         if (this.sc && this.sc.players && this.sc.players[uid]) delete this.sc.players[uid];
@@ -2583,9 +2626,7 @@ export class RoomDO{
         }
       }catch(_){ }
 
-      if (u?.nick){
-        this._broadcast("system", { text: `${u.nick} 퇴장`, ts: now() });
-      }
+
 
       // Tournament: if current player leaves, forfeit.
       if (this.meta.phase === "playing" && this.tour && this.tour.current){
@@ -2638,6 +2679,7 @@ export class RoomDO{
     this._soccerDisconnectTimers?.clear();
     this._metaReadyRoomId=null;this._metaLoadPromise=null;this._metaGeneration=(this._metaGeneration||0)+1;
     if(this.mf){clearTimeout(this.mf.endTimer);this.mf=null;}
+    this._stopForbiddenRound();
     // Hard-reset all in-memory transient room/game state when the room becomes empty.
     // This prevents ghost timers/state surviving hibernation or object reuse.
     try{ if (this._lobbyUpdateTimer){ clearTimeout(this._lobbyUpdateTimer); this._lobbyUpdateTimer = null; } }catch(_){}
@@ -2671,6 +2713,7 @@ export class RoomDO{
     this.meta.phase = 'lobby';
     this.meta.status = 'waiting';
     this.meta.ownerUserId = '';
+    this._pendingCreator="";clearTimeout(this._creatorTimer);
   }
 
   _roomIdFromPath(pathHint){
@@ -2682,11 +2725,15 @@ export class RoomDO{
   _rehydrateSocketsFromState(){
     try{
       const sockets = this.state.getWebSockets();
+      let allExplicit=true;
       for (const ws of sockets){
+        if(ws.readyState!==undefined&&ws.readyState!==1)continue;
         const att = wsGetAttachment(ws) || {};
         const uid = safeId(att.uid);
+        if(uid&&typeof att.isHost!=="boolean")allExplicit=false;
+        if(uid&&this.userSockets.has(uid)&&this.userSockets.get(uid)!==ws)continue;
         const nick = safeNick(att.nick || "");
-        const seat = (typeof att.seat === "number") ? att.seat : (parseInt(att.seat,10) || 99);
+        const seat = Number.isFinite(Number(att.seat)) ? Number(att.seat) : 99;
         const ready = !!att.ready;
         const lastSeen = Number(att.lastSeen||0) || now();
         if (!att.lastSeen) wsSetAttachment(ws, { ...att, uid, nick, seat, ready, lastSeen });
@@ -2699,7 +2746,8 @@ export class RoomDO{
         if (uid){
           this.userSockets.set(uid, ws);
           if (!this.users.has(uid)){
-            this.users.set(uid, { nick, ready, seat, isHost:false,team:att.team==='red'?'red':'blue' });
+            this.users.set(uid, { nick, ready, seat, isHost:!!att.isHost,team:att.team==='red'?'red':'blue' });
+            if(att.isHost&&!this.meta.ownerUserId)this.meta.ownerUserId=uid;
           } else {
             const u = this.users.get(uid);
             u.nick = nick;
@@ -2709,8 +2757,7 @@ export class RoomDO{
         }
         this._wireSocket(ws);
       }
-      this._recalcHost();
-      this._applyHostFlags();
+      if(this.meta.ownerUserId||this._metaReadyRoomId||!allExplicit){this._recalcHost();this._applyHostFlags();}
     }catch(_){}
   }
 
@@ -2718,7 +2765,7 @@ export class RoomDO{
     if (this.tg.timer) return;
     this.tg.timer = setTimeout(()=>{
       this.tg.timer = null;
-      this._broadcast("tg_players", { players: this.tg.players });
+      if(this.meta.phase==="playing")this._broadcast("tg_players", { players: this.tg.players });
     }, 50);
   }
 
@@ -2756,6 +2803,7 @@ export class RoomDO{
           const dx=Number(rabbit?.x||0)-Number(hunter?.x||0);
           const dz=Number(rabbit?.z||0)-Number(hunter?.z||0);
           if(dx*dx+dz*dz>catchRadius*catchRadius)continue;
+          if(start.layoutVersion===3){if(this.br.layoutSeed!==start.seed||!this.br.layoutGrid){this.br.layoutSeed=start.seed;this.br.layoutGrid=buildBackroomsLayout(start.seed).grid;}if(!backroomsClearLine(this.br.layoutGrid,hunter,rabbit))continue;}
           const count=Math.min(2,Number(this.br.caughtCounts[target]||0)+1);
           this.br.catchCooldown[target]=stamp;
           this.br.caughtCounts[target]=count;
@@ -2879,6 +2927,33 @@ export class RoomDO{
       characterVariant: this._pickSoccerCharacterVariant((seat % 2 === 0) ? "A" : "B"),
       kickAt: 0, kickCharge: 0, tackle: false,
     };
+  }
+
+  // The modern soccer iframe owns the compatible round and ball simulation. Once
+  // that host starts sending snapshots, stop the independent legacy quiz/clock.
+  // Keep the server result and return-to-room lifecycle aligned with the match.
+  _acceptSoccerCompatState(uid,state){
+    const sc=this.sc,p=state?.__soccerCompat,snap=p?.snapshot;
+    if(this.meta.mode!=="soccer"||this.meta.phase!=="playing"||!sc||sc.over||!this.users.get(uid)?.isHost||p?.kind!=="state"||String(p.hostSid)!==String(uid)||!snap||!String(snap.roundId||"").startsWith("compat-"))return false;
+    const phase=String(snap.phase),rank={quiz:1,result:2,countdown:3,playing:4,over:5},version=Number(p.version),serial=Number(snap.roundSerial||0);
+    if(!rank[phase]||!Number.isSafeInteger(version)||version<=0||!Number.isSafeInteger(serial)||serial<1)return false;
+    const prev=sc.compatAuthority;
+    if(prev&&(serial<prev.serial||(serial===prev.serial&&rank[phase]<rank[prev.phase])||(prev.host===uid&&version<=prev.version)))return false;
+    const a=Number(snap.scoreA),b=Number(snap.scoreB),remaining=Number(snap.remainingMs);
+    if(!Number.isFinite(a)||!Number.isFinite(b)||!Number.isFinite(remaining)||a<0||b<0||a>1000||b>1000)return false;
+    sc.compatAuthority={host:uid,version,serial,phase};
+    sc.score.A=Math.max(Number(sc.score.A||0),Math.floor(a));sc.score.B=Math.max(Number(sc.score.B||0),Math.floor(b));
+    if(!prev){this._clearSoccerTransitionTimer();this._pauseSoccerClock();}
+    if(phase==="playing"&&prev?.phase!=="playing"){
+      sc.phase="playing";sc.playedMs=Math.max(0,120000-Math.min(120000,Math.max(0,remaining)));sc.playStartedAt=now();
+      // Allow the host's final aggregate to arrive before the server fallback.
+      sc.timer=setTimeout(()=>{if(this.meta.mode!=="soccer"||this.meta.phase!=="playing"||this.sc!==sc||sc.over)return;this._finishSoccer(sc.score.A===sc.score.B?"draw":sc.score.A>sc.score.B?"A":"B");},Math.max(0,Math.min(120000,remaining))+2000);
+    }else if(phase!=="playing"&&phase!=="over")sc.phase=phase;
+    if(phase==="over"){
+      this._broadcast("tg_players",{players:this.tg.players});
+      this._finishSoccer(sc.score.A===sc.score.B?"draw":sc.score.A>sc.score.B?"A":"B");return true;
+    }
+    return false;
   }
 
   _soccerRemainingMs(){
@@ -3106,7 +3181,7 @@ export class RoomDO{
     this.sc.phase="idle";this.sc.round=null;this.sc.playedMs=0;this.sc.playStartedAt=0;
     if(this.sc.posBroadcastTimer){try{clearTimeout(this.sc.posBroadcastTimer);}catch(_){ }}
     this.sc.matchDurationMs=120000;this.sc.lastPosBroadcastAt=0;this.sc.posBroadcastTimer=null;this.sc.timer=null;this.sc.transitionTimer=null;
-    this.sc.kickoffOwnerSid="";this.sc.roundSerial=0;this.sc.seenGoalIds=[];
+    this.sc.kickoffOwnerSid="";this.sc.roundSerial=0;this.sc.seenGoalIds=[];this.sc.compatAuthority=null;
 
     const cpu=this._cpuUid();
     const variants={A:[0,1,2,3,4,5],B:[0,1,2,3,4,5]};
@@ -3144,6 +3219,28 @@ export class RoomDO{
     this._endAndBackToLobby(2600);
   }
 
+  _stopForbiddenRound(){if(this.gkTimer)clearInterval(this.gkTimer);this.gkTimer=null;this.gk=null;}
+  _startForbiddenRound(){
+    this._stopForbiddenRound();this.gk=new ForbiddenRound([...this.users].filter(([id])=>id!==this._cpuUid()).map(([id,u])=>({id,nick:u.nick,seat:u.seat})),now());
+    this.gkTimer=setInterval(()=>{if(this.meta.mode!=="geumchikeo"||this.meta.phase!=="playing"||!this.gk){this._stopForbiddenRound();return;}if(this.gk.tick(now()))this._publishForbidden();},500);
+  }
+  _publishForbidden(){if(!this.gk)return;this._broadcast("sk_msg",{msg:{t:"gk_state",from:"server",...this.gk.public(now())}});if(this.gk.phase==="over"&&!this.gk.endSent){this.gk.endSent=true;clearInterval(this.gkTimer);this.gkTimer=null;this._endAndBackToLobby(9000);}}
+  _handleForbidden(uid,ws,m){
+    if(!this.gk||!this.gk.players.has(uid))return;
+    if(this.gk.tick(now()))this._publishForbidden();
+    if(m.t==="gk_sync"||m.t==="kw_done"){
+      if(m.t==="kw_done"&&this.gk.submit(uid,m.words,now()))this._publishForbidden();
+      this._send(ws,"sk_msg",{msg:{t:"gk_state",from:"server",...this.gk.public(now()),ownWords:this.gk.players.get(uid).words}});return;
+    }
+    if(m.t==="chat"){if(this.gk.chat(uid,m.text,now()))this._publishForbidden();return;}
+    if(m.t==="gk_exit"){if(this.gk.exit(uid,now()))this._publishForbidden();return;}
+    if(this.gk.phase!=="playing"||this.gk.players.get(uid).elim)return;
+    if(m.t==="pos"||m.t==="stomped"){
+      const lim=this._relayLimiter.get(uid)||{},n=now(),key=m.t==="pos"?"gkPos":"gkStomp";if(n-(lim[key]||0)<(m.t==="pos"?100:500))return;lim[key]=n;this._relayLimiter.set(uid,lim);
+      if(m.t==="pos"&&Number.isFinite(m.xRatio)&&Number.isFinite(m.relY))this._broadcast("sk_msg",{msg:{t:"pos",from:uid,xRatio:Math.min(1,Math.max(0,m.xRatio)),relY:Math.max(-1000,Math.min(0,m.relY))}});
+      else if(m.t==="stomped"&&this.gk.players.has(String(m.uid)))this._broadcast("sk_msg",{msg:{t:"stomped",from:uid,uid:String(m.uid)}});
+    }
+  }
   // -------- SnakeTail helpers --------
   _scheduleStBroadcast(){
     if (this.st._timer) return;
@@ -3192,7 +3289,7 @@ export class RoomDO{
     }
 
     // World coordinates are client-defined; keep a sane default arena.
-    const W = 1600, H = 900;
+    const W = 7200, H = 4400;
     const x = 80 + Math.random() * (W - 160);
     const y = 80 + Math.random() * (H - 160);
 
@@ -3218,8 +3315,8 @@ export class RoomDO{
     if (!entries.length) return;
     let alive = entries.filter(([,s])=> s && s.alive);
     // If only one alive and at least 2 participants, finish early.
-    const humans = Array.from(this.users.keys()).filter(u => u !== this._cpuUid());
-    if (humans.length >= 2 && alive.length === 1){
+    if(!alive.length){this._endSnakeTail("all_dead");return;}
+    if ((this.st.participantCount||entries.length) >= 2 && alive.length === 1){
       const [winnerSid] = alive[0];
       this._endSnakeTail("last_alive", winnerSid);
     }
@@ -3229,6 +3326,7 @@ export class RoomDO{
     if (this.meta.phase !== "playing") return;
     if (this.meta.mode !== "snaketail") return;
 
+    if(this.st.ended)return;this.st.ended=true;
     // pick winner: forceWinnerSid > last alive > highest mass
     const scores = this.st.scores || {};
     let winnerSid = forceWinnerSid || "";
@@ -3238,7 +3336,7 @@ export class RoomDO{
     }
     if (!winnerSid){
       let best = null;
-      for (const [sid, s] of Object.entries(scores)){
+      for (const [sid, s] of (Object.entries(scores).some(([,v])=>v.alive)?Object.entries(scores).filter(([,v])=>v.alive):Object.entries(scores))){
         const mass = Number(s?.mass || 0) || 0;
         if (!best || mass > best.mass){ best = { sid, mass }; }
       }
@@ -3415,6 +3513,7 @@ export class RoomDO{
         drawerUid: this.da.drawerUid,
         drawerNick,
         endAt: this.da.endAt,
+        scores:this.da.scores,
         youAreDrawer,
         announce: announce || ''
       });
@@ -3431,6 +3530,7 @@ export class RoomDO{
       drawerUid: this.da.drawerUid,
       drawerNick,
       endAt: this.da.endAt,
+      scores:this.da.scores,
       youAreDrawer
     });
     this._send(ws, 'da_replay', { ops: Array.isArray(this.da.ops) ? this.da.ops : [] });
@@ -3541,7 +3641,8 @@ export class RoomDO{
 
   _daHandleGuess(uid, nick, text){
     if (!this.da || !this.da.active) return;
-    if (uid === this.da.drawerUid) return;
+    if (uid === this.da.drawerUid || this.da.inGame?.[uid]===false) return;
+    if(this.da.endAt<=now()){this._daOnTimeout(this.da._roundToken);return;}
 
     const guessRaw = String(text || '').slice(0, 30);
     if (!this._daHangulOnly(guessRaw)) return;
@@ -3681,6 +3782,7 @@ export class RoomDO{
       this._stopDungeon();
       if(this.ml){clearTimeout(this.ml.timer);this.ml=null;}
       if(this.mf){clearTimeout(this.mf.endTimer);this.mf=null;}
+      this._stopForbiddenRound();
       this.meta.phase = "lobby";
       this.meta.status = "waiting";
       this.tour = null;
@@ -3720,7 +3822,7 @@ export class RoomDO{
         if (!uid) continue;
         const u = this.users.get(uid);
         if (!u) continue;
-        wsSetAttachment(ws, { uid, nick: u.nick, ready: !!u.ready, seat: u.seat, team:u.team });
+        wsSetAttachment(ws, { uid, nick: u.nick, ready: !!u.ready, seat: u.seat, team:u.team, isHost:u.isHost });
       }
 
       this._scheduleLobbyUpdate();

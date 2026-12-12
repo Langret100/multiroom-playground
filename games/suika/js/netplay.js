@@ -18,6 +18,7 @@ const gameId = new URLSearchParams(location.search).get("embedGame") || "suika";
 const EMBED = new URLSearchParams(location.search).get("embed") === "1";
 
 let _init = null;
+let _lastStateWire="",_lastStateAt=0;
 let _initWaiters = [];
 let _roomCb = null;
 let _oppCb = null;
@@ -43,6 +44,7 @@ function _ensureInit(){
 }
 
 function _setInit(v){
+  if(!_init||_init.matchId!==v?.matchId){_lastStateWire="";_lastStateAt=0;}
   _init = v;
   if (v?.mySid) _mySidGuess = v.mySid;
   if (v?.oppSid) _oppSidGuess = v.oppSid;
@@ -179,6 +181,9 @@ export async function publishMyState({ pid, state } = {}){
   const init = await _ensureInit();
   if (init.role === "spectator") return;
   if (!state) return;
+  const wire=JSON.stringify(state),now=performance.now();
+  if(wire===_lastStateWire&&now-_lastStateAt<1000)return;
+  _lastStateWire=wire;_lastStateAt=now;
   _post({ type:"duel_state", state });
 }
 

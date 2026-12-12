@@ -6,7 +6,7 @@
 
 【이 파일의 역할】
   싱글플레이 완결형 게임 본체.
-  멀티플레이어 동기화는 math-explorer-bridge.js?v=v9-20261002-combat 이 파일의
+  멀티플레이어 동기화는 math-explorer-bridge.js?v=20261212-phase-repair-v1 이 파일의
   G 객체 메서드를 래핑하는 방식으로 주입함.
   embed=1 파라미터로 iframe 실행 시 브릿지 파일이 활성화됨.
 
@@ -1854,7 +1854,7 @@ const G = {
         shuffled.slice(0, 3).forEach(up => {
             const card = document.createElement('div');
             card.className = 'upgradeCard';
-            card.dataset.upgradeId = up.name;
+            card.dataset.upgradeId = up.id || up.name;
             const currentLevel = this.player.skillLevels[up.id || up.name] || 0;
             
             // 업그레이드 카드 HTML 생성 (레벨 표시 포함)
@@ -1865,6 +1865,8 @@ const G = {
             
             // 클릭 시 업그레이드 적용
             card.onclick = () => {
+                if (card.dataset.applied || (window.__mxCanPick && !window.__mxCanPick("level"))) return;
+                card.dataset.applied = "1";
                 const upKey = up.id || up.name;
                 this.player.skillLevels[upKey] = currentLevel + 1;
                 up.apply(this.player);
@@ -2033,14 +2035,18 @@ const G = {
     // 취소(closeMath)는 문제 안 풀고 보상 없이 완료
     checkMathAnswer() {
         // ===== 수학 문제 정답 확인 =====
-        const userAnswer = parseInt(document.getElementById('mathAnswer').value);
+        const raw = document.getElementById('mathAnswer').value.trim();
+        const userAnswer = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+        if (!this._mathScreenOpen || !this.currentProblem) return;
         
         if (userAnswer === this.currentProblem.answer) {
             // 정답! 아이템 선택 화면으로 이동
+            this._mathScreenOpen = false;
+            if (this._mathTimerInterval) { clearInterval(this._mathTimerInterval); this._mathTimerInterval = null; }
             SoundManager.correct();
             document.getElementById('mathScreen').classList.add('hidden');
             this.showItemScreen();  // 여기서 paused = true가 다시 설정됨
-            this.textParticle(this.currentChest.x, this.currentChest.y, '✓', '#0f0', 1);
+            this.textParticle(this.currentChest?.x ?? this.player.x, this.currentChest?.y ?? this.player.y, '✓', '#0f0', 1);
         } else {
             // 오답! 다시 시도
             SoundManager.wrong();
@@ -2085,6 +2091,8 @@ const G = {
                 <div style="font-size:12px;color:#aaa">Lv.${level} → Lv.${level + 1}</div>
             `;
             card.onclick = () => {
+                if (card.dataset.applied || (window.__mxCanPick && !window.__mxCanPick("item"))) return;
+                card.dataset.applied = "1";
                 item.apply(this.player);
                 // 아이템 효과 이펙트 (currentChest 없을 때도 플레이어 위치에 표시)
                 const fx_x = (this.currentChest && this.currentChest.x) || this.player.x;
@@ -2267,14 +2275,8 @@ const G = {
                 if (Math.hypot(e.x - x, e.y - y) < range) {
                     owner.dealDamage(e, owner.damage * damageMultiplier);
                     e.frozen = true;
-                    e.frozenSpeed = e.speed;
-                    e.speed *= 0.2;  // 이동속도 80% 감소
-                    setTimeout(() => {
-                        if (e.frozen) {
-                            e.frozen = false;
-                            e.speed = e.frozenSpeed;
-                        }
-                    }, 1500 + level * 200);  // 지속시간: 1.5초 + 레벨당 0.2초
+                    e.frozenTime = Math.max(e.frozenTime || 0, 90 + level * 12);
+                    e.freezeUntil = Math.max(e.freezeUntil || 0, Date.now() + 1500 + level * 200);
                 }
             });
         }, 200);
@@ -2455,6 +2457,8 @@ const G = {
             // ===== 원거리 효과 큐 처리 =====
             this.processRangedEffectQueue();
             
+            if (this.player.exp >= this.player.expNext) this.player.gainExp(0);
+            if (this.paused) { requestAnimationFrame(t => this.loop(t)); return; }
             this.player.update();
             
             // ===== 펫 업데이트 =====
@@ -2481,6 +2485,13 @@ const G = {
                 }
                 
                 if (e.hp <= 0) {
+                    if (e.__mxGhost) return false;
+                    // Pet/poison/area damage may bypass Player.dealDamage.
+                    if (!e.__mxKillAwarded && !e.__mxGhost) {
+                        e.__mxKillAwarded = true;
+                        this.score += Number(e.score) || 0;
+                        this.player.gainExp(Number(e.exp) || 0);
+                    }
                     if (e.isBoss) {
                         // 남은 보스 수 확인 (현재 죽은 보스 제외)
                         const remainingBosses = this.enemies.filter(enemy => enemy.isBoss && enemy !== e && enemy.hp > 0).length;
@@ -2558,6 +2569,7 @@ const G = {
             });
             
             this.items = this.items.filter(item => {
+                if (item.__mxGhost) return true; // only the host consumes shared drops
                 // 게임이 일시정지 상태면 아이템 수집 안함
                 if (this.paused) return true;
                 
@@ -3747,7 +3759,7 @@ class Player {
         this.meteorChance = 0;
         this.poisonDmg = 0;
         this.meteorDmg = 0;
-        this.spinBladeLastHit = {};  // 회전 검 쿨다운 추적
+        this.spinBladeLastHit = new WeakMap();  // 적별 회전 검 쿨다운
         this.lastMeteorTime = 0;  // 운석 쿨타임 추적
         this.lastLightningTime = 0;  // 번개 쿨타임 추적
         this.lastDamageTime = 0;  // 피격 무적 시간 추적
@@ -3844,12 +3856,12 @@ class Player {
                     
                     if (Math.hypot(e.x - bladeX, e.y - bladeY) < e.size + 20) {
                         // 각 적마다 0.2초 쿨다운 적용
-                        const lastHit = this.spinBladeLastHit[e] || 0;
+                        const lastHit = this.spinBladeLastHit.get(e) || 0;
                         if (now - lastHit > 200) {
                             // 플레이어 데미지 * 배율로 회전검 데미지 계산
                             const spinDamage = this.damage * (this.spinDmgMultiplier || 0.25);
                             this.dealDamage(e, spinDamage);
-                            this.spinBladeLastHit[e] = now;
+                            this.spinBladeLastHit.set(e, now);
                         }
                     }
                 }
@@ -3875,6 +3887,7 @@ class Player {
         let minDist = Infinity;
         
         G.enemies.forEach(e => {
+            if(e.hp<=0)return;
             const dist = Math.hypot(e.x - this.x, e.y - this.y);
             if (dist < minDist) {
                 minDist = dist;
@@ -3987,14 +4000,8 @@ class Player {
         // 얼음 효과 (이동속도 감소, 확률: 40% - 증가)
         if (this.freeze && Math.random() < 0.4) {
             enemy.frozen = true;
-            enemy.frozenSpeed = enemy.speed;
-            enemy.speed *= 0.3;
-            setTimeout(() => {
-                if (enemy.frozen) {
-                    enemy.frozen = false;
-                    enemy.speed = enemy.frozenSpeed;
-                }
-            }, 1500);
+            enemy.frozenTime = Math.max(enemy.frozenTime || 0, 90);
+            enemy.freezeUntil = Math.max(enemy.freezeUntil || 0, Date.now() + 1500);
         }
         
         // ===== 아이템 효과 - 적 타격시 발동 (원거리 효과는 큐에 추가) =====
@@ -4076,9 +4083,10 @@ class Player {
         }
         
         // ===== 적 처치 시 =====
-        if (enemy.hp <= 0) {
+        if (enemy.hp <= 0 && !enemy.__mxKillAwarded) {
+            enemy.__mxKillAwarded = true;
             // 회전 검 쿨다운 맵에서 제거 (메모리 누수 방지)
-            delete this.spinBladeLastHit[enemy];
+            this.spinBladeLastHit.delete(enemy);
             
             // 처치 사운드 (보스는 특별 사운드)
             if (enemy.isBoss) {
@@ -4199,15 +4207,11 @@ class Player {
         // ===== 경험치 획득 및 레벨업 처리 =====
         
         // 게임이 일시정지 상태면 경험치 획득 안함 (레벨업 중복 방지)
+        if (!Number.isFinite(amt) || amt < 0) return;
+        this.exp += amt;
         if (G.paused) return;
         
-        this.exp += amt;
-        
-        // 경험치 오버플로우 방지
-        if (this.exp > this.expNext * 2) {
-            this.exp = this.expNext;
-        }
-        
+        // Preserve overflow for the next choice; one level per phase.
         // 레벨업 중복 방지를 위한 안전장치
         let levelUpCount = 0;
         const maxLevelUps = 1; // 한 번에 1레벨씩만 (버그 방지)
@@ -4239,10 +4243,7 @@ class Player {
             }
         }
         
-        // 경험치가 여전히 넘치면 다음 경험치 요구량에 맞춤
-        if (this.exp >= this.expNext) {
-            this.exp = this.expNext - 1;
-        }
+        // Overflow is processed after the previous reward phase ends.
     }
     
     draw() {
@@ -4473,6 +4474,7 @@ class Enemy {
         // ===== 이동 =====
         if (dist > this.size) {
             let moveSpeed = this.speed * gameSpeedMultiplier;  // 프레임 속도 보정
+            if (this.frozen && this.freezeUntil && Date.now() >= this.freezeUntil) this.frozen = false;
             if (this.frozen) moveSpeed *= 0.3;  // 빙결 상태면 이동속도 감소
             
             const moveX = (dx / dist) * moveSpeed;
@@ -4835,9 +4837,9 @@ class Boss extends Enemy {
     
     update() {
         if (this.frozen) {
-            this.frozenTime--;
-            if (this.frozenTime <= 0) this.frozen = false;
-            return;
+            this.frozenTime = Math.max(0,(this.frozenTime || 0)-1);
+            if (this.freezeUntil ? Date.now() >= this.freezeUntil : this.frozenTime <= 0) this.frozen = false;
+            if (this.frozen) return;
         }
         
         const player = G.player;
@@ -5874,7 +5876,7 @@ try{
 }
 G.init();
 </script>
-  <script src="./math-explorer-bridge.js?v=v9-20261002-combat"></script>
+  <script src="./math-explorer-bridge.js?v=20261212-phase-repair-v1"></script>
 </body>
 </html>
 

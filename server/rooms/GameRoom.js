@@ -1,3 +1,4 @@
+import {buildBackroomsLayout,backroomsClearLine} from './backrooms-layout.mjs';
 import { Room } from "@colyseus/core";
 import { GameState, PlayerState } from "../state/GameState.js";
 
@@ -56,6 +57,7 @@ function buildBackroomsStartPayload(room){
   }
   return {
     mode: "backrooms3d",
+    layoutVersion:3,
     seed,
     startedAt,
     startId: `br-${startedAt}-${seed}`,
@@ -494,6 +496,7 @@ this.sc = {
             const dx=Number(rabbit?.x||0)-Number(hunter?.x||0);
             const dz=Number(rabbit?.z||0)-Number(hunter?.z||0);
             if(dx*dx+dz*dz>catchRadius*catchRadius) continue;
+            if(start.layoutVersion===3){if(this.br.layoutSeed!==start.seed||!this.br.layoutGrid){this.br.layoutSeed=start.seed;this.br.layoutGrid=buildBackroomsLayout(start.seed).grid;}if(!backroomsClearLine(this.br.layoutGrid,hunter,rabbit))continue;}
             const count=Math.min(2,Math.max(Number(this.br.caughtCounts[target]||0),Number(rabbit?.caught||0))+1);
             this.br.catchCooldown[target]=stamp;
             this.br.caughtCounts[target]=count;
@@ -1390,7 +1393,7 @@ this.onMessage("sc_sync", (client) => {
 
     this.recomputeReady();
     this.syncMetadata();
-    this.broadcast("system", { nick: "SYSTEM", text: `${nick} 입장`, time: new Date().toTimeString().slice(0,5) });
+
     // Late-join: if the room is already playing a co-op game, explicitly send the
     // 'started' message to this client so they don't get stuck in the lobby UI.
     try{
@@ -1561,7 +1564,7 @@ try{
     }
 
     this.syncMetadata();
-    this.broadcast("system", { nick: "SYSTEM", text: `${nick} 퇴장`, time: new Date().toTimeString().slice(0,5) });
+
 
   }
 

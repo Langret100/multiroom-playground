@@ -14,16 +14,16 @@ ok(room.includes('__starpaintMove') && room.includes('__starpaintState') && room
 ok(star.includes('pickSeq:input.pickSeq>>>0,useSeq:input.useSeq>>>0,swapSeq:input.swapSeq>>>0,respawnSeq:input.respawnSeq>>>0,shotAngleDeg'),'StarPaint action sequences missing from established player snapshot');
 ok(!room.includes('room.send("pb_hit"') && !room.includes('room.send("pb_fx"'),'StarPaint still requires new Worker combat packets');
 ok(!star.includes("type:'pb_hit'") && !star.includes("type:'pb_fx'"),'StarPaint iframe still emits new Worker combat packets');
-ok(star.includes('frontItem.taken=true') && star.includes('previewGuestItemUse(me,held,now)') && star.includes('previewVisualKnock(hitPreview.player'),'StarPaint immediate guest presentation missing');
+ok(star.includes('frontItem.taken=true') && star.includes('previewGuestItemUse(me,held,now,effectiveShot)') && star.includes('beginHitPrediction(hitPreview.player'),'StarPaint immediate guest presentation missing');
 ok(!star.includes('maybeReturnToRoom(Date.now())'),'StarPaint still owns room return locally');
 
 // Room lifecycle: StarPaint winner scene returns locally after ~2s; authoritative backToRoom still finalizes server state later.
-ok(room.includes('room.onMessage("backToRoom"') && room.includes('returnToRoomLobbyLocal();'),'authoritative room return missing');
-ok(room.includes('__starpaintLocalBackTimer = setTimeout') && room.includes('}, 2000);'),'StarPaint 2s local winner return missing');
+ok(room.includes('room.onMessage("backToRoom"') && room.includes("returnToRoomLobbyLocal(m?.mode==='mathfront'?'mathfront-server-return':'');"),'authoritative room return missing');
+ok(room.includes('scheduleStarpaintLocalReturn(1950)') && room.includes('window.__starpaintLocalBackTimer=setTimeout'),'StarPaint 2s local winner return missing');
 
 // StackGa: low is the actual default and low never hard-drops after alignment.
 ok(room.includes('localStorage.getItem("cpu_difficulty") || "low"'),'room CPU default not low');
-ok(stackMain.includes('new CpuController(cpuGame, ((Math.random()*2**32)>>>0), "low")'),'solo CPU not explicitly low');
+ok(stackMain.includes('new CpuController(cpuGame, ((Math.random()*2**32)>>>0), window.SoloAI?.difficulty||"low")'),'solo CPU not explicitly low');
 ok((stackMain.match(/get\("cpu"\) \|\| "low"/g)||[]).length===2,'embedded CPU low fallback incomplete');
 ok(cpu.includes('constructor(game, seed, difficulty = "low")') && cpu.includes('this.thinkMs ='),'CPU low pacing/default missing');
 ok(cpu.includes('if(this.diff === "low")') && cpu.includes('g.softDrop();') && cpu.includes('}else{\n        g.hardDrop();'),'low CPU still instant-hard-drops');

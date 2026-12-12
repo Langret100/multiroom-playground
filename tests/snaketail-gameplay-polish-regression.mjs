@@ -7,7 +7,7 @@ ok(html.includes('EatSound_CC0_by_EugeneLoza.ogg') && html.includes('DieSound_CC
 ok(html.includes('spawnParticles(') && html.includes("spawnParticles(me.x,me.y,350,26,'die')") && html.includes('updateDrawParticles'),'snake VFX missing');
 ok(html.includes('connected core stroke guarantees continuity') && html.includes('createRadialGradient'),'connected body render missing');
 ok(html.includes('resampleBodyPath(body,targetCount)'),'3D body resampling missing');
-ok(html.includes('bodyStart=Math.min') && html.includes('bodyEnd=Math.max'),'short-snake collision window missing');
+ok(html.includes('bodyStart=0') && html.includes('bodyEnd=Math.max(1,Math.ceil(body.length*0.9))') && html.includes('i+1<bodyEnd') && html.includes('p.x+dx*k,p.y+dy*k'),'short-snake segment collision or safe tail missing');
 ok(!html.includes('for (let i=12; i<body.length; i+=2)'),'old collision skip still present');
 ok(html.includes("bg.addColorStop(0,'#071126')") && html.includes("bg.addColorStop(1,'#10152d')"),'arena polish missing');
 console.log('SNAKETAIL_GAMEPLAY_POLISH_REGRESSION_OK');

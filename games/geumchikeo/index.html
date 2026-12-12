@@ -250,6 +250,7 @@ body{font-family:'Noto Sans KR',sans-serif;color:#f0f0f0;display:flex;flex-direc
 #loadScreen.done{display:none;}
 #loadBar{width:200px;height:5px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden;}
 #loadFill{height:100%;width:0%;background:linear-gradient(90deg,var(--b),var(--y));border-radius:3px;transition:width .2s;}
+#missionStrip{flex-shrink:0;padding:7px 12px;background:#222b46;border-bottom:1px solid #586184;display:grid;gap:3px;font-size:12px;color:#eee;}#missionTopic{color:#ffe09c;font-weight:700}#missionWords{overflow-wrap:anywhere;color:#a9f2cf}#missionScores{font-size:11px;color:#d4d9f1}#missionStrip b{color:#fff}.kw-suggest{display:flex;flex-wrap:wrap;gap:5px}.kw-suggest button{border:1px solid #606a89;background:#303d59;color:#fff;border-radius:8px;padding:5px 9px;font-size:12px}#kwScreen .kwc{max-width:390px}#kwScreen .kww{max-width:390px}@media(max-height:450px){#missionStrip{padding:3px 6px;font-size:10px;gap:1px}#missionScores{font-size:10px}#kwScreen{justify-content:flex-start}}
 </style>
 <script src="../../js/games/solo-ai.js?v=20261002-solo1"></script><script src="../../js/games/mobile-viewport.js?v=20261002-controls3"></script><link rel="stylesheet" href="../../js/games/mobile-portrait.css?v=20261002-controls3"><script defer src="../../js/core/game-context-menu.js?v=20261012-context-menu-v11"></script>
 </head>
@@ -303,10 +304,11 @@ body{font-family:'Noto Sans KR',sans-serif;color:#f0f0f0;display:flex;flex-direc
     <div id="kwTimer">20</div>
   </div>
   <div class="kwc">
-    <label>🚫 나의 금칙어 <span style="color:rgba(255,255,255,.35);font-size:.66rem">최소 1개 · 최대 5개 · 쉼표나 띄어쓰기로 구분</span></label>
-    <input id="kw1" type="text" placeholder="예: 밥, 지렁이, 꿈틀이, 엉덩이, 좀비" maxlength="60" autocomplete="off">
-    <div style="font-size:.65rem;color:rgba(255,255,255,.35);margin-top:3px">💡 초성만 입력 불가 · 앞의 5개만 인정</div>
-    <button class="btn bp" onclick="submitKw()">✅ 금칙어 확정</button>
+    <label>🎯 내 비밀 함정 단어 <span style="color:rgba(255,255,255,.35);font-size:.66rem">1~5개 · 상대가 말하면 상대 감점</span></label>
+    <input id="kw1" type="text" placeholder="예: 학교, 급식, 친구" maxlength="60" autocomplete="off">
+    <div style="font-size:.65rem;color:rgba(255,255,255,.35);margin-top:3px">내 단어는 상대에게 보이지 않아요. 내가 말해도 내 단어 때문에 감점되지는 않아요.</div>
+    <div class="kw-suggest" id="kwSuggest"></div>
+    <button class="btn bp" id="kwSubmit" onclick="submitKw()">✅ 금칙어 확정</button>
   </div>
   <div class="kww">
     <div class="kwwt">👥 준비 현황</div>
@@ -335,6 +337,7 @@ body{font-family:'Noto Sans KR',sans-serif;color:#f0f0f0;display:flex;flex-direc
     </div>
   </div>
 
+  <div id="missionStrip"><div id="missionTopic">대화 주제 준비 중</div><div id="missionWords"></div><div id="missionScores"></div></div>
   <div id="worldWrap">
     <canvas id="worldCanvas"></canvas>
     <div id="joystickZone"></div>
@@ -391,8 +394,8 @@ body{font-family:'Noto Sans KR',sans-serif;color:#f0f0f0;display:flex;flex-direc
 <div id="helpM" class="hid">
   <div class="hbox">
     <h2>🚫 금칙어 게임 규칙</h2>
-    <div class="hrule"><span class="hi">🎯</span><div class="ht">상대방이 <b>내 금칙어를 말하도록</b> 대화 유도</div></div>
-    <div class="hrule"><span class="hi">🚫</span><div class="ht">금칙어 발설 → <b>-30점</b> · 전체에 금칙어 알림 표시</div></div>
+    <div class="hrule"><span class="hi">🎯</span><div class="ht">상대방이 <b>내 비밀 함정 단어를 말하도록</b> 대화 유도</div></div>
+    <div class="hrule"><span class="hi">🚫</span><div class="ht">상대가 내 함정 단어 발설 → 상대 <b>-30점</b> · 나는 +10점(최대 100) 및 성공 1회</div></div>
     <div class="hrule"><span class="hi">📝</span><div class="ht">금칙어는 <b>1~5개</b>까지 설정 가능 (쉼표·띄어쓰기로 구분)</div></div>
     <div class="hrule"><span class="hi">🔇</span><div class="ht">30초 침묵 → <b>-30점</b></div></div>
     <div class="hrule"><span class="hi">💬</span><div class="ht">채팅은 <b>0.5초</b>에 1번 가능</div></div>
@@ -400,7 +403,7 @@ body{font-family:'Noto Sans KR',sans-serif;color:#f0f0f0;display:flex;flex-direc
     <div class="hrule"><span class="hi">🕹</span><div class="ht">왼쪽 조이스틱으로 이동, ↑ 버튼으로 점프</div></div>
     <div class="hrule"><span class="hi">💥</span><div class="ht">다른 캐릭터를 밟으면 튕겨나감!</div></div>
     <hr class="hsep">
-    <div class="hrule"><span class="hi">💯</span><div class="ht">100점 시작 · 0점 탈락 · 200초 후 최고점 승리</div></div>
+    <div class="hrule"><span class="hi">💯</span><div class="ht">100점 시작 · 0점 탈락 · 200초 후 최고점 승리 (동점은 함정 성공 횟수)</div></div>
 
     <button class="btn bp" style="width:100%;margin-top:10px" onclick="closeHelp()">확인!</button>
   </div>
@@ -847,6 +850,25 @@ let roomPls={}, players={}, myKws=[];
 let phase='idle', myReady=false;
 let gStartTs=0, timerI=null, silI={}, kwTimerI=null;
 let mathCd=false, mathAns=0, startLock=false, lastChatTs=0;
+const onlineRound=()=>!window.SoloAI?.active;
+let gkClockOffset=0,gkDeadline=0,gkStartedAt=0,gkSerial=0,gkSynced=false,gkSyncI=null,gkPendingOwn=false;
+const GK_TOPICS=[['학교 생활','오늘 학교에서 가장 기억에 남는 일은?'],['음식','요즘 가장 먹고 싶은 음식은?'],['동물','기르고 싶은 동물과 이유는?'],['주말','주말에 친구와 하고 싶은 일은?'],['여행','어디로 여행을 가고 싶어?']];
+const GK_WORDS=['학교','급식','친구','사과','게임','우유','토끼','고양이','바다','여름','축구','선생님'];
+function refreshMission(){const p=players[myUid];if(!p)return;const elapsed=Math.max(0,(onlineRound()?Date.now()+gkClockOffset-gkStartedAt:Date.now()-gStartTs)/1000),i=Math.min(GK_TOPICS.length-1,Math.floor(elapsed/40)),topic=GK_TOPICS[i];$('missionTopic').textContent=`대화 주제 ${i+1}/5 · ${topic[0]} | ${topic[1]}`;$('missionWords').textContent='내 비밀 함정: '+myKws.join(' · ')+' | 성공 '+(p.hits||0)+'회';$('missionScores').textContent=Object.values(players).sort((a,b)=>b.score-a.score||(b.hits||0)-(a.hits||0)).map(v=>`${v.nick} ${v.score}점${v.elim?' (탈락)':''}`).join('  ·  ');}
+function requestRound(){if(gkSyncI)clearInterval(gkSyncI);gSend('gk_sync',{});gkSyncI=setInterval(()=>{if(gkSynced&&!gkPendingOwn){clearInterval(gkSyncI);gkSyncI=null;return;}gSend('gk_sync',{});},900);}
+function applyRound(m){
+ if(!myUid||(EMBED&&!bridgeInitDone)||!m.players||!m.phase||m.serial<gkSerial||phase==='over')return;
+ gkSynced=true;gkClockOffset=Number(m.serverNow)-Date.now();gkDeadline=m.deadline;gkStartedAt=m.startedAt;
+ if(Array.isArray(m.ownWords)){myKws=m.ownWords;gkPendingOwn=false;}else if(m.players[myUid]?.ready&&!myKws.length){gkPendingOwn=true;requestRound();}
+ const old=players;players={};for(const [uid,v] of Object.entries(m.players)){const prev=old[uid];players[uid]={...prev,...v,ci:v.seat%8,kwDone:v.ready,lastSpk:v.lastSpeak-gkClockOffset};}
+ if(m.phase==='keyword'){if(phase!=='keyword'){phase='keyword';scr('kwScreen');}renderKwStatus();$('kwSubmit').disabled=!!players[myUid]?.kwDone;return;}
+ if(m.phase==='playing'&&phase!=='playing'){startPlay();}
+ for(const e of m.events||[]){if(e.id<=gkSerial)continue;gkSerial=e.id;const p=players[e.uid];if(!p)continue;if(e.kind==='chat'){onRchat(e.uid,e.text);}
+ else if(e.kind==='penalty'){const label=e.why==='kw'?'금칙어 '+e.word:e.why==='sil'?'30초 침묵':e.why==='spam'?'반복 채팅':'기권';addLog(null,`${p.nick} ${label} · -${e.loss}점`,'pen');if(e.why==='kw'){showKwBanner(p.nick,e.word);zoomEntity(e.uid);if(e.owners?.includes(myUid)){showSt('함정 성공! +10점 (최대 100)',1700);sfx('win');}}if(e.uid===myUid){redFlash();sfx('penalty');}if(p.elim)markElim(e.uid,e.why);}}
+ gkSerial=Math.max(gkSerial,m.serial||0);updateScoreUI();refreshMission();
+ if(m.phase==='over')endGame(m.reason||'time');
+}
+
 
 let entities = {};
 let worldW=0, worldH=0, groundY=0;
@@ -871,6 +893,7 @@ function toggleChat() {
 function bridgeSend(type,payload){if(!EMBED)return;try{window.parent&&window.parent.postMessage({type,...(payload||{})},'*');}catch(e){}}
 window.addEventListener('message',ev=>{
   try{
+    if(EMBED&&ev.source!==parent)return;
     const d=ev.data;if(!d||typeof d!=='object')return;
     if(d.type==='bridge_init'&&!bridgeInitDone){
       bridgeInitDone=true;
@@ -925,6 +948,8 @@ function onSrvMsg(msg){
 }
 function onGMsg(m){
   const{t,from}=m;
+  if(onlineRound()&&t==='gk_state'&&from==='server'){applyRound(m);return;}
+  if(onlineRound()&&['kw_done','chat','score','remote_penalty','elim','end'].includes(t))return;
   if(phase==='keyword'){
     if(t==='kw_done'&&from!==myUid){
       if(!players[from]){const seat=Object.keys(players).length;players[from]={nick:from.slice(0,6),seat,ci:seat%8,score:100,kws:null,kwDone:false,elim:false,lastSpk:0};}
@@ -973,7 +998,7 @@ function onGMsg(m){
     if(t==='end'&&from!==myUid)endGame(m.reason);
     if(t==='pos'&&from!==myUid){
       if(entities[from]){
-        entities[from].targetX = m.x;
+        entities[from].targetX = Number.isFinite(m.xRatio)?m.xRatio*Math.max(1,worldW-CHAR_SIZE):m.x;
         // relY가 있으면 수신자 groundY 기준으로 복원, 없으면 기존 절대값
         entities[from].targetY = (m.relY !== undefined)
           ? (m.relY + groundY)
@@ -1054,27 +1079,28 @@ function initKeyword(){
   list.forEach(([uid,p],i)=>{players[uid]={nick:p.nick,seat:p.seat??i,ci:i%8,score:100,kws:null,kwDone:false,elim:false,lastSpk:0};});
   if(!players[myUid]){const seat=Object.keys(players).length;players[myUid]={nick:myNick,seat,ci:seat%8,score:100,kws:null,kwDone:false,elim:false,lastSpk:0};}
   if(window.SoloAI?.active){const bot=players['solo-ai-1'];if(bot){bot.kwDone=true;bot.kws=['사과','학교','게임'];}startLocalChatBot();}
-  scr('kwScreen');renderKwStatus();startKwTimer();
+  $('kwSuggest').replaceChildren(...GK_WORDS.map(w=>{const b=document.createElement('button');b.type='button';b.textContent=w;b.onclick=()=>{if(players[myUid]?.kwDone)return;const words=parseKws($('kw1').value);if(!words.includes(w)&&words.length<5)$('kw1').value=[...words,w].join(', ');};return b;}));$('kwSubmit').disabled=false;
+  scr('kwScreen');renderKwStatus();startKwTimer();if(onlineRound()){gkPendingOwn=false;requestRound();}
 }
 function startKwTimer(){
   if(kwTimerI){clearInterval(kwTimerI);kwTimerI=null;}
   const start=Date.now();const el=$('kwTimer');
   kwTimerI=setInterval(()=>{
     if(phase!=='keyword'){clearInterval(kwTimerI);kwTimerI=null;return;}
-    const rem=Math.max(0,KW_SEC-(Date.now()-start)/1000);
+    const rem=onlineRound()?(gkDeadline?Math.max(0,(gkDeadline-Date.now()-gkClockOffset)/1000):KW_SEC):Math.max(0,KW_SEC-(Date.now()-start)/1000);
     if(el){el.textContent=Math.ceil(rem);el.style.color=rem<=5?'var(--r)':'var(--y)';}
-    if(rem<=0){clearInterval(kwTimerI);kwTimerI=null;forceAutoSubmit();}
+    if(rem<=0&&!onlineRound()){clearInterval(kwTimerI);kwTimerI=null;forceAutoSubmit();}
   },250);
 }
 function parseKws(raw){
   // 쉼표 또는 공백으로 분리, 각 단어 초성만인 것 제거, 최대 5개
-  return (raw||'').split(/[,\s]+/).map(w=>w.trim()).filter(w=>w.length>=1&&!isChosungOnly(w)).slice(0,5);
+  return [...new Set((raw||'').normalize('NFC').toLowerCase().split(/[,\s]+/).map(w=>w.trim()).filter(w=>/^[가-힣a-z0-9]{1,16}$/i.test(w)))].slice(0,5);
 }
 function forceAutoSubmit(){
   if(players[myUid]&&!players[myUid].kwDone){
     const raw=($('kw1')?.value.trim()||'');
     const parsed=parseKws(raw);
-    myKws=parsed.length>=1?parsed:['??'];
+    myKws=parsed.length>=1?parsed:['학교','친구','급식'];
     players[myUid].kws=myKws;players[myUid].kwDone=true;
     gSend('kw_done',{});renderKwStatus();
   }
@@ -1100,12 +1126,13 @@ function submitKw(){
   if(!raw){showSt('금칙어를 입력하세요');return;}
   const parsed=parseKws(raw);
   if(parsed.length===0){showSt('⚠️ 초성만으로는 금칙어를 설정할 수 없어요! 완성된 단어로 입력해주세요',2500);return;}
+  if(onlineRound()){if(!gkSynced||players[myUid]?.kwDone)return;gSend('kw_done',{words:parsed});$('kwSubmit').disabled=true;setTimeout(()=>{if(phase==='keyword'&&!players[myUid]?.kwDone)$('kwSubmit').disabled=false;},1200);return;}
   myKws=parsed;
   players[myUid].kws=myKws;players[myUid].kwDone=true;
   gSend('kw_done',{});renderKwStatus();tryLaunch();
 }
 function tryLaunch(force=false){
-  if(startLock)return;
+  if(onlineRound()||startLock)return;
   if(!force&&!Object.values(players).every(p=>p.kwDone))return;
   startLock=true;
   if(kwTimerI){clearInterval(kwTimerI);kwTimerI=null;}
@@ -1574,18 +1601,16 @@ function renderFrame(dt){
 function startGameLoop(){
   if(gameLoopId)cancelAnimationFrame(gameLoopId);
   lastFrameTs=performance.now();
-  let lastPosSent=0;
+  let lastPosSent=0,lastPosKey="";
   function loop(ts){
     if(phase!=='playing')return;
     const dt=Math.min(ts-lastFrameTs,80);
     lastFrameTs=ts;
     physicsUpdate(dt);
     renderFrame(dt);
-    if(entities[myUid]&&ts-lastPosSent>50){
-      lastPosSent=ts;
-      const e=entities[myUid];
-      // y를 groundY 기준 상대값으로 전송 (화면 크기 무관)
-      gSend('pos',{x:Math.round(e.x), relY:Math.round(e.y - groundY)});
+    if(entities[myUid]&&!players[myUid]?.elim&&ts-lastPosSent>100){
+      const e=entities[myUid],key=Math.round(e.x)+'|'+Math.round(e.y-groundY);
+      if(key!==lastPosKey||ts-lastPosSent>1000){lastPosSent=ts;lastPosKey=key;gSend('pos',{x:Math.round(e.x),xRatio:e.x/Math.max(1,worldW-CHAR_SIZE),relY:Math.round(e.y-groundY)});}
     }
     gameLoopId=requestAnimationFrame(loop);
   }
@@ -1666,7 +1691,7 @@ let joyDx=0,joyDy=0,joyTouchId=-1,joyStartX=0,joyStartY=0;
 // ── START GAME ──
 function startPlay(){
   if(phase==='playing')return;
-  phase='playing';
+  phase='playing';if(kwTimerI){clearInterval(kwTimerI);kwTimerI=null;}
   lastOwnChatText='';
   scr('gameScreen');
   setTimeout(()=>{
@@ -1681,17 +1706,17 @@ function _startPlayInner(){
   Object.entries(players).sort((a,b)=>a[1].seat-b[1].seat).forEach(([uid])=>initEntity(uid));
   const p=players[myUid];
   if($('myScoreVal'))$('myScoreVal').textContent=p?p.score:100;
-  if($('kwHint'))$('kwHint').innerHTML='🚫 <b style="color:#ff8097">'+(myKws.filter(k=>k!=='??').join(', ')||'❓')+'</b>';
+  if($('kwHint'))$('kwHint').textContent='비밀 함정';
   if($('myHpNick'))$('myHpNick').textContent=players[myUid]?.nick||'나';
   updateScoreUI();
   if(timerI){clearInterval(timerI);timerI=null;}
   gStartTs=Date.now();lastChatTs=0;
   timerI=setInterval(tickTimer,500);
-  Object.keys(players).forEach(uid=>{players[uid].lastSpk=Date.now();startSilTimer(uid);});
+  Object.keys(players).forEach(uid=>{if(!onlineRound())players[uid].lastSpk=Date.now();startSilTimer(uid);});refreshMission();
   addLog(null,'🚫 게임 시작! 금칙어를 말하게 유도하세요!','sys');
   addLog(null,`📝 내 금칙어: ${myKws.filter(k=>k!=='??').join(', ')||'❓'} | 조이스틱/방향키로 이동, ↑점프`,'sys');
   startGameLoop();
-  setTimeout(()=>{if(phase==='playing')endGame('time');},GAME_SEC*1000);
+  // tickTimer owns the local clock; online finish is server-owned.
   setTimeout(focusChat,400);
   initAudio();
 }
@@ -1708,7 +1733,7 @@ function updateScoreUI(){
   const bar=$('myHpBar');
   if(bar){bar.style.width=(pct*100)+'%';bar.style.background=hpColor(pct);}
   const nick=$('myHpNick');
-  if(nick)nick.textContent=p.nick||'나';
+  if(nick)nick.textContent=(p.nick||'나')+' · '+p.score+'점';refreshMission();
   // 회복 기능 비활성화
 }
 
@@ -1749,7 +1774,7 @@ function startSilTimer(uid){
       if(warn)warn.className=rem<3.5?'show':'';
       if(rem<5&&entities[uid]&&entities[uid].emotion==='neutral')entities[uid].emotion='sleepy';
     }
-    if(rem<=0&&uid===myUid)selfPenalty('sil','');
+    if(rem<=0&&uid===myUid&&!onlineRound())selfPenalty('sil','');
   },300);
 }
 
@@ -1761,13 +1786,14 @@ function focusChat(){
   if(chatCollapsed)return;
   try{$('chatIn').focus();}catch(_){}
 }
-$('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendChat();}});
+$('chatIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();sendChat();}});
 let lastOwnChatText='';
 function normalizedChatText(v){return String(v||'').trim().replace(/\s+/g,' ');}
 function sendChat(){
   if(phase!=='playing')return;
   const inp=$('chatIn');const txt=inp.value.trim();if(!txt)return;
   const p=players[myUid];if(!p||p.elim)return;
+  if(onlineRound()){const at=Date.now();if(at-lastChatTs<CHAT_CD)return;lastChatTs=at;inp.value='';gSend('chat',{text:txt});setTimeout(focusChat,30);return;}
   const normalized=normalizedChatText(txt);
   if(normalized&&normalized===lastOwnChatText){
     inp.value='';
@@ -1782,7 +1808,7 @@ function sendChat(){
   lastChatTs=now;lastOwnChatText=normalized;inp.value='';
   p.lastSpk=now;
   gSend('chat',{text:txt});
-  chkKws(txt);
+  const bot=players['solo-ai-1'];const trap=bot?.kws?.find(w=>kwMatchesWord(txt,w));if(trap){selfPenalty('kw',trap);bot.hits=(bot.hits||0)+1;bot.score=Math.min(100,bot.score+10);}
   addLog(myUid,txt,'chat');
   if(entities[myUid]){
     entities[myUid].bubText=txt;entities[myUid].bubTimer=3500;entities[myUid].bubPenalty=false;
@@ -1793,15 +1819,15 @@ function sendChat(){
 }
 function onRchat(uid,txt){
   const p=players[uid];if(!p)return;
-  p.lastSpk=Date.now();
+  if(!onlineRound())p.lastSpk=Date.now();
   addLog(uid,txt,'chat');
   if(entities[uid]){
     entities[uid].bubText=txt;entities[uid].bubTimer=3500;entities[uid].bubPenalty=false;
     entities[uid].emotion=detectEmotion(txt);
     setTimeout(()=>{if(entities[uid])entities[uid].emotion='neutral';},3000);
   }
-  // 상대 채팅에 내 금칙어(myKws) 포함 → 상대에게 패널티 알림 전송
-  if(!p.elim){
+  // Online chat is already judged by the server, including my own echo.
+  if(!onlineRound()&&uid!==myUid&&!p.elim){
     for(const kw of myKws){
       if(kw&&kw!=='??'&&kwMatchesWord(txt,kw)){
         remotePenalty(uid,kw);
@@ -1820,6 +1846,7 @@ function remotePenalty(uid,kw){
   if(_rpLastAt[rpKey] && now-_rpLastAt[rpKey] < 600) return; // 중복 방지
   _rpLastAt[rpKey] = now;
   const ns=Math.max(0,p.score-PENALTY);p.score=ns;
+  if(!onlineRound()){const own=players[myUid];own.hits=(own.hits||0)+1;own.score=Math.min(100,own.score+10);updateScoreUI();}
   addLog(null,`⚠️ ${esc(p.nick)} -${PENALTY}점 (금칙어: ${esc(kw)})`,'pen');
   redFlash();sfx('penalty');
   showKwBanner(p.nick,kw);zoomEntity(uid);
@@ -1847,28 +1874,7 @@ function remotePenalty(uid,kw){
 // 예) kw='아니': '아니오'(뒤한글→불인정), '아니까'(뒤한글→불인정),
 //                '아니 진짜'(앞뒤비한글→인정)
 // 예) kw='공부': '공부하기'(뒤한글→불인정), '나 공부 해'(앞뒤비한글→인정)
-function kwMatchesWord(txt, kw){
-  if(!txt.includes(kw)) return false;
-  const isHangul = c => !!(c && /[가-힣]/.test(c));
-  const kwLen = [...kw].length;
-  // 공백·구두점으로 토큰 분리
-  const tokens = txt.split(/[\s!?.,~^*\[\](){}]+/);
-  for(const token of tokens){
-    if(!token) continue;
-    let idx = 0;
-    while((idx = token.indexOf(kw, idx)) !== -1){
-      const before = idx > 0 ? token[idx - 1] : '';
-      const after  = idx + kw.length < token.length ? token[idx + kw.length] : '';
-      // 앞에 한글 붙으면 합성어 → 불인정
-      if(isHangul(before)){ idx++; continue; }
-      // 뒤에 한글 붙으면 합성어 → 불인정 (1자·2자 이상 동일 규칙)
-      if(isHangul(after)){ idx++; continue; }
-      // 앞뒤 모두 비한글(또는 경계) → 독립 단어로 인정
-      return true;
-    }
-  }
-  return false;
-}
+function kwMatchesWord(txt,kw){const tokens=String(txt).normalize('NFC').toLowerCase().match(/[가-힣a-z0-9]+/gi)||[];kw=String(kw).toLowerCase();return tokens.some(t=>t===kw||(/[가-힣]$/.test(kw)&&t.startsWith(kw)&&/^(은|는|이|가|을|를|에|에서|에게|한테|와|과|도|만|까지|부터|처럼|랑|이랑|으로|로|의|요|이다|입니다)$/.test(t.slice(kw.length))));}
 function chkKws(txt){
   for(const kw of myKws){
     if(kw&&kw!=='??'&&kwMatchesWord(txt,kw)){selfPenalty('kw',kw);return;}
@@ -1930,7 +1936,7 @@ function zoomEntity(uid){
   if(!entities[uid])return;
   entities[uid].zoomTimer=2000;entities[uid].zoomScale=1.0;
 }
-function checkElim(){const alive=Object.values(players).filter(p=>!p.elim);if(alive.length<=1)setTimeout(()=>{if(phase==='playing')endGame('elim');},900);}
+function checkElim(){if(onlineRound())return;const alive=Object.values(players).filter(p=>!p.elim);if(alive.length<=1)setTimeout(()=>{if(phase==='playing')endGame('elim');},900);}
 
 // ── MATH ──
 function openMath(){if(mathCd){showSt('잠깐!');return;}const q=makeQ();mathAns=q.a;$('mQ').textContent=q.q;$('mA').value='';$('mFb').textContent='';$('mFb').className='mfb';$('mathM').classList.remove('hid');setTimeout(()=>$('mA').focus(),80);}
@@ -1959,10 +1965,10 @@ function makeQ(){
 // ── TIMER ──
 function tickTimer(){
   if(phase!=='playing')return;
-  const rem=Math.max(0,GAME_SEC-(Date.now()-gStartTs)/1000);
+  const rem=onlineRound()?Math.max(0,(gkDeadline-Date.now()-gkClockOffset)/1000):Math.max(0,GAME_SEC-(Date.now()-gStartTs)/1000);refreshMission();
   const el=$('gTimer');
   if(el){el.textContent=Math.ceil(rem);el.className='gt'+(rem<=30?' dng':'');}
-  if(rem<=0)endGame('time');
+  if(rem<=0&&!onlineRound())endGame('time');
 }
 
 // ── LOG ──
@@ -1983,37 +1989,36 @@ function addLog(uid,txt,type){
 // ── END ──
 function endGame(reason){
   if(phase==='over')return;
-  phase='over';
+  phase='over';if(gkSyncI){clearInterval(gkSyncI);gkSyncI=null;}if(localChatBotTimer){clearInterval(localChatBotTimer);localChatBotTimer=null;}
   if(timerI){clearInterval(timerI);timerI=null;}
   if(kwTimerI){clearInterval(kwTimerI);kwTimerI=null;}
   if(gameLoopId){cancelAnimationFrame(gameLoopId);gameLoopId=null;}
   Object.values(silI).forEach(i=>clearInterval(i));silI={};
   closeMath();
-  const sorted=Object.entries(players).map(([uid,p])=>({uid,nick:p.nick,score:p.score,ci:p.ci})).sort((a,b)=>b.score-a.score);
-  const winner=sorted[0];const iWin=winner?.uid===myUid;
+  const sorted=Object.entries(players).map(([uid,p])=>({uid,nick:p.nick,score:p.score,ci:p.ci,hits:p.hits||0})).sort((a,b)=>b.score-a.score||b.hits-a.hits);
+  const winner=sorted[0],tie=sorted.length>1&&sorted[1].score===winner?.score&&sorted[1].hits===winner?.hits;const iWin=!tie&&winner?.uid===myUid;
   $('roBox').className='roBox '+(iWin?'win':'lose');
   $('roBg').className='roBg '+(iWin?'win':'lose');
   $('roEmoji').textContent=iWin?'🏆':'😢';
   $('roTitle').className='roTitle '+(iWin?'win':'lose');
-  $('roTitle').textContent=iWin?'승리!':(winner.nick+' 승리!');
+  $('roTitle').textContent=tie?'공동 1위!':iWin?'승리!':((winner?.nick||'–')+' 승리!');
   $('roSub').textContent=reason==='time'?'⏱ 시간 종료':reason==='elim'?'💀 최후 1인':'게임 종료';
   const rr=$('roRanks');rr.innerHTML='';
   ['🥇','🥈','🥉','4️⃣'].forEach((medal,i)=>{
     if(!sorted[i])return;
     const r=sorted[i];
     const row=document.createElement('div');row.className='roRank'+(r.uid===myUid?' me':'');
-    row.innerHTML=`<span class="roRk">${medal}</span><span class="roNm" style="color:${COLORS_HEX[r.ci%8]}">${esc(r.nick)}${r.uid===myUid?' (나)':''}</span><span class="roSc">${r.score}점</span>`;
+    row.innerHTML=`<span class="roRk">${medal}</span><span class="roNm" style="color:${COLORS_HEX[r.ci%8]}">${esc(r.nick)}${r.uid===myUid?' (나)':''}</span><span class="roSc">${r.score}점 · 성공 ${r.hits}회</span>`;
     rr.appendChild(row);
   });
   setTimeout(()=>$('resultOverlay').classList.add('show'),350);
   if(iWin){spawnConfetti();sfx('win');}
-  gSend('end',{reason,rank:sorted.map(r=>({uid:r.uid,score:r.score}))});
-  if(EMBED)bridgeSend('gk_over',{success:iWin,reason,scores:sorted.map(r=>({uid:r.uid,nick:r.nick,score:r.score}))});
+  if(!onlineRound()&&EMBED)bridgeSend('gk_over',{success:iWin,reason,scores:sorted.map(r=>({uid:r.uid,nick:r.nick,score:r.score}))});
 }
 
 function returnToRoom(){if(EMBED){bridgeSend('gk_quit',{});return;}goBack();}
 function goBack(){
-  ws?.close();ws=null;
+  ws?.close();ws=null;if(gkSyncI)clearInterval(gkSyncI);gkSyncI=null;gkSynced=false;gkPendingOwn=false;gkSerial=0;gkDeadline=0;gkStartedAt=0;if(localChatBotTimer)clearInterval(localChatBotTimer);localChatBotTimer=null;
   if(gameLoopId){cancelAnimationFrame(gameLoopId);gameLoopId=null;}
   if(bgmLoopId){clearTimeout(bgmLoopId);bgmLoopId=null;}
   players={};entities={};roomPls={};myKws=[];
@@ -2034,7 +2039,7 @@ $('helpM').addEventListener('click',function(e){if(e.target===this)closeHelp();}
 function confirmExit(){if(phase==='playing')$('exitConfirm').classList.remove('hid');else returnToRoom();}
 function cancelExit(){$('exitConfirm').classList.add('hid');if(phase==='playing')setTimeout(focusChat,50);}
 function doExit(){
-  $('exitConfirm').classList.add('hid');
+  $('exitConfirm').classList.add('hid');if(onlineRound()){gSend('gk_exit',{});returnToRoom();return;}
   if(phase==='playing'&&players[myUid]&&!players[myUid].elim){
     players[myUid].score=0;players[myUid].elim=true;
     gSend('score',{score:0,why:'exit',kw:''});gSend('elim',{reason:'exit'});

@@ -4,19 +4,19 @@ function ok(v,m){if(!v)throw new Error(m)}
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
 const sp=read('games/starpaint/index.html');
-ok(sp.includes('localPickupPrediction={id:String(frontItem.id||\'\')'), 'starpaint local pickup prediction missing');
-ok(sp.includes('localPickupPred&&String(it.id||\'\')===String(localPickupPred.id||\'\')'), 'starpaint stale snapshot pickup preservation missing');
-ok(sp.includes("spawnFx('shot',p.x+p.face*62"), 'starpaint immediate guest item-use effect preview missing');
-ok(sp.includes('function predictGuestHitVisual('), 'starpaint guest hit visual prediction missing');
-ok(sp.includes('queueGuestImpactPrediction(me,held,shot,now)'), 'starpaint item impact prediction not connected to guest use');
-ok(sp.includes('updateGuestImpactPredictions(dt)'), 'starpaint predicted impact updater not connected');
-ok(sp.includes("predictGuestHitVisual(hitPreview.player,me.face*14.5,-4.8,170,'hit')"), 'starpaint empty-hand instant knock preview missing');
-ok(sp.includes('p.localHitX=0;p.localHitY=0;p.localHitVX=0;p.localHitVY=0;p.localHitUntil=0'), 'starpaint host correction does not clear predicted knock offset');
+// Current predictor uses the request ACK and stable item ID, not the old localPickupPrediction object.
+ok(sp.includes("me.predictedPickupId=String(frontItem.id||'')") && sp.includes('frontItem.taken=true'), 'starpaint local pickup prediction missing');
+ok(sp.includes('if(pendingPickupId&&String(it.id)===pendingPickupId)obj.taken=true'), 'starpaint stale snapshot pickup preservation missing');
+ok(sp.includes("spawnFx('shot',p.x+p.face*44") && sp.includes('previewGuestItemUse(me,held,now,effectiveShot)'), 'starpaint immediate guest item-use effect preview missing');
+ok(sp.includes('function beginHitPrediction(') && sp.includes('function acceptHitPredictionState('), 'starpaint guest hit visual prediction missing');
+ok(sp.includes('updatePredictedProjectiles(dt)') && sp.includes('updateHitPredictions(dt)'), 'starpaint prediction updater not connected');
+ok(sp.includes('beginHitPrediction(hitPreview.player,{owner:me.sid,useSeq:input.useSeq}'), 'starpaint empty-hand instant knock preview missing');
+ok(sp.includes('if(Math.hypot(dx,dy)<1){p.localHitPrediction=null;}'), 'starpaint host correction does not finish predicted knock reconciliation');
 
 const stack=read('games/stackga/js/main.js');
 const cpu=read('games/stackga/js/cpu.js');
-ok(stack.includes('new CpuController(cpuGame, ((Math.random()*2**32)>>>0), "low")'), 'solo stackga CPU not lowered');
-ok(cpu.includes('? 105 : 52'), 'easy CPU action pacing not reduced');
+ok(stack.includes('new CpuController(cpuGame, ((Math.random()*2**32)>>>0), window.SoloAI?.difficulty||"low")'), 'solo stackga CPU not lowered');
+ok(cpu.includes('(this.diff === "low") ? 650 : 360'), 'easy CPU action pacing not reduced');
 
 const gk=read('games/geumchikeo/index.html');
 ok(gk.includes('SPAM_PENALTY=10'), 'spam penalty is not 10');
@@ -24,11 +24,11 @@ ok(gk.includes('normalized===lastOwnChatText'), 'consecutive duplicate block mis
 ok(gk.includes('도배 경고! -${SPAM_PENALTY} 체력'), 'spam warning text missing');
 
 const soc=read('games/soccer/game.js');
-ok(soc.includes('now-Number(g.enteredAt||now)>=260'), 'goal net dwell cap missing');
+ok(soc.includes('now-g.enteredAt>=180'), 'goal net dwell cap missing');
 ok(soc.includes('score[team]=Math.max(0,Number(score[team]||0))+1'), 'host immediate goal score missing');
 ok(soc.includes('x:FX+FW/2,y:KICKOFF_Y'), 'immediate midfield reset missing');
 
-// Worker lifecycle: lobby/ready reset must happen synchronously, not after visual delay.
+// Worker lifecycle: preserve result presentation, then reset once and unlock replay.
 const env={LOBBY:{idFromName:()=>'',get:()=>({fetch:async()=>({})})}};
 const room=new RoomDO({},env);
 room._scheduleLobbyUpdate=()=>{};
@@ -38,10 +38,13 @@ room._stopCpu=()=>{}; room._removeCpuUser=()=>{};
 room.meta.phase='playing';room.meta.status='playing';room.meta.mode='starpaint';
 room.users.set('h',{nick:'H',ready:true,seat:0,isHost:true});
 room.users.set('g',{nick:'G',ready:true,seat:1,isHost:false});
-room._endAndBackToLobby(5000);
-ok(room.meta.phase==='lobby'&&room.meta.status==='waiting','room phase did not reset immediately');
-ok([...room.users.values()].every(u=>u.ready===false),'ready flags did not reset immediately');
-ok(sent.some(x=>x.t==='room_state'&&x.d?.meta?.phase==='lobby'),'immediate lobby room_state missing');
+room._endAndBackToLobby(10);
+const pendingReset=room._backToLobbyTimer;room._endAndBackToLobby(10);
+ok(room._backToLobbyTimer===pendingReset,"duplicate result scheduled another reset");
+await new Promise(r=>setTimeout(r,30));
+ok(room.meta.phase==='lobby'&&room.meta.status==='waiting','room phase did not reset after result delay');
+ok([...room.users.values()].every(u=>u.ready===false),'ready flags did not reset after result delay');
+ok(sent.some(x=>x.t==='room_state'&&x.d?.meta?.phase==='lobby'),'lobby room_state missing after result delay');
 if(room._backToLobbyTimer){clearTimeout(room._backToLobbyTimer);room._backToLobbyTimer=null;}
 console.log('current-fixes-regression PASS');
 
@@ -64,7 +67,8 @@ room2.users.set('g',{nick:'G',ready:true,seat:1,isHost:false});
 const hs=new MockSocket('h'), gs=new MockSocket('g');
 room2.sockets.set(hs,'h');room2.sockets.set(gs,'g');room2.userSockets.set('h',hs);room2.userSockets.set('g',gs);
 room2._wireSocket(hs);room2._wireSocket(gs);
-room2._endAndBackToLobby(5000);
+room2._endAndBackToLobby(10);
+await new Promise(r=>setTimeout(r,30));
 ok(room2.meta.phase==='lobby','same-room replay: end did not unlock lobby');
 await gs.emit('ready',{ready:true});
 ok(room2.users.get('g')?.ready===true,'same-room replay: guest could not ready after return');

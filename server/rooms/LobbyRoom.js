@@ -25,14 +25,12 @@ export class LobbyRoom extends Room {
   onJoin(client, options){
     const nick = String(options?.nick || "Player").slice(0,20);
     online.set(client.sessionId, { nick, joinedAt: Date.now() });
-    this.broadcast("system", { nick: "SYSTEM", text: `${nick} 접속`, time: new Date().toTimeString().slice(0,5) });
+    if (!options?.returningLobby) this.broadcast("system", { nick: "SYSTEM", text: `${nick} 접속`, time: new Date().toTimeString().slice(0,5) });
     this.broadcast("presence", snapshot());
   }
 
   onLeave(client){
-    const nick = online.get(client.sessionId)?.nick || "Player";
     online.delete(client.sessionId);
-    this.broadcast("system", { nick: "SYSTEM", text: `${nick} 퇴장`, time: new Date().toTimeString().slice(0,5) });
     this.broadcast("presence", snapshot());
   }
 }

@@ -139,7 +139,7 @@
   function getLocalAttackPulse(p){
     if(!p) return 0;
     if(!p.__mxActualAttackPulse) return 0;
-    return safeNum(p.lastAtk, safeNum(p.lastAttackTime, safeNum(p.lastAtkTime, safeNum(p.attackPulse, safeNum(p._lastAtk,0)))));
+    return safeNum(p.__mxActualAttackPulse,0);
   }
   function getGlobalCtor(name){
     try{
@@ -169,7 +169,7 @@
   const sendWorld=(payload)=>send('mx_world',payload||{});
   const sendState=(payload)=>send('mx_state',payload||{});
   const sendEvent=(evt,payload)=>send('mx_event',Object.assign({evt,id:`${evt}:${now()}:${Math.random().toString(36).slice(2,7)}`,sid:(mySid()||'')},payload||{},{kind:'mx_event'}));
-  function markPeer(sid){ sid=String(sid||'').trim(); if(!sid) return; const low=sid.toLowerCase(); if(low==='server'||low==='system'||low==='worker') return; state.peers.add(sid); }
+  function markPeer(sid){ sid=String(sid||'').trim(); if(!sid) return; const low=sid.toLowerCase(); if(low==='server'||low==='system'||low==='worker') return; state.peers.add(sid); state.departedSids?.delete(sid); }
   function activeCount(){ const e=Math.max(1, Number(state.expectedHumans||1)); const r=state.rosterSids.length?state.rosterSids.length:0; const p=Math.max(1, Array.from(state.peers||[]).filter(Boolean).length||0); return Math.min(4, Math.max(e,r,p)); }
   function ensureOverlay(){ if(state.overlay) return state.overlay; const el=document.createElement('div'); el.id='mxBridgeOverlay'; el.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99999;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:7px 12px;color:#fff;font:600 13px/1.2 sans-serif;pointer-events:none;display:none;'; document.body.appendChild(el); state.overlay=el; return el; }
   function setOverlay(t){ const el=ensureOverlay(),text=t||''; if(el.textContent!==text)el.textContent=text;const display=t?'block':'none';if(el.style.display!==display)el.style.display=display; }
@@ -249,7 +249,7 @@
   function pauseGame(v){ try{ if(G()) G().paused=!!v; }catch(_){ } }
   function isLocalChoiceLock(){ return !!state.selecting && (state.choiceType==='레벨업' || state.choiceType==='보물' || !!isChoiceVisible()); }
   function setSelecting(v, label){ state.selecting=!!v; state.choiceType=label||''; const g=G(); if(g&&g.player){ g.player.__mxInvuln = !!v; if(v){ try{ state.selectLockPos={ x:safeNum(g.player.x), y:safeNum(g.player.y) }; if('vx' in g.player) g.player.vx=0; if('vy' in g.player) g.player.vy=0; }catch(_){} } else { state.selectLockPos=null; } } else if(!v){ state.selectLockPos=null; } }
-  function showSelectingOverlay(label, remain){ const t = (typeof remain==='number'&&remain>=0) ? `${label} ${remain}s` : label; setOverlay(`선택중 · ${t}`); }
+  function showSelectingOverlay(label, remain){ if(inChoicePhase()&&localChoiceFinished()){setOverlay('다른 플레이어 선택 대기');return;} const t = (typeof remain==='number'&&remain>=0) ? `${label} ${remain}s` : label; setOverlay(`선택중 · ${t}`); }
   function randomCharType(){ const arr=Array.isArray(window.CHAR_DESIGNS)?window.CHAR_DESIGNS:[]; if(!arr.length) return ''; const me=mySid()||'self'; const taken=new Set(Object.entries(state.selectedBySid||{}).filter(([sid])=>sid!==me).map(([,v])=>String(v||'')).filter(Boolean)); const available=arr.filter(ch=>!taken.has(String(ch?.type||''))); const pool=available.length?available:arr; const item=pool[Math.floor(Math.random()*pool.length)]; return String(item?.type||''); }
   function openCharSelect(){ if(!ensureGlobalsReady()) return false; ensureUi(); hideMainScreen(); try{ G().showCharSelect(); state.gameBooted=true; }catch(_){ } return true; }
   function selectedCount(){ return Object.keys(state.selectedBySid||{}).filter(k=>state.selectedBySid[k]!==undefined&&state.selectedBySid[k]!==null&&String(state.selectedBySid[k])!=='').length; }
@@ -260,19 +260,20 @@
   function setPhase(phase, opts={}){
     const prevPhase = state.phase;
     const prevDeadline = safeNum(state.phaseDeadline,0);
-    const nextDeadline = opts.deadline ? (Number(opts.deadline)||0) : prevDeadline;
+    const nextDeadline = opts.deadline !== undefined ? (Number(opts.deadline)||0) : prevDeadline;
     const sameChoicePhase = ((phase===PHASES.LEVEL_CHOICE||phase===PHASES.CHEST_CHOICE) && prevPhase===phase && (Math.abs(nextDeadline-prevDeadline)<=1200 || localChoiceFinished() || localPickedCardInVisibleChoice() || !!state.selecting));
-    state.phase=phase; if(opts.deadline) state.phaseDeadline=Number(opts.deadline)||0;
+    if (prevPhase===phase && nextDeadline===prevDeadline && phase!==PHASES.LOBBY) return;
+    state.phase=phase; state.phaseDeadline=nextDeadline;
     if(Array.isArray(opts.participants)) state.phaseParticipants = opts.participants.map(v=>String(v||'')).filter(Boolean);
     if(state.phaseTimer){ clearInterval(state.phaseTimer); state.phaseTimer=null; }
     const ticker = (label,onExpire)=>{
       const tick=()=>{ const remain=Math.max(0, Math.ceil((state.phaseDeadline-now())/1000)); showSelectingOverlay(label, remain); if(now()>=state.phaseDeadline){ clearInterval(state.phaseTimer); state.phaseTimer=null; onExpire&&onExpire(); } };
-      tick(); state.phaseTimer=setInterval(tick,200);
+      state.phaseTimer=setInterval(tick,200); tick();
     };
     if(phase===PHASES.CHAR_SELECT){ pauseGame(true); setSelecting(true,'캐릭터'); ticker('캐릭터 선택', ()=>{ if(!state.localCharChosen){ const t=randomCharType(); if(t&&G()?.selectChar) G().selectChar(t); else document.querySelector('#charSelectGrid .character')?.click(); } if(iAmHost()) finalizeCharSelect(true); }); }
-    else if(phase===PHASES.LEVEL_CHOICE){ if(!Array.isArray(state.phaseParticipants)||!state.phaseParticipants.length) state.phaseParticipants=getExpectedChoiceParticipants(); if(!sameChoicePhase){ resetChoiceDone(); state.__mxChoiceUiOpened=false; } setSelecting(true,'레벨업'); forceOpenChoiceUiForPhase(); ticker('레벨업 선택', ()=>{ if(isChoiceVisible()) autoPickCard('#upgrades .upgradeCard'); markChoiceDoneLocal(true); }); pauseGame(true); }
-    else if(phase===PHASES.CHEST_CHOICE){ if(!Array.isArray(state.phaseParticipants)||!state.phaseParticipants.length) state.phaseParticipants=getExpectedChoiceParticipants(); if(!sameChoicePhase){ resetChoiceDone(); state.__mxChoiceUiOpened=false; state.__mxChestMathSolved=false; state.__mxChestAbortedLocal=false; resetMathUiForSharedPhase(); } setSelecting(true,'보물'); forceOpenChoiceUiForPhase(); ticker('보물 선택', ()=>{ const vis=isChoiceVisible(); if(vis==='itemScreen' && state.__mxChestMathSolved){ autoPickCard('#items .upgradeCard'); markChoiceDoneLocal(true); } else { markChoiceDoneLocal(false); try{ document.getElementById('mathScreen')?.classList.add('hidden'); document.getElementById('itemScreen')?.classList.add('hidden'); }catch(_){} } }); pauseGame(true); }
-    else if(phase===PHASES.PLAYING){ resetChoiceDone(); state.phaseParticipants=[]; setSelecting(false,''); setOverlay(''); pauseGame(false); hideChoiceScreens(); }
+    else if(phase===PHASES.LEVEL_CHOICE){ if(!Array.isArray(state.phaseParticipants)||!state.phaseParticipants.length) state.phaseParticipants=getExpectedChoiceParticipants(); if(!sameChoicePhase){ resetChoiceDone(); state.__mxChoiceUiOpened=false; } setSelecting(true,'레벨업'); forceOpenChoiceUiForPhase(); ticker('레벨업 선택', ()=>{ if(!localChoiceFinished()){ autoPickCard('#upgrades .upgradeCard'); if(!localChoiceFinished()) markChoiceDoneLocal(false); } }); if(state.phase===phase)pauseGame(true); }
+    else if(phase===PHASES.CHEST_CHOICE){ if(!Array.isArray(state.phaseParticipants)||!state.phaseParticipants.length) state.phaseParticipants=getExpectedChoiceParticipants(); if(!sameChoicePhase){ resetChoiceDone(); state.__mxChoiceUiOpened=false; state.__mxChestMathSolved=false; state.__mxChestAbortedLocal=false; resetMathUiForSharedPhase(); } setSelecting(true,'보물'); forceOpenChoiceUiForPhase(); ticker('보물 선택', ()=>{ if(localChoiceFinished())return; const vis=isChoiceVisible(); if(vis==='itemScreen' && state.__mxChestMathSolved){ autoPickCard('#items .upgradeCard'); if(!localChoiceFinished())markChoiceDoneLocal(false); } else { markChoiceDoneLocal(false); try{ document.getElementById('mathScreen')?.classList.add('hidden'); document.getElementById('itemScreen')?.classList.add('hidden'); }catch(_){} } }); if(state.phase===phase)pauseGame(true); }
+    else if(phase===PHASES.PLAYING){ resetMathUiForSharedPhase(); resetChoiceDone(); state.phaseParticipants=[]; setSelecting(false,''); setOverlay(''); pauseGame(false); hideChoiceScreens(); }
     else { pauseGame(true); }
   }
   function hideChoiceScreens(){ try{ ['levelUpScreen','itemScreen','mathScreen'].forEach(id=>document.getElementById(id)?.classList.add('hidden')); }catch(_){ } }
@@ -301,15 +302,17 @@
     if(!(state.phase===PHASES.LEVEL_CHOICE || state.phase===PHASES.CHEST_CHOICE)) return;
     const sid=mySid()||''; if(!sid) return;
     const key=currentPhaseKey();
+    if(localChoiceFinished()) return;
     const nowTs = now();
     const samePhase = (state.choiceAckKey===key);
     const prevVal = Object.prototype.hasOwnProperty.call(state.choiceDoneBySid||{}, sid) ? !!state.choiceDoneBySid[sid] : null;
     const tooSoon = samePhase && (nowTs - safeNum(state.lastChoiceAckSentAt,0) < 250) && prevVal===!!ok;
     if(tooSoon) return;
     state.__mxPendingChoiceCommit=''; state.choiceAckKey=key; state.choiceDoneBySid[sid]=!!ok; state.lastChoiceAckSentAt = nowTs;
-    try{ state.__mxChoicePulse = (safeNum(state.__mxChoicePulse,0)+1)|0; state.__mxChoicePhase = String(state.phase||''); state.__mxChoiceToken=currentPhaseKey(); state.__mxChoicePulseAt = nowTs; }catch(_){ }
+    try{ state.__mxChoicePulse = (safeNum(state.__mxChoicePulse,0)+1)|0; state.__mxChoicePhase = String(state.phase||''); state.__mxChoiceToken=currentPhaseKey(); state.__mxChoiceOk=!!ok; state.__mxChoicePulseAt = nowTs; }catch(_){ }
     // Legacy Worker compatibility: completion is carried by the existing mx_state relay.
     // Do not require a newer Worker guest-event allowlist for choice_done.
+    if(!iAmHost())postLocalState();
     if(iAmHost()) maybeFinishSharedChoice();
   }
   function maybeFinishSharedChoice(){
@@ -317,35 +320,17 @@
     if(!inChoicePhase()) return;
     const participants=getExpectedChoiceParticipants();
     if(!participants.length) return;
-    const me = String(mySid()||'');
-    const nowTs = now();
-    const roster = Array.from(new Set([...(Array.isArray(state.rosterSids)?state.rosterSids:[]), ...participants].filter(Boolean)));
-    const live = new Set();
-    for(const sid of (roster.length?roster:participants)){
-      const ss=String(sid||''); if(!ss) continue;
-      if(ss===me){ live.add(ss); continue; }
-      const rs = state.remoteStates && state.remoteStates[ss];
-      const last = safeNum(rs&&rs.ts, 0);
-      if(last && (nowTs-last) > 2500) continue;
-      if(rs && safeNum(rs.hp,1)<=0) continue;
-      live.add(ss);
-    }
-    if(me){
-      try{ const g=G(); const hp=safeNum(g&&g.player&&g.player.hp,1); if(hp>0) live.add(me); }catch(_){ live.add(me); }
-    }
-    let targetList = participants.filter(sid => live.has(String(sid||'')));
-    if(!targetList.length) targetList = Array.from(live);
-    if(!targetList.length) targetList = participants;
+    const targetList = participants.filter(sid=>!(state.departedSids||new Set()).has(String(sid)));
     const doneMap = state.choiceDoneBySid||{};
     if(targetList.every(sid=>Object.prototype.hasOwnProperty.call(doneMap,sid)))endChoicePhase();
   }
 
   function forceOpenChoiceUiForPhase(){ try{ if(localChoiceFinished())return; const g=G(); if(!g) return; const before=isChoiceVisible(); state.__mxForceChoiceUi=true; try{ if(state.phase===PHASES.LEVEL_CHOICE && !before && typeof g.showLevelUp==='function') g.showLevelUp(); if(state.phase===PHASES.CHEST_CHOICE && !before){ if(state.__mxChestAbortedLocal) return; if(state.__mxChestMathSolved && typeof g.showItemScreen==='function') g.showItemScreen(); else if(typeof g.showMathScreen==='function') g.showMathScreen(g?.player?.x||0,g?.player?.y||0); else if(typeof g.showItemScreen==='function') g.showItemScreen(); } } finally { state.__mxForceChoiceUi=false; } if(isChoiceVisible()) state.__mxChoiceUiOpened=true; }catch(_){ state.__mxForceChoiceUi=false; } }
-  function broadcastPhaseSync(phase, deadline, extra){ if(!iAmHost()) return; const participants = (phase===PHASES.LEVEL_CHOICE||phase===PHASES.CHEST_CHOICE) ? getExpectedChoiceParticipants() : []; sendPhase(phase,Object.assign({ deadline: deadline||0, expectedHumans: activeCount(), selectedBySid: state.selectedBySid||{}, phaseParticipants: participants }, extra||{})); }
+  function broadcastPhaseSync(phase, deadline, extra){ if(!iAmHost()) return; const participants = (phase===PHASES.LEVEL_CHOICE||phase===PHASES.CHEST_CHOICE) ? getExpectedChoiceParticipants() : []; if(phase!==state.phase || (deadline||0)!==state.phaseDeadline) state.phaseRevision=(state.phaseRevision||0)+1; sendPhase(phase,Object.assign({ revision:state.phaseRevision||0, deadline: deadline||0, expectedHumans: activeCount(), selectedBySid: state.selectedBySid||{}, phaseParticipants: participants }, extra||{})); }
   function beginCharSelect(){ if(!openCharSelect()){ setTimeout(beginCharSelect,120); return; } applyDifficulty(state.startPayload?.difficulty || state.init?.level || 1); state.selectedBySid={}; state.localCharChosen=false; state.localCharType=''; refreshCharSelectLocks(); const deadline=now()+10000; setPhase(PHASES.CHAR_SELECT,{ deadline }); if(iAmHost()) broadcastPhaseSync(PHASES.CHAR_SELECT, deadline); }
   function maybeStartSequence(){ if(!embed || !state.init) return; ensureUi(); forceEmbedScreens(); if(!state.startPayload){ setOverlay('게임 시작 동기화 대기…'); pauseGame(true); return; } if(state.phase===PHASES.LOBBY) beginCharSelect(); }
-  function finalizeCharSelect(force){ if(!iAmHost()) return; if(!force && !hasUniqueSelections()){ mxDbg('char_duplicate_block', { selectedBySid: state.selectedBySid }); broadcastPhaseSync(PHASES.CHAR_SELECT, Math.max(now()+3000, safeNum(state.phaseDeadline,0)||0), { selectedBySid: state.selectedBySid||{} }); return; } if(!(hasEveryoneSelected() || force)) return; broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING); }
-  function endChoicePhase(){ if(!iAmHost()) return; resetChoiceDone(); state.__mxChoiceUiOpened=false; state.__mxChestMathSolved=false; state.__mxChestAbortedLocal=false; state.lastChoiceEndAt=now(); broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} }
+  function finalizeCharSelect(force){ if(!iAmHost()) return; if(!force && !hasUniqueSelections()){ mxDbg('char_duplicate_block', { selectedBySid: state.selectedBySid }); broadcastPhaseSync(PHASES.CHAR_SELECT, Math.max(now()+3000, safeNum(state.phaseDeadline,0)||0), { selectedBySid: state.selectedBySid||{} }); return; } if(!(hasEveryoneSelected() || force)) return; broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING,{deadline:0}); }
+  function endChoicePhase(){ if(!iAmHost()) return; resetChoiceDone(); state.__mxChoiceUiOpened=false; state.__mxChestMathSolved=false; state.__mxChestAbortedLocal=false; state.lastChoiceEndAt=now(); broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING,{deadline:0}); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} }
   function maybeInjectTauntShieldCard(){
     try{
       if(state.tauntOffered || state.tauntChosen) return;
@@ -358,7 +343,7 @@
       target.dataset.mxTauntApplied='0';
       target.dataset.itemId='taunt_shield';
       target.onclick=()=>{
-        if(target.dataset.mxPicked==='1')return;
+        if(target.dataset.mxPicked==='1'||!window.__mxCanPick?.('item'))return;
         target.dataset.mxPicked='1';
         const g=G();if(!g?.player)return;
         applyItemChoiceLocal(g.player,'taunt_shield');
@@ -629,8 +614,10 @@ function hostRetargetAndBuffEnemies(g){
       if(tp) targetSid = state.tauntSid;
     }
   }
+  const tauntTargetSid=targetSid;
   for(const e of g.enemies){
-    if(!e || e.__mxGhost) continue;
+    targetSid=tauntTargetSid;
+    if(!e || e.__mxGhost || e.hp<=0) continue;
     try{
       const hitSid = String(e.__mxLastHitSid||'');
       const hitFresh = (now() - safeNum(e.__mxLastHitAt,0)) < 1800;
@@ -641,9 +628,7 @@ function hostRetargetAndBuffEnemies(g){
     }catch(_){ }
     if(!e.__mxScaled){
       try{
-        if('maxHp' in e){ e.maxHp=Math.max(1,Math.round(safeNum(e.maxHp,1)*1.5)); }
-        if('hp' in e){ e.hp=Math.max(1,Math.round(safeNum(e.hp,1)*1.5)); }
-        if('damage' in e){ e.damage=Math.max(1, +(safeNum(e.damage,1)*2).toFixed(2)); }
+        // Native Enemy/Boss constructors retain their original balance.
         e.__mxScaled=true;
       }catch(_){}
     }
@@ -685,7 +670,7 @@ function hostRetargetAndBuffEnemies(g){
 }
 
 function hostApplyRemotePersistentItems(g){
-  if(!iAmHost()||!g||!Array.isArray(g.enemies)) return;
+  if(!iAmHost()||!g||g.paused||state.phase!==PHASES.PLAYING||!Array.isArray(g.enemies)) return;
   const t=now(); state.remoteItemTimers=state.remoteItemTimers||{};
   const hit=(enemy,damage,sid)=>{ if(!enemy||safeNum(enemy.hp,0)<=0)return; enemy.hp-=Math.max(0,damage); enemy.__mxLastHitSid=sid; enemy.__mxLastHitAt=t; };
   const nearest=(x,y,range)=>{ let best=null,dist=range; for(const e of g.enemies){ if(!e||e.__mxGhost||safeNum(e.hp,0)<=0)continue; const d=Math.hypot(safeNum(e.x)-x,safeNum(e.y)-y); if(d<dist){dist=d;best=e;} } return best; };
@@ -735,9 +720,10 @@ function buildRemoteAttackOwner(rs, meta, sx, sy){
     itemLevels,
     lastLightningTime: 0,
     lastMeteorTime: 0,
-    gainExp(){},
+    __mxOwnerSid:String(rs?.sid||meta?.sid||''),
+    gainExp(v){G()?.player?.gainExp(v);},
     dealDamage(enemy,damage){ const C=getGlobalCtor('Player'); if(C?.prototype?.dealDamage){enemy.__mxLastHitSid=String(rs?.sid||meta?.sid||'');return C.prototype.dealDamage.call(this,enemy,damage);} },
-    spinBladeLastHit: {},
+    spinBladeLastHit: new WeakMap(),
   };
 }
 function applyRemoteHitEffects(owner, enemy, sid){
@@ -757,7 +743,7 @@ function collectRemoteTargets(g, sx, sy, tx, ty, maxRange, width, maxHits){
     if(!e || e.__mxGhost || safeNum(e.hp,1) <= 0) continue;
     const ex=safeNum(e.x), ey=safeNum(e.y);
     const dFrom = Math.hypot(ex-sx, ey-sy);
-    if(dFrom > maxRange + Math.max(22, safeNum(e.size,16))) continue;
+    if(dFrom > maxRange + safeNum(e.size,16) + 8) continue;
     let score = dFrom;
     if(useAim){
       const lineDist = mxLinePointDistance(ex, ey, sx, sy, tx, ty);
@@ -774,21 +760,21 @@ function collectRemoteTargets(g, sx, sy, tx, ty, maxRange, width, maxHits){
 
 function simulateRemoteAttackOnHost(rs, meta={}){
   try{
-    if(!iAmHost()) return;
-    const g=G(); if(!g || !Array.isArray(g.enemies)) return;
+    if(!iAmHost()||state.phase!==PHASES.PLAYING) return;
+    const g=G(); if(!g || g.paused || !Array.isArray(g.enemies)) return;
     const sid=String(rs?.sid||meta.sid||'');
     if(!sid || sid===String(mySid()||'')) return;
 
     state.remoteAttackSeen = state.remoteAttackSeen||{};
     const pulse = safeNum(meta.pulse, safeNum(rs?.attackPulse,0));
-    if(pulse && state.remoteAttackSeen[sid]===pulse) return;
+    if(pulse && pulse<=safeNum(state.remoteAttackSeen[sid],0)) return;
     if(pulse) state.remoteAttackSeen[sid]=pulse;
 
     const t=now();
     const cdKey='__mxRemoteEvtAtkAt_'+sid;
     const atkSpeedMs = Math.max(90, safeNum(meta.atkSpeed, safeNum(rs?.atkSpeed, 220)));
     const interval = Math.max(80, Math.round(atkSpeedMs*0.72));
-    if(!pulse){ const last=safeNum(state[cdKey],0); if(t-last<interval) return; }
+    const last=safeNum(state[cdKey],0); if(!pulse&&t-last<interval)return;
     state[cdKey]=t;
 
     const sx=safeNum(meta.x, safeNum(rs?.x, safeNum(state.remoteStates?.[sid]?.x)));
@@ -798,13 +784,13 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     const ty=safeNum(meta.ty, safeNum(rs?.attackAimY, NaN));
     const ctype=String(meta.charType||rs?.charType||state.selectedBySid?.[sid]||'').toLowerCase();
     const isRanged = /ranger|archer|mage|wizard/.test(ctype);
-    const baseRange = Math.max(isRanged?180:90, safeNum(meta.range, safeNum(rs?.range, isRanged?240:140)));
-    const maxRange = baseRange + (isRanged ? 50 : 28);
+    const baseRange = Math.max(1,safeNum(meta.range,safeNum(rs?.range,isRanged?220:120)));
+    const maxRange = baseRange;
     const multishot = Math.max(0, Math.round(safeNum(meta.multishot, safeNum(rs?.multishot,0))));
     const pierce = Math.max(0, Math.round(safeNum(meta.pierce, safeNum(rs?.pierce,0))));
     const targetCount = Math.max(1, 1 + pierce + (isRanged ? multishot : 0));
     const width = isRanged ? 22 + multishot * 6 : 34;
-    const targets = collectRemoteTargets(g, sx, sy, tx, ty, maxRange, width, targetCount);
+    const targets = collectRemoteTargets(g, sx, sy, tx, ty, maxRange, width, 1);
     if(!targets.length)return;
 
     state.remoteAttackOwners=state.remoteAttackOwners||{};
@@ -813,11 +799,11 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     if(previous)for(const key of ['lastLightningTime','lastMeteorTime','lastChestSpawnTime','spinBladeLastHit'])if(previous[key]!==undefined)fresh[key]=previous[key];
     const owner=previous?Object.assign(previous,fresh):fresh;
     state.remoteAttackOwners[sid]=owner;
-    const fxTarget = targets[0];
-    for(const enemy of targets){
-      owner.x = sx; owner.y = sy;
-      applyRemoteHitEffects(owner, enemy, sid);
-    }
+    const target=targets[0];
+    owner.design={type:ctype||'warrior'};
+    const PlayerCtor=getGlobalCtor('Player');
+    if(PlayerCtor?.prototype?.attack)PlayerCtor.prototype.attack.call(owner,target);
+    else applyRemoteHitEffects(owner,target,sid);
   }catch(_){ }
 }
 
@@ -873,11 +859,10 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   function serializeWorld(){ const g=G(); if(!g||!g.player) return null; const p=g.player; const hostLvl=Math.round(safeNum(p.level,1)), hostExp=Math.round(safeNum(p.exp,0)), hostExpNext=Math.round(safeNum(p.expNext,1)); const players={}; players[mySid()||'self']={ sid:mySid()||'self', x:Math.round(safeNum(p.x)), y:Math.round(safeNum(p.y)), hp:Math.round(safeNum(p.hp)), maxHp:Math.round(safeNum(p.maxHp)), lvl:hostLvl, exp:hostExp, expNext:hostExpNext, selecting:!!state.selecting, name: state.init?.nick||'', charType: state.localCharType||'' }; for (const [sid,rs] of Object.entries(state.remoteStates||{})){ if(!sid||!rs) continue; players[sid]={ sid, x:Math.round(safeNum(rs.x)), y:Math.round(safeNum(rs.y)), hp:Math.round(safeNum(rs.hp)), maxHp:Math.round(safeNum(rs.maxHp)), lvl:Math.round(safeNum(rs.lvl,hostLvl)), exp:Math.round(safeNum(rs.exp,hostExp)), expNext:Math.round(safeNum(rs.expNext,hostExpNext)), selecting:!!rs.selecting, name:String(rs.name||''), charType:String(rs.charType||''), damage:safeNum(rs.damage,0), range:safeNum(rs.range,0), atkSpeed:safeNum(rs.atkSpeed,0), crit:safeNum(rs.crit,0), speed:safeNum(rs.speed,0), multishot:safeNum(rs.multishot,0), pierce:safeNum(rs.pierce,0), poison:!!rs.poison, poisonDmg:safeNum(rs.poisonDmg,0), freeze:!!rs.freeze, explode:!!rs.explode, lightning:safeNum(rs.lightning,0), meteorChance:safeNum(rs.meteorChance,0), meteorDmg:safeNum(rs.meteorDmg,0), spinBlade:!!rs.spinBlade, spinDmgMultiplier:safeNum(rs.spinDmgMultiplier,1), shield:!!rs.shield, shieldHp:safeNum(rs.shieldHp,0), itemLevels:Object.assign({}, rs.itemLevels||{}), skillLevels:Object.assign({}, rs.skillLevels||{}) }; }
     const monsters=(Array.isArray(g.enemies)?g.enemies:[]).slice(0,180).map(e=>slimEntity('enemies',e)).filter(Boolean);
     hostAwardXpFromKills(monsters);
-    try{ if(Array.isArray(g.items) && g.items.length){ g.items = g.items.filter(it=> String(it?.type||'')!=='exp'); } }catch(_){}
     const drops=(Array.isArray(g.items)?g.items:[]).slice(0,80).map(it=>({ id:idFor('items',it), x:Math.round(safeNum(it.x)), y:Math.round(safeNum(it.y)), type:String(it.type||''), value:Math.round(safeNum(it.value,0)) })).filter(Boolean); const obstacles=(Array.isArray(g.obstacles)?g.obstacles:[]).slice(0,120).map((o,idx)=>({id:'o'+idx,x:Math.round(safeNum(o.x)),y:Math.round(safeNum(o.y)),size:+safeNum(o.size,20).toFixed(2),type:String(o.type||'rock')}));
     const slashes=(Array.isArray(g.slashes)?g.slashes:[]).slice(0,80).map((e,idx)=>({ id:`s${idx}:${Math.round(safeNum(e.x))}:${Math.round(safeNum(e.y))}`, x:Math.round(safeNum(e.x)), y:Math.round(safeNum(e.y)), angle:+safeNum(e.angle).toFixed(3), opacity:+safeNum(e.opacity,1).toFixed(3), life:Math.round(safeNum(e.life,1)), isHammer:!!e.isHammer, color:String(e.color||'') }));
     const playerSync={ x:Math.round(safeNum(p.x)), y:Math.round(safeNum(p.y)), hp:Math.round(safeNum(p.hp)), maxHp:Math.round(safeNum(p.maxHp)), level:Math.round(safeNum(p.level,1)), exp:Math.round(safeNum(p.exp,0)), expNext:Math.round(safeNum(p.expNext,1)), speed:safeNum(p.speed), damage:safeNum(p.damage), range:safeNum(p.range), atkSpeed:safeNum(p.atkSpeed), crit:safeNum(p.crit), multishot:safeNum(p.multishot), pierce:safeNum(p.pierce), poison:!!p.poison, poisonDmg:safeNum(p.poisonDmg,0), freeze:!!p.freeze, explode:!!p.explode, lightning:safeNum(p.lightning,0), meteorChance:safeNum(p.meteorChance,0), meteorDmg:safeNum(p.meteorDmg,0), spinBlade:!!p.spinBlade, spinDmgMultiplier:safeNum(p.spinDmgMultiplier,1), shield:!!p.shield, shieldHp:safeNum(p.shieldHp,0), itemLevels:Object.assign({}, p.itemLevels||{}), skillLevels:Object.assign({}, p.skillLevels||{}) };
-    return { seq: ++state.lastWorldSeq, elapsedMs:Math.max(0,Date.now()-safeNum(g.startTime,Date.now())), phase:state.phase, stage:Math.round(safeNum(g.stage,1)), score:Math.round(safeNum(g.score)), teamXp:Math.round(teamXpEstimate()), nextBossScore:Math.round(safeNum(g.nextBossScore,700)), bossCount:Math.round(safeNum(g.bossCount,0)), player:playerSync, players, entities:{ monsters, projectiles:(Array.isArray(g.projectiles)?g.projectiles:[]).slice(0,220).map(e=>slimEntity('projectiles',e)).filter(Boolean), enemyProjectiles:(Array.isArray(g.enemyProjectiles)?g.enemyProjectiles:[]).slice(0,220).map(e=>slimEntity('enemyProjectiles',e)).filter(Boolean), drops, slashes, obstacles } }; }
+    return { seq: ++state.lastWorldSeq, elapsedMs:Math.max(0,Date.now()-safeNum(g.startTime,Date.now())), phase:state.phase, phaseDeadline:state.phaseDeadline, phaseRevision:state.phaseRevision||0, phaseParticipants:state.phaseParticipants.slice(), stage:Math.round(safeNum(g.stage,1)), score:Math.round(safeNum(g.score)), teamXp:Math.round(teamXpEstimate()), nextBossScore:Math.round(safeNum(g.nextBossScore,700)), bossCount:Math.round(safeNum(g.bossCount,0)), player:playerSync, players, entities:{ monsters, projectiles:(Array.isArray(g.projectiles)?g.projectiles:[]).slice(0,220).map(e=>slimEntity('projectiles',e)).filter(Boolean), enemyProjectiles:(Array.isArray(g.enemyProjectiles)?g.enemyProjectiles:[]).slice(0,220).map(e=>slimEntity('enemyProjectiles',e)).filter(Boolean), drops, slashes, obstacles } }; }
   function _ghostDrawCircle(x,y,r,fill,stroke){ try{ const c=window.ctx; if(!c) return; c.save(); c.fillStyle=fill||'rgba(255,80,80,.8)'; c.beginPath(); c.arc(x,y,Math.max(2,r||8),0,Math.PI*2); c.fill(); if(stroke){ c.strokeStyle=stroke; c.lineWidth=2; c.stroke(); } c.restore(); }catch(_){} }
   function makeGhostEnemy(e){ return { __mxGhost:true, __mxId:String(e?.id||''), x:safeNum(e?.x), y:safeNum(e?.y), hp:safeNum(e?.hp,1), maxHp:Math.max(1,safeNum(e?.maxHp,1)), size:Math.max(10,safeNum(e?.size||e?.radius,18)), isBoss:!!e?.isBoss, type:e?.type, color:e?.color, update(){ return this.hp>0; }, draw(){ try{ const c=window.ctx; if(!c) return; const r=this.isBoss?Math.max(this.size,24):this.size; c.save(); c.globalAlpha=0.95; c.fillStyle='rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(this.x,this.y+r*0.55,r*0.65,r*0.26,0,0,Math.PI*2); c.fill(); c.fillStyle=this.color|| (this.isBoss?'rgba(170,70,255,.9)':'rgba(210,75,75,.92)'); c.fillRect(this.x-r*0.45,this.y-r*0.15,r*0.9,r*0.95); c.fillRect(this.x-r*0.7,this.y-r*0.05,r*0.25,r*0.7); c.fillRect(this.x+r*0.45,this.y-r*0.05,r*0.25,r*0.7); c.fillRect(this.x-r*0.3,this.y+r*0.8,r*0.18,r*0.55); c.fillRect(this.x+r*0.12,this.y+r*0.8,r*0.18,r*0.55); c.fillStyle=this.isBoss?'#35104f':'#1f3d16'; c.fillRect(this.x-r*0.45,this.y-r*0.55,r*0.9,r*0.35); c.fillStyle='#fff'; c.fillRect(this.x-r*0.2,this.y-r*0.33,Math.max(2,r*0.12),Math.max(2,r*0.12)); c.fillRect(this.x+r*0.08,this.y-r*0.33,Math.max(2,r*0.12),Math.max(2,r*0.12)); if(this.maxHp>0){ const w=Math.max(18,r*2.1), h=4; c.fillStyle='rgba(0,0,0,.55)'; c.fillRect(this.x-w/2,this.y-r-10,w,h); c.fillStyle=this.isBoss?'#ffb000':'#ff5a5a'; c.fillRect(this.x-w/2,this.y-r-10,Math.max(0,Math.min(w,w*(this.hp/this.maxHp))),h);} c.restore(); }catch(_){ _ghostDrawCircle(this.x,this.y,this.isBoss?Math.max(this.size,24):this.size, this.isBoss?'rgba(255,120,40,.9)':'rgba(220,60,60,.85)', this.isBoss?'#ff0':null); } } }; }
   function applyGuestCombatDamage(g,gw){
@@ -901,7 +886,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   function makeSyncedEnemy(e, stage){ try{ const x=safeNum(e?.x), y=safeNum(e?.y); let obj=null; const BossCtor=getGlobalCtor('Boss'); const EnemyCtor=getGlobalCtor('Enemy'); if(e&&e.isBoss && typeof BossCtor==='function'){ obj = new BossCtor(x,y, Math.max(1, safeNum(stage,1))); } else if(typeof EnemyCtor==='function'){ const forceType = (e&&typeof e.type==='number') ? e.type : null; obj = new EnemyCtor(x,y, Math.max(1, safeNum(stage,1)), forceType); } if(!obj) return makeGhostEnemy(e); obj.__mxGhost=true; obj.__mxId=String(e?.id||''); obj.__mxNet=true; obj.__mxSmooth=true; _mxSyncProps(obj,e); obj.isBoss=!!e?.isBoss; obj._mxTx = safeNum(e?.x, x); obj._mxTy = safeNum(e?.y, y); if(typeof obj.maxHp!=='number' || !Number.isFinite(obj.maxHp)) obj.maxHp=Math.max(1,safeNum(e?.maxHp, obj.hp||1)); if(typeof obj.hp!=='number' || !Number.isFinite(obj.hp)) obj.hp=safeNum(e?.hp, obj.maxHp||1); if('lastDmg' in obj && typeof e?.lastDmg==='number') obj.lastDmg=e.lastDmg; if('animPhase' in obj && typeof e?.animPhase==='number') obj.animPhase=e.animPhase; obj.update=function(){ this.animPhase=safeNum(this.animPhase,0)+0.12; const tx=safeNum(this._mxTx, this.x), ty=safeNum(this._mxTy, this.y); const dx=tx-safeNum(this.x), dy=ty-safeNum(this.y); const d=Math.hypot(dx,dy); if(d>90){ this.x=tx; this.y=ty; } else if(d>0.01){ const a=Math.min(1, 0.28 + Math.min(0.42, d/140)); this.x += dx*a; this.y += dy*a; } return this.hp>0; }; return obj; }catch(_){ return makeGhostEnemy(e); } }
   function makeSyncedProjectile(p, enemy){ try{ let obj=null; const ProjectileCtor=getGlobalCtor('Projectile'); if(typeof ProjectileCtor==='function' && !enemy){ const ang=Math.atan2(safeNum(p?.vy,0), safeNum(p?.vx,1)); const owner={ x:safeNum(p?.x), y:safeNum(p?.y), damage:safeNum(p?.damage,1), pierce:99, dealDamage(){} }; obj = new ProjectileCtor(safeNum(p?.x), safeNum(p?.y), ang, owner, !!p?.isArrow); obj.owner=owner; obj.hit = new Set(); obj.angle=ang; } else { obj = makeGhostProjectile(p, enemy); } obj.__mxGhost=true;obj.__mxEnemy=!!enemy; obj.__mxId=String(p?.id||''); _mxSyncProps(obj,p); if('vx' in obj || 'vy' in obj) obj.angle=Math.atan2(safeNum(obj.vy,0), safeNum(obj.vx,1)); if(obj.owner){ obj.owner.x=safeNum(p?.x,obj.owner.x); obj.owner.y=safeNum(p?.y,obj.owner.y); obj.owner.damage=safeNum(p?.damage,obj.owner.damage); } obj.update=function(){ return true; }; return obj; }catch(_){ return makeGhostProjectile(p, enemy); } }
   function buildGhostWorld(s){ const ents=s?.entities||{}; const stage=safeNum(s?.stage,1); return { monsters:_mxCacheSyncList('monsters', (Array.isArray(ents.monsters)?ents.monsters:[]), (e)=>makeSyncedEnemy(e, stage)), projectiles:_mxCacheSyncList('projectiles', (Array.isArray(ents.projectiles)?ents.projectiles:[]), (p)=>makeSyncedProjectile(p,false)), enemyProjectiles:_mxCacheSyncList('enemyProjectiles', (Array.isArray(ents.enemyProjectiles)?ents.enemyProjectiles:[]), (p)=>makeSyncedProjectile(p,true)), drops:(Array.isArray(ents.drops)?ents.drops:[]).map(makeGhostDrop), slashes:(Array.isArray(ents.slashes)?ents.slashes:[]).map(v=>Object.assign({__mxGhost:true},v)), obstacles:(Array.isArray(ents.obstacles)?ents.obstacles:[]).map(v=>Object.assign({},v)) }; }
-  function applyWorldSnapshotToGuest(s){ const g=G(); if(!g||!s) return; try{ const seq=safeNum(s.seq,0); if(seq && seq <= safeNum(state.lastWorldSeq,0)) return; if(seq) state.lastWorldSeq = seq; state.lastWorldAppliedAt = now(); const ph=String(s.phase||''); if(ph && ph!==state.phase && Object.values(PHASES).includes(ph)){ setPhase(ph,{ deadline:safeNum(state.phaseDeadline,0) }); } applyHostPlayerProgressToGuest(s); /* NOTE: player movement primarily trusts dedicated mx_state packets.
+  function applyWorldSnapshotToGuest(s){ const g=G(); if(!g||!s) return; try{ const seq=safeNum(s.seq,0); if(seq && seq <= safeNum(state.lastWorldSeq,0)) return; if(seq) state.lastWorldSeq = seq; state.lastWorldAppliedAt = now(); const ph=String(s.phase||''); applyHostPlayerProgressToGuest(s); if(ph && Object.values(PHASES).includes(ph) && (s.phaseRevision||0)>=(state.phaseRevision||0) && (ph!==state.phase || (s.phaseDeadline||0)!==state.phaseDeadline)){ handlePhaseSync({phase:ph,deadline:s.phaseDeadline,revision:s.phaseRevision,phaseParticipants:s.phaseParticipants}); } /* NOTE: player movement primarily trusts dedicated mx_state packets.
          However, if a peer's mx_state is briefly delayed, the body could disappear entirely even though
          attack events still arrive. Use world.players only as a stale-data fallback, never as the primary source. */
          try{
@@ -1075,7 +1060,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       if(safeNum(hp.level,previousLevel)>previousLevel) showSyncedLevelUpFx(g,lp,hp.level);
       if(typeof s.score==='number') g.score = s.score; if(typeof s.stage==='number') g.stage = s.stage; if(typeof s.nextBossScore==='number') g.nextBossScore = s.nextBossScore; if(typeof s.bossCount==='number') g.bossCount = s.bossCount;
       // ── 게스트 선택 스탯 보호: worldSnap이 덮어써도 누적 보너스 재적용 ──
-      try{ reapplyGuestChoiceStats(lp); }catch(_){}
+      // Personal rewards remain on the original player instance.
       }catch(_){} }
   function syncRemoteStatesFromWorldPlayers(s){
     const players=(s&&s.players&&typeof s.players==='object')?s.players:null; if(!players) return;
@@ -1245,8 +1230,21 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       pushRemoteFx('reward',safeNum(p.x,0),safeNum(p.y,0),safeNum(p.x,0),safeNum(p.y,0));
     }catch(_){ }
   }
-  function handlePhaseSync(m){ if(typeof m.expectedHumans==='number') state.expectedHumans=Math.max(1,Number(m.expectedHumans||1)); if(m.selectedBySid&&typeof m.selectedBySid==='object') state.selectedBySid=Object.assign({}, m.selectedBySid); refreshCharSelectLocks(); const phase=String(m.phase||''); if(Object.values(PHASES).includes(phase)){ if(phase===PHASES.CHAR_SELECT && !openCharSelect()){ setTimeout(()=>handlePhaseSync(m),120); return; } const incomingDeadline=(Number(m.deadline||0)||0); const isChoice=(phase===PHASES.LEVEL_CHOICE||phase===PHASES.CHEST_CHOICE); const alreadyPicked=(isChoice && (localChoiceFinished() || localPickedCardInVisibleChoice())); const sameChoiceResync=(isChoice && phase===state.phase && (alreadyPicked || !!state.selecting)); if(sameChoiceResync){ if(Array.isArray(m.phaseParticipants)&&m.phaseParticipants.length){ state.phaseParticipants = m.phaseParticipants.map(v=>String(v||'')).filter(Boolean); } if(alreadyPicked){ setOverlay('다른 플레이어 선택 대기'); try{ pauseGame(true); }catch(_){} return; } } setPhase(phase,{ deadline:(sameChoiceResync && alreadyPicked ? safeNum(state.phaseDeadline,incomingDeadline) : incomingDeadline), participants:Array.isArray(m.phaseParticipants)?m.phaseParticipants:undefined }); if(phase===PHASES.LEVEL_CHOICE || phase===PHASES.CHEST_CHOICE) forceOpenChoiceUiForPhase(); } }
-  function handleMxEvent(m){ const id=String(m.id||''); if(id&&id===state.lastEventId) return; if(id) state.lastEventId=id; const evt=String(m.evt||''); if(evt==='boss_spawn' && !iAmHost()){ try{ if (G() && G().boss == null && typeof G().spawnBoss==='function') G().spawnBoss(); }catch(_){ } } if(evt==='char_conflict'){ const to=String(m.to||''); if(to && to!==(mySid()||'')) return; const c=String(m.character||''); if(state.localCharType && state.localCharType===c){ state.localCharChosen=false; state.localCharType=''; const me=mySid()||'self'; delete state.selectedBySid[me]; refreshCharSelectLocks(); setOverlay('같은 캐릭터 선택됨 · 다른 캐릭터를 골라주세요'); } return; } if(evt==='chest_touch'){ if(iAmHost()){ try{ if(inChoicePhase()) return; const g=G(); if(!g) return; const tx=safeNum(m.x, NaN), ty=safeNum(m.y, NaN); let hit=null, idx=-1; const items=Array.isArray(g.items)?g.items:[]; for(let i=0;i<items.length;i++){ const it=items[i]; if(!it||it.type!=='chest') continue; const dx=safeNum(it.x)-tx, dy=safeNum(it.y)-ty; if(!Number.isFinite(tx)||!Number.isFinite(ty) || (dx*dx+dy*dy)<=900){ hit=it; idx=i; break; } } if(hit && idx>=0){ try{ g.items.splice(idx,1); }catch(_){} } /* [BUG FIX] 호스트는 상자 제거 + CHEST_CHOICE 페이즈 시작만. showMathScreen 호출하면 호스트 화면에도 수학 문제가 떠버림 */ const deadline=now()+20000; state.phaseParticipants=getExpectedChoiceParticipants(); broadcastPhaseSync(PHASES.CHEST_CHOICE, deadline,{ phaseParticipants: state.phaseParticipants.slice() }); setPhase(PHASES.CHEST_CHOICE,{deadline, participants: state.phaseParticipants.slice()}); }catch(_){} } return; } if(evt==='choice_request'){ if(iAmHost()){ const phaseReq=String(m.phase||''); const uiNow = isChoiceVisible(); /* guest 요청으로도 페이즈를 시작할 수 있어야 함 (host UI 표시 여부와 무관) */ if(inChoicePhase() && state.phase===phaseReq){ return; } const deadline = now() + (phaseReq===PHASES.CHEST_CHOICE ? 20000 : 12000); state.phaseParticipants=getExpectedChoiceParticipants(); broadcastPhaseSync(phaseReq, deadline,{ phaseParticipants: state.phaseParticipants.slice() }); setPhase(phaseReq,{deadline, participants: state.phaseParticipants.slice()}); } return; } if(evt==='remote_attack'){ const sid=String(m.from||m.sid||'');showRemoteBasicAttack(sid,m);if(iAmHost()&&sid!==mySid()){const rs=state.remoteStates[sid]||{};simulateRemoteAttackOnHost(rs,Object.assign({},m,{sid}));}return; } if(evt==='choice_done'){ const sid=String(m.from||m.sid||''); const ph=String(m.phase||''); if(!sid) return; if(ph && ph!==state.phase && !(state.phase===PHASES.PLAYING && (ph===PHASES.LEVEL_CHOICE||ph===PHASES.CHEST_CHOICE))) return; state.choiceDoneBySid = state.choiceDoneBySid||{}; state.choiceDoneBySid[sid]=!!m.ok; maybeFinishSharedChoice(); return; } if(evt==='choice_apply'){ return; } if(evt==='taunt_shield_pick'){ const sid=String(m.sid||m.from||''); if(sid){ state.tauntSid=sid; state.tauntChosen=true; } return; } if(evt==='game_over_all'){ try{ showGameOverThenQuit('game_over_all',m.stats); }catch(_){ try{ const g=G(); if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} setOverlay('팀 전멸 · 게임 오버'); } return; }
+  function handlePhaseSync(m){
+    if(iAmHost()) return;
+    const revision=Number(m.revision)||0;
+    if(revision<(state.phaseRevision||0)) return;
+    const phase=String(m.phase||''); if(!Object.values(PHASES).includes(phase))return;
+    if(typeof m.expectedHumans==='number')state.expectedHumans=Math.max(1,m.expectedHumans);
+    if(m.selectedBySid)state.selectedBySid=Object.assign({},m.selectedBySid);
+    if(phase===PHASES.CHAR_SELECT && state.phase!==PHASES.CHAR_SELECT && !openCharSelect()){setTimeout(()=>handlePhaseSync(m),120);return;}
+    refreshCharSelectLocks();
+    state.phaseRevision=revision;
+    const deadline=Number(m.deadline)||0;
+    if(phase===state.phase && deadline===state.phaseDeadline){if(Array.isArray(m.phaseParticipants)&&m.phaseParticipants.length)state.phaseParticipants=m.phaseParticipants.slice();return;}
+    setPhase(phase,{deadline,participants:m.phaseParticipants});
+  }
+  function handleMxEvent(m){ const id=String(m.id||''); if(id&&id===state.lastEventId) return; if(id) state.lastEventId=id; const evt=String(m.evt||''); if(evt==='boss_spawn' && !iAmHost()){ try{ if (G() && G().boss == null && typeof G().spawnBoss==='function') G().spawnBoss(); }catch(_){ } } if(evt==='char_conflict'){ const to=String(m.to||''); if(to && to!==(mySid()||'')) return; const c=String(m.character||''); if(state.localCharType && state.localCharType===c){ state.localCharChosen=false; state.localCharType=''; const me=mySid()||'self'; delete state.selectedBySid[me]; refreshCharSelectLocks(); setOverlay('같은 캐릭터 선택됨 · 다른 캐릭터를 골라주세요'); } return; } if(evt==='chest_touch'){ if(iAmHost() && state.phase===PHASES.PLAYING){ const g=G(),sid=String(m.from||''); const rs=state.remoteStates[sid]; if(!g||!rs||now()-rs.ts>2500)return; const idx=g.items.findIndex(it=>it.type==='chest'&&Math.hypot(it.x-rs.x,it.y-rs.y)<=48&&Math.hypot(it.x-Number(m.x),it.y-Number(m.y))<=30); if(idx>=0){ const [it]=g.items.splice(idx,1);g.showMathScreen(it.x,it.y); } } return; } if(evt==='choice_request'){return;} if(evt==='remote_attack'){ const sid=String(m.from||m.sid||'');showRemoteBasicAttack(sid,m);if(iAmHost()&&sid!==mySid()){const rs=state.remoteStates[sid]||{};simulateRemoteAttackOnHost(rs,Object.assign({},m,{sid}));}return; } if(evt==='choice_done'){ const sid=String(m.from||''); if(!iAmHost()||!inChoicePhase()||m.phase!==state.phase||m.token!==currentPhaseKey()||!getExpectedChoiceParticipants().includes(sid))return; state.choiceDoneBySid[sid]=!!m.ok; maybeFinishSharedChoice(); return; } if(evt==='choice_apply'){ return; } if(evt==='taunt_shield_pick'){ const sid=String(m.sid||m.from||''); if(sid){ state.tauntSid=sid; state.tauntChosen=true; } return; } if(evt==='game_over_all'){ try{ showGameOverThenQuit('game_over_all',m.stats); }catch(_){ try{ const g=G(); if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} setOverlay('팀 전멸 · 게임 오버'); } return; }
   }
   function handleMxMsg(msg){
     const m=(msg&&typeof msg==='object')?msg:{};
@@ -1266,7 +1264,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       const sid=String(m.sid||'');
       if(!sid) return;
       try{ state.peers.delete(sid); }catch(_){}
-      state.rosterSids=(state.rosterSids||[]).filter(x=>String(x)!==sid);
+      state.rosterSids=(state.rosterSids||[]).filter(x=>String(x)!==sid); (state.departedSids ||= new Set()).add(sid);
       try{ delete state.remoteStates[sid]; delete state.selectedBySid[sid]; delete state.choiceDoneBySid[sid]; }catch(_){}
       if(iAmHost()) maybeFinishSharedChoice();
       return;
@@ -1285,7 +1283,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       state.chat.append(m.nick||m.name||`유저-${(from||'').slice(0,4)}`, String(m.text||''), false);
       return;
     }
-    if(k==='phase_sync'||k==='mx_phase'){ dbgBump('in'); handlePhaseSync(m); return; }
+    if(k==='phase_sync'||k==='mx_phase'){ if(from===hostSid()||from==='server')handlePhaseSync(m); return; }
     if(k==='mx_event'){
       const evt=String(m.evt||'');
       if(evt==='combat_fx'){ if(!iAmHost()){if(Array.isArray(m.effects)){m.effects.slice(0,32).forEach((effect,i)=>pushSyncedCombatFx({id:String(m.id||'')+':'+i,effect}));}else pushSyncedCombatFx(m);}return; }
@@ -1377,12 +1375,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
         if(iAmHost()){
           const reqPulse=safeNum(m.choiceRequestPulse,0), prevReqPulse=safeNum(prev.choiceRequestPulse,0);
           const reqPhase=String(m.choiceRequestPhase||'');
-          if(reqPulse && reqPulse!==prevReqPulse && (reqPhase===PHASES.LEVEL_CHOICE || reqPhase===PHASES.CHEST_CHOICE) && !inChoicePhase() && reqPhase===PHASES.CHEST_CHOICE && (G()?.items||[]).some(it=>it.type==='chest'&&Math.hypot(it.x-nx,it.y-ny)<=48)){
-            const deadline=now() + (reqPhase===PHASES.CHEST_CHOICE ? 20000 : 12000);
-            state.phaseParticipants=getExpectedChoiceParticipants();
-            broadcastPhaseSync(reqPhase, deadline,{ phaseParticipants: state.phaseParticipants.slice() });
-            setPhase(reqPhase,{deadline, participants: state.phaseParticipants.slice()});
-          }
+
         }
         const rewardPulse=safeNum(m.rewardPulse,0), prevRewardPulse=safeNum(prev.rewardPulse,0);
         if(rewardPulse && rewardPulse!==prevRewardPulse){
@@ -1395,9 +1388,9 @@ function simulateRemoteAttackOnHost(rs, meta={}){
         if(iAmHost() && inChoicePhase()){
           const cPulseNow=safeNum(m.choicePulse,0), cPulsePrev=safeNum(prev.choicePulse,0);
           const cPhase=String(m.choicePhase||'');
-          if(cPulseNow && cPulseNow!==cPulsePrev && cPhase===String(state.phase||'') && String(m.choiceToken||'')===currentPhaseKey()){
+          if(cPulseNow && cPhase===String(state.phase||'') && String(m.choiceToken||'')===currentPhaseKey()){
             state.choiceDoneBySid = state.choiceDoneBySid||{};
-            state.choiceDoneBySid[from]=true;
+            if(getExpectedChoiceParticipants().includes(from))state.choiceDoneBySid[from]=m.choiceOk!==false;
             maybeFinishSharedChoice();
           }
         }
@@ -1415,8 +1408,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     }
     if(k==='world'||k==='mx_world'){
       dbgBump('in'); dbgBump('worldIn');
-      state.worldSnap=m;
-      if(!iAmHost()) applyWorldSnapshotToGuest(m);
+      if(!iAmHost()&&(from===hostSid()||from==='server')&&safeNum(m.seq,0)>safeNum(state.lastWorldSeq,0)){state.worldSnap=m;applyWorldSnapshotToGuest(m);}
       return;
     }
   }
@@ -1427,10 +1419,9 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       const oa = pl.attack.bind(pl);
       pl.attack = function(target){
         const t0 = Date.now();
-        const beforeAtk=this.lastAtk;
         const ret = oa.apply(this, arguments);
-        if(!target || this.lastAtk===beforeAtk)return ret;
-        this.__mxActualAttackPulse=this.lastAtk;
+        if(!target || iAmHost() || state.phase!==PHASES.PLAYING)return ret;
+        this.__mxActualAttackPulse=Math.max(t0,safeNum(this.__mxActualAttackPulse,0)+1);
         try{
           if((window.location.search||'').includes('embed=1') && !inChoicePhase()){
             const ctype = String((this.design&&this.design.type)||state.localCharType||'');
@@ -1462,26 +1453,19 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     if(!pl.__mxDrawWrapped&&typeof pl.draw==='function'){ const od=pl.draw.bind(pl); pl.draw=function(){ const selectingNow = !!this.__mxInvuln && (state.choiceType==='레벨업' || state.choiceType==='보물' || !!isChoiceVisible()); if(selectingNow && window.ctx){ try{ window.ctx.save(); window.ctx.globalAlpha = 0.48; const r=od(); window.ctx.restore(); return r; }catch(_){ try{ window.ctx.restore(); }catch(__){} } } return od(); }; pl.__mxDrawWrapped=true; }
   }catch(_){} }
   function wrapGameHooks(){ const g=G(); if(!g){ ensurePlayerSafetyWrap(); ensureLocalAttackSendWrap(); return; } if(g.__mxNetWrapped){ ensurePlayerSafetyWrap(); ensureLocalAttackSendWrap(); return; } g.__mxNetWrapped=true;
-  // 원본 onclick이 실행된 후 bridge 동기화를 위한 hook 설치
-  window.__mxOnLevelPick = (upName)=>{
-    try{
-      const key = detectLevelChoiceKey({dataset:{upgradeId:upName},textContent:upName});
-      if(key){ ensureLocalChoiceApplied('level',key); showLocalRewardFx(key); try{ state.__mxRewardPulse=(safeNum(state.__mxRewardPulse,0)+1)|0; state.__mxRewardKind='level'; state.__mxRewardKey=String(key); }catch(_){} }
-      /* [BUG FIX] queueLocalChoiceCommit으로 타이밍 이슈 보완: broadcastPhaseSync 수신 전 클릭 시에도 choice_done 발송 */
-      try{ queueLocalChoiceCommit('level'); }catch(_){}
-      if(inChoicePhase()){ try{ markChoiceDoneLocal(true); }catch(_){} }
-      else{ setTimeout(()=>{ try{ flushPendingLocalChoiceCommit(); }catch(_){} }, 800); }
-    }catch(_){}
-  };
-  window.__mxOnItemPick = (itemId)=>{
-    try{
-      if(itemId){ ensureLocalChoiceApplied('item',itemId); showLocalRewardFx(itemId); try{ state.__mxRewardPulse=(safeNum(state.__mxRewardPulse,0)+1)|0; state.__mxRewardKind='item'; state.__mxRewardKey=String(itemId); }catch(_){} }
-      /* [BUG FIX] queueLocalChoiceCommit으로 타이밍 이슈 보완 */
-      try{ queueLocalChoiceCommit('item'); }catch(_){}
-      if(inChoicePhase()){ try{ markChoiceDoneLocal(true); }catch(_){} }
-      else{ setTimeout(()=>{ try{ flushPendingLocalChoiceCommit(); }catch(_){} }, 800); }
-    }catch(_){}
-  };
+  window.__mxCanPick = kind => !localChoiceFinished() && (kind==='level'?state.phase===PHASES.LEVEL_CHOICE:state.phase===PHASES.CHEST_CHOICE && state.__mxChestMathSolved);
+  function finishReward(kind,key){
+    if(!window.__mxCanPick(kind))return;
+    ensureLocalChoiceApplied(kind,key);
+    showLocalRewardFx(key);
+    state.__mxRewardPulse=(safeNum(state.__mxRewardPulse,0)+1)|0;
+    state.__mxRewardKind=kind;state.__mxRewardKey=String(key);
+    hideChoiceScreens();pauseGame(true);
+    markChoiceDoneLocal(true);
+    if(inChoicePhase())setOverlay('다른 플레이어 선택 대기');
+  }
+  window.__mxOnLevelPick = key => finishReward('level',key);
+  window.__mxOnItemPick = key => finishReward('item',key);
   const origSelect=g.selectChar?.bind(g); const origStart=g.start?.bind(g); const origUpdate=g.update?.bind(g); const origLoop=g.loop?.bind(g); const origShowLevel=g.showLevelUp?.bind(g); const origShowMath=g.showMathScreen?.bind(g); const origShowItem=g.showItemScreen?.bind(g); const origCloseMath=g.closeMath?.bind(g); const origSpawnBoss=g.spawnBoss?.bind(g); const origCheckBossSpawn=g.checkBossSpawn?.bind(g);
     if(origStart){ g.start=function(){ const r=origStart(); if(state.phase!==PHASES.PLAYING) pauseGame(true); try{ applyCoopScaling(); }catch(_){ } return r; }; }
     if(typeof g.textParticle==='function' && !g.__mxCriticalTextWrapped){
@@ -1521,7 +1505,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     }
     const origShowCharSelect=g.showCharSelect?.bind(g); if(origShowCharSelect && !g.__mxShowCharSelectWrapped){ g.__mxShowCharSelectWrapped=true; g.showCharSelect=function(){ const r=origShowCharSelect(); try{ const grid=document.getElementById('charSelectGrid'); const arr=Array.isArray(window.CHAR_DESIGNS)?window.CHAR_DESIGNS:[]; Array.from(grid?.children||[]).forEach((el,idx)=>{ if(el&&el.dataset) el.dataset.charType=String(arr[idx]?.type||''); }); refreshCharSelectLocks(); }catch(_){ } return r; }; }
     if(origSelect){ g.selectChar=function(type){ const t=String(type||''); if(isCharTakenByOther(t)){ setOverlay('이미 다른 플레이어가 선택한 캐릭터입니다'); refreshCharSelectLocks(); return; } const sid=mySid()||'self'; state.localCharChosen=true; state.localCharType=t; state.selectedBySid[sid]=state.localCharType; refreshCharSelectLocks(); /* [FIX] 캐릭터 선택 시 스탯 초기화 제거 - 레벨업/아이템 선택 결과는 게임 종료까지 누적 유지 */ const r=origSelect(type); pauseGame(true); send('char_selected',{ character: state.localCharType }); if(iAmHost()) finalizeCharSelect(false); else setOverlay(`다른 플레이어 캐릭터 선택 대기 · ${Math.max(0,activeCount()-selectedCount())}명`); return r; }; }
-    if(origUpdate){ g.update=function(){ const pl=g&&g.player; const lock=isLocalChoiceLock(); const sx=lock&&pl?safeNum(pl.x):0, sy=lock&&pl?safeNum(pl.y):0; const savedPaused=g.paused; if(lock) g.paused=true; if(iAmHost()){ try{ hostRetargetAndBuffEnemies(g); }catch(_){} } if(!iAmHost() && state.phase!==PHASES.PLAYING) g.paused=true; const r=origUpdate(); if(iAmHost()){ try{ hostRetargetAndBuffEnemies(g); }catch(_){} } if(lock&&pl){ try{ pl.x=sx; pl.y=sy; if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; }catch(_){} } if(lock){ g.paused=savedPaused||true; }  return r; }; }
+    if(origUpdate){ g.update=function(){ const pl=g&&g.player; const lock=isLocalChoiceLock(); const sx=lock&&pl?safeNum(pl.x):0, sy=lock&&pl?safeNum(pl.y):0; const savedPaused=g.paused; if(lock) g.paused=true; if(iAmHost()&&!g.paused){ try{ hostRetargetAndBuffEnemies(g); }catch(_){} } if(!iAmHost() && state.phase!==PHASES.PLAYING) g.paused=true; const r=origUpdate(); if(lock&&pl){ try{ pl.x=sx; pl.y=sy; if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; }catch(_){} } if(lock){ g.paused=savedPaused||true; }  return r; }; }
     if(!g.__mxAuthoritativeWrapped){
       g.__mxAuthoritativeWrapped = true;
       const noBossSpawn = function(){ return; };
@@ -1574,17 +1558,33 @@ function simulateRemoteAttackOnHost(rs, meta={}){
             }
           }
         }
+        if(iAmHost()&&state.phase===PHASES.PLAYING&&!g.paused&&now()-(state.lastHostMaintenance||0)>=100){state.lastHostMaintenance=now();hostRetargetAndBuffEnemies(g);}
         return origLoop2(timestamp);
       }; }
     }
-    if(origShowLevel){ g.showLevelUp=function(){ if(inChoicePhase() && localChoiceFinished() && !state.__mxForceChoiceUi){ setOverlay('다른 플레이어 선택 대기'); try{ g.paused=true; }catch(_){} return; } if(state.phase===PHASES.LEVEL_CHOICE && (isChoiceVisible()||state.selecting) && !state.__mxForceChoiceUi) return; if(inChoicePhase() && state.phase!==PHASES.LEVEL_CHOICE && !state.__mxForceChoiceUi) return; /* [BUG FIX] 게스트도 레벨업 화면을 직접 표시해야 스탯이 로컬에서 적용됨. choice_request만 보내고 return하면 카드 onclick이 래핑되지 않아 적용 불가 */ if(!iAmHost() && !state.__mxForceChoiceUi){ try{ state.__mxChoiceRequestPhase=PHASES.LEVEL_CHOICE; state.__mxChoiceRequestPulse=(safeNum(state.__mxChoiceRequestPulse,0)+1)|0; }catch(_){} /* 기존 mx_state relay로 호스트에 요청; 게스트도 계속 진행하여 레벨업 화면 표시 */ } const r=origShowLevel(); try{ const root=document.getElementById('levelUpScreen'); try{ if(root && !localChoiceFinished()){ delete root.dataset.mxSelectedLocked; } }catch(_){} const cards=[...document.querySelectorAll('#upgrades .upgradeCard')]; try{ if(root && !root.__mxChoiceClickCap){ root.addEventListener('click', ()=>{ try{ if(state.phase===PHASES.LEVEL_CHOICE){ queueLocalChoiceCommit('level'); setTimeout(()=>flushPendingLocalChoiceCommit(),0); } }catch(_){} }, true); root.__mxChoiceClickCap=1; } }catch(_){} cards.forEach(card=>{ try{ delete card.dataset.mxPicked; }catch(_){} if(card.dataset.mxWrapped==='1') return; card.dataset.mxWrapped='1'; const oc=card.onclick; card.onclick=(ev)=>{ if(card.dataset.mxPicked==='1') return; card.dataset.mxPicked='1'; try{ markChoiceUiPicked(root,card); }catch(_){} /* 원본 onclick 항상 실행 → 스탯 적용 보장 */ try{ if(typeof oc==='function') oc.call(card,ev); }catch(_){} /* 멀티동기화만 처리 */ /* [BUG FIX] choice_apply+markChoiceDoneLocal은 __mxOnLevelPick 콜백이 처리 → 여기서 중복 발송 제거 */ if(inChoicePhase()){ try{ root?.classList.remove('hidden'); }catch(_){} try{ g.paused=true; }catch(_){} const _pk=currentPhaseKey(); setTimeout(()=>{ if(!inChoicePhase()||currentPhaseKey()!==_pk) return; try{ root?.classList.remove('hidden'); }catch(_){} try{ g.paused=true; }catch(_){} },0); setOverlay('다른 플레이어 선택 대기'); } }; }); }catch(_){} if(iAmHost() && !state.__mxForceChoiceUi && state.phase!==PHASES.LEVEL_CHOICE){ const deadline=now()+12000; state.phaseParticipants=getExpectedChoiceParticipants(); broadcastPhaseSync(PHASES.LEVEL_CHOICE, deadline,{ phaseParticipants: state.phaseParticipants.slice() }); setPhase(PHASES.LEVEL_CHOICE,{deadline, participants: state.phaseParticipants.slice()}); } state.__mxChoiceUiOpened = state.__mxChoiceUiOpened || !!isChoiceVisible(); return r; }; }
-    if(origShowMath){ g.showMathScreen=function(x,y){ if(state.phase===PHASES.CHEST_CHOICE && (isChoiceVisible()||state.selecting) && !state.__mxForceChoiceUi) return; if(!iAmHost() && !state.__mxForceChoiceUi){ /* [BUG FIX] 게스트도 수학 문제를 직접 로컬에서 표시해야 함. 상자 제거만 호스트에 요청 */ sendEvent('chest_touch',{ x:safeNum(x,0), y:safeNum(y,0) }); /* 게스트도 수학 화면 직접 표시 */ try{ state.__mxChestAbortedLocal=false; state.__mxChestMathSolved=false; }catch(_){} const r=origShowMath(x,y); state.__mxChoiceUiOpened = state.__mxChoiceUiOpened || !!isChoiceVisible(); return r; } try{ state.__mxChestAbortedLocal=false; }catch(_){} const r=origShowMath(x,y); if(iAmHost() && !state.__mxForceChoiceUi && state.phase!==PHASES.CHEST_CHOICE){ const deadline=now()+20000; state.phaseParticipants=getExpectedChoiceParticipants(); broadcastPhaseSync(PHASES.CHEST_CHOICE, deadline,{ phaseParticipants: state.phaseParticipants.slice() }); setPhase(PHASES.CHEST_CHOICE,{deadline, participants: state.phaseParticipants.slice()}); } state.__mxChoiceUiOpened = state.__mxChoiceUiOpened || !!isChoiceVisible(); return r; }; }
+    function beginSharedChoice(phase){
+      if(!iAmHost()||state.phase!==PHASES.PLAYING)return;
+      const deadline=now()+(phase===PHASES.LEVEL_CHOICE?12000:20000);
+      state.phaseParticipants=getExpectedChoiceParticipants();
+      broadcastPhaseSync(phase,deadline,{phaseParticipants:state.phaseParticipants.slice()});
+      setPhase(phase,{deadline,participants:state.phaseParticipants.slice()});
+    }
+    if(origShowLevel)g.showLevelUp=function(){
+      if(state.__mxForceChoiceUi){if(!localChoiceFinished()&&!isChoiceVisible())return origShowLevel();return;}
+      beginSharedChoice(PHASES.LEVEL_CHOICE);
+    };
+    if(origShowMath)g.showMathScreen=function(x,y){
+      if(state.__mxForceChoiceUi){if(!localChoiceFinished()&&!isChoiceVisible())return origShowMath(x,y);return;}
+      if(state.phase!==PHASES.PLAYING)return;
+      if(iAmHost())beginSharedChoice(PHASES.CHEST_CHOICE);
+      else if(now()-(state.lastChestRequestAt||0)>400){state.lastChestRequestAt=now();sendEvent('chest_touch',{x,y});}
+    };
     const origCheckMath = g.checkMathAnswer?.bind(g);
     if(origCheckMath && !g.__mxCheckMathWrapped){
       g.__mxCheckMathWrapped=true;
       g.checkMathAnswer=function(){
         try{
-          const val = parseInt(document.getElementById('mathAnswer')?.value);
+          const raw=String(document.getElementById('mathAnswer')?.value||'').trim(); const val=/^-?\d+$/.test(raw)?Number(raw):NaN;
           const ans = safeNum(g.currentProblem?.answer, NaN);
           const correct = Number.isFinite(ans) && val===ans;
           if(state.phase===PHASES.CHEST_CHOICE){
@@ -1610,8 +1610,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
             if(!state.__mxChestMathSolved){
               state.__mxChestAbortedLocal=true;
               markChoiceDoneLocal(false);
-              setSelecting(true,'보물');
-              setOverlay('다른 플레이어 선택 대기');
+              if(inChoicePhase()){setSelecting(true,'보물');setOverlay('다른 플레이어 선택 대기');}
               document.getElementById('itemScreen')?.classList.add('hidden');
             }
             // 정답이면 이어지는 showItemScreen 흐름을 그대로 유지한다.
@@ -1620,16 +1619,18 @@ function simulateRemoteAttackOnHost(rs, meta={}){
         return r;
       };
     }
-    if(origShowItem){ g.showItemScreen=function(){ if(inChoicePhase() && localChoiceFinished() && !state.__mxForceChoiceUi){ setOverlay('다른 플레이어 선택 대기'); try{ g.paused=true; }catch(_){} return; } // [FIX] 이미 itemScreen 열려있어도 return 하지 않고 카드 래핑 진행
-  if(state.phase===PHASES.CHEST_CHOICE && isChoiceVisible()==='itemScreen' && !state.__mxForceChoiceUi){ try{ state.__mxChestMathSolved=true; }catch(_){} /* return 제거 - 카드 래핑 계속 진행 */ } /* [BUG FIX] 게스트가 수학 풀고 나서 직접 아이템 화면을 열어야 함. choice_request는 보내되 return하지 않고 계속 진행 */ if(!iAmHost() && !state.__mxForceChoiceUi){ try{ state.__mxChoiceRequestPhase=PHASES.CHEST_CHOICE; state.__mxChoiceRequestPulse=(safeNum(state.__mxChoiceRequestPulse,0)+1)|0; }catch(_){} /* 기존 mx_state relay로 호스트에 요청; 게스트도 아이템 화면 직접 표시 */ } const r=origShowItem(); try{ const root=document.getElementById('itemScreen'); try{ if(root && !localChoiceFinished()){ delete root.dataset.mxSelectedLocked; } }catch(_){} const cards=[...document.querySelectorAll('#items .upgradeCard')]; try{ if(root && !root.__mxChoiceClickCap){ root.addEventListener('click', ()=>{ try{ if(state.phase===PHASES.CHEST_CHOICE){ queueLocalChoiceCommit('item'); setTimeout(()=>flushPendingLocalChoiceCommit(),0); } }catch(_){} }, true); root.__mxChoiceClickCap=1; } }catch(_){} cards.forEach(card=>{ try{ delete card.dataset.mxPicked; delete card.dataset.mxWrapped; }catch(_){} if(card.dataset.mxWrapped==='1') return; card.dataset.mxWrapped='1'; const oc=card.onclick; card.onclick=(ev)=>{ if(card.dataset.mxPicked==='1') return; card.dataset.mxPicked='1'; try{ markChoiceUiPicked(root,card); }catch(_){} /* 원본 onclick 항상 실행 → 스탯/이펙트 적용 보장 */ try{ if(typeof oc==='function') oc.call(card,ev); }catch(_){} /* 멀티동기화만 처리 */ /* [BUG FIX] choice_apply+markChoiceDoneLocal은 __mxOnItemPick 콜백이 처리 → 여기서 중복 발송 제거 */ if(inChoicePhase()){ try{ root?.classList.remove('hidden'); }catch(_){} try{ g.paused=true; }catch(_){} const _pk=currentPhaseKey(); setTimeout(()=>{ if(!inChoicePhase()||currentPhaseKey()!==_pk) return; try{ root?.classList.remove('hidden'); }catch(_){} try{ g.paused=true; }catch(_){} },0); setOverlay('다른 플레이어 선택 대기'); } }; }); }catch(_){} try{ maybeInjectTauntShieldCard(); }catch(_){} try{ if(state.phase===PHASES.CHEST_CHOICE){ state.__mxChestMathSolved = true; } }catch(_){} if(iAmHost() && !state.__mxForceChoiceUi && state.phase!==PHASES.CHEST_CHOICE){ const deadline=now()+20000; state.phaseParticipants=getExpectedChoiceParticipants(); broadcastPhaseSync(PHASES.CHEST_CHOICE, deadline,{ phaseParticipants: state.phaseParticipants.slice() }); setPhase(PHASES.CHEST_CHOICE,{deadline, participants: state.phaseParticipants.slice()}); state.__mxChestMathSolved=true; /* [FIX v26] setPhase(CHEST_CHOICE)가 __mxChestMathSolved를 false로 리셋하므로 복원. 미복원 시 ticker가 200ms마다 markChoiceDoneLocal(false) 호출 → 아이템창 즉시 닫힘/멈춤. */ } state.__mxChoiceUiOpened = state.__mxChoiceUiOpened || !!isChoiceVisible(); return r; }; }
-    try{ const PlayerCtor=getGlobalCtor('Player') || window.Player; if(PlayerCtor&&PlayerCtor.prototype && !PlayerCtor.prototype.__mxRemoteAttackHooked){ const _oa=PlayerCtor.prototype.attack; if(typeof _oa==='function'){ PlayerCtor.prototype.attack=function(target){ const before=getLocalAttackPulse(this); const previous=this.lastAtk; const r=_oa.apply(this, arguments); if(target && this.lastAtk!==previous) this.__mxActualAttackPulse=this.lastAtk; try{ if(target && this.lastAtk!==previous && (window.location.search||'').includes('embed=1') && !inChoicePhase()){ const pulse = getLocalAttackPulse(this) || Date.now(); if(pulse !== safeNum(state.lastAttackPulseSent,0)){ state.lastAttackPulseSent = pulse; sendEvent('remote_attack',{ sid:(mySid()||''), x:Math.round(safeNum(this.x)), y:Math.round(safeNum(this.y)), tx:Math.round(safeNum(target&&target.x, NaN)), ty:Math.round(safeNum(target&&target.y, NaN)), damage:safeNum(this.damage,0), range:safeNum(this.range,0), atkSpeed:safeNum(this.atkSpeed,0), crit:safeNum(this.crit,0), multishot:safeNum(this.multishot,0), pierce:safeNum(this.pierce,0), poison:!!this.poison, poisonDmg:safeNum(this.poisonDmg,0), freeze:!!this.freeze, explode:!!this.explode, lightning:safeNum(this.lightning,0), meteorChance:safeNum(this.meteorChance,0), meteorDmg:safeNum(this.meteorDmg,0), spinBlade:!!this.spinBlade, spinDmgMultiplier:safeNum(this.spinDmgMultiplier,1), shield:!!this.shield, shieldHp:safeNum(this.shieldHp,0), itemLevels:Object.assign({}, this.itemLevels||{}), charType:String((this.design&&this.design.type)||state.localCharType||''), pulse }); } } }catch(_){} return r; }; } PlayerCtor.prototype.__mxRemoteAttackHooked=true; } }catch(_){}
+    if(origShowItem)g.showItemScreen=function(){
+      if(state.phase!==PHASES.CHEST_CHOICE||localChoiceFinished()||!state.__mxChestMathSolved)return;
+      if(isChoiceVisible()==='itemScreen')return;
+      const r=origShowItem();try{maybeInjectTauntShieldCard();}catch(_){}return r;
+    };
     if(typeof g.processRangedEffectQueue==='function' && !g.__mxRangedFreezeWrapped){ const _prq=g.processRangedEffectQueue.bind(g); g.processRangedEffectQueue=function(){ if(state.phase===PHASES.LEVEL_CHOICE || state.phase===PHASES.CHEST_CHOICE) return; return _prq(); }; g.__mxRangedFreezeWrapped=true; }
     if(origCheckBossSpawn){ g.checkBossSpawn=function(){ if(!iAmHost()) return; return origCheckBossSpawn(); }; }
     if(origSpawnBoss){ g.spawnBoss=function(){ const r=origSpawnBoss(); try{ if (g.boss){ g.boss.x = Math.round((window.MAP_WIDTH||2000)/2); g.boss.y = Math.round((window.MAP_HEIGHT||2000)/2); if (Array.isArray(g.enemies)){ const be = g.enemies.find(e=>e&&e.isBoss); if (be){ be.x=g.boss.x; be.y=g.boss.y; } } } }catch(_){ } if(iAmHost()) sendEvent('boss_spawn',{ stage:safeNum(g.stage,1) }); return r; };
     }
     ensurePlayerSafetyWrap();
     ensureLocalAttackSendWrap();
-    try{ const PlayerCtor2=getGlobalCtor('Player') || window.Player; if(PlayerCtor2&&PlayerCtor2.prototype&&!PlayerCtor2.prototype.__mxHostHitOwnerPatched){ const odd=PlayerCtor2.prototype.dealDamage; if(typeof odd==='function'){ PlayerCtor2.prototype.dealDamage=function(enemy,dmg){ try{ if(iAmHost() && enemy){ enemy.__mxLastHitSid = mySid()||'self'; enemy.__mxLastHitAt = now(); } }catch(_){} return odd.apply(this, arguments); }; } PlayerCtor2.prototype.__mxHostHitOwnerPatched=true; } }catch(_){}
+    try{ const PlayerCtor2=getGlobalCtor('Player') || window.Player; if(PlayerCtor2&&PlayerCtor2.prototype&&!PlayerCtor2.prototype.__mxHostHitOwnerPatched){ const odd=PlayerCtor2.prototype.dealDamage; if(typeof odd==='function'){ PlayerCtor2.prototype.dealDamage=function(enemy,dmg){ if(!iAmHost()&&enemy?.__mxGhost)return; try{ if(iAmHost() && enemy){ enemy.__mxLastHitSid = this.__mxOwnerSid || mySid()||'self'; enemy.__mxLastHitAt = now(); } }catch(_){} return odd.apply(this, arguments); }; } PlayerCtor2.prototype.__mxHostHitOwnerPatched=true; } }catch(_){}
   }
   function applyCoopScaling(){ const g=G(); if(!g) return; const pc=Math.max(1,Math.min(4,Number(state.startPayload?.playerCount||state.expectedHumans||1))); const enemyMul = 1 + (pc-1)*0.45; const hpMul = 1 + (pc-1)*0.35; window.__mxCoopBalance = { playerCount:pc, enemyMul, hpMul }; try{ window.MAX_ENEMIES = Math.max(window.MAX_ENEMIES||0, Math.round((window.MAX_ENEMIES||24) * enemyMul)); }catch(_){ }
   }
@@ -1706,19 +1707,19 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       multishot: safeNum(p.multishot,0), pierce: safeNum(p.pierce,0), poison: !!p.poison, poisonDmg: safeNum(p.poisonDmg,0), freeze: !!p.freeze, explode: !!p.explode, lightning: safeNum(p.lightning,0), meteorChance: safeNum(p.meteorChance,0), meteorDmg: safeNum(p.meteorDmg,0), spinBlade: !!p.spinBlade, spinDmgMultiplier: safeNum(p.spinDmgMultiplier,1), shield: !!p.shield, shieldHp: safeNum(p.shieldHp,0), itemLevels: Object.assign({}, p.itemLevels||{}), skillLevels: Object.assign({}, p.skillLevels||{}),
       attacking: !!p.isAttacking, attackPulse: getLocalAttackPulse(p),
       attackAimX: Math.round(safeNum(state.__mxLastAttackAim&&state.__mxLastAttackAim.x, p.x)), attackAimY: Math.round(safeNum(state.__mxLastAttackAim&&state.__mxLastAttackAim.y, p.y)),
-      choiceToken:String(state.__mxChoiceToken||''), choicePhase: String(state.__mxChoicePhase||''), choicePulse: safeNum(state.__mxChoicePulse,0),
+      choiceOk:state.__mxChoiceOk!==false, choiceToken:String(state.__mxChoiceToken||''), choicePhase: String(state.__mxChoicePhase||''), choicePulse: safeNum(state.__mxChoicePulse,0),
       choiceRequestPhase: String(state.__mxChoiceRequestPhase||''), choiceRequestPulse: safeNum(state.__mxChoiceRequestPulse,0),
       rewardPulse: safeNum(state.__mxRewardPulse,0), rewardKind: String(state.__mxRewardKind||''), rewardKey: String(state.__mxRewardKey||'')
     });
   }
   function hostChestTouchFallback(){
     try{
-      if(!iAmHost() || inChoicePhase()) return;
-      const g=G(); if(!g || !Array.isArray(g.items) || !g.player) return;
+      if(!iAmHost() || state.phase!==PHASES.PLAYING) return;
+      const g=G(); if(!g || g.paused || !Array.isArray(g.items) || !g.player) return;
       const players=[{sid:mySid()||'self', x:safeNum(g.player.x), y:safeNum(g.player.y)}];
-      for(const [sid,rs] of Object.entries(state.remoteStates||{})){ if(!rs) continue; if((now()-safeNum(rs.ts,0))>2500) continue; players.push({sid,x:safeNum(rs.x),y:safeNum(rs.y)}); }
-      for(let i=0;i<g.items.length;i++){ const it=g.items[i]; if(!it||String(it.type||'')!=='chest') continue;
-        for(const pl of players){ const dx=safeNum(it.x)-safeNum(pl.x), dy=safeNum(it.y)-safeNum(pl.y); if(dx*dx+dy*dy<=32*32){ try{ g.items.splice(i,1); }catch(_){} try{ if(typeof g.showMathScreen==='function') g.showMathScreen(safeNum(it.x,0), safeNum(it.y,0)); }catch(_){} return; } }
+      for(const [sid,rs] of Object.entries(state.remoteStates||{})){ if(!rs || safeNum(rs.hp,0)<=0) continue; if((now()-safeNum(rs.ts,0))>2500) continue; players.push({sid,x:safeNum(rs.x),y:safeNum(rs.y)}); }
+      for(let i=0;i<g.items.length;i++){ const it=g.items[i]; if(!it||!['chest','exp'].includes(String(it.type||''))) continue;
+        for(const pl of players){ const dx=safeNum(it.x)-safeNum(pl.x), dy=safeNum(it.y)-safeNum(pl.y); if(dx*dx+dy*dy<=32*32){ try{ g.items.splice(i,1); }catch(_){} try{ if(it.type==='exp')g.player.gainExp(Math.max(0,safeNum(it.value,0))); else if(typeof g.showMathScreen==='function') g.showMathScreen(safeNum(it.x,0), safeNum(it.y,0)); }catch(_){} return; } }
       }
     }catch(_){}
   }
@@ -1730,18 +1731,6 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     sendWorld(snap);
   }
   function onBridgeInit(d){ state.init=d; state.localSid=String(d.sessionId||d.mySessionId||d.mySid||''); state.expectedHumans=Math.max(1, Number(d.humanCount||d.expectedHumans||1)); state.hostSid=String(d.hostSessionId||''); state.isHost=!!d.isHost || (state.localSid && state.localSid===state.hostSid); markPeer(state.localSid||'self'); ensureUi(); send('hello',{}); setTimeout(()=>send('hello',{}),500); maybeStartSequence(); }
-  document.addEventListener('click', (e)=>{ try{
-    const t=e.target && e.target.closest ? e.target.closest('.upgradeCard,.option,.card,button') : null; if(!t) return;
-    const g=G();
-    if(state.phase===PHASES.LEVEL_CHOICE && t.closest('#levelUpScreen')){
-      try{ markChoiceUiPicked(document.getElementById('levelUpScreen'), t.closest('.upgradeCard,.option,.card,button')); }catch(_){}
-      const _mxPk = currentPhaseKey(); setTimeout(()=>{ if(!inChoicePhase() || currentPhaseKey()!==_mxPk) return; try{ document.getElementById('levelUpScreen')?.classList.remove('hidden'); if(g) g.paused=true; }catch(_){} markChoiceDoneLocal(true); },0);
-    }
-    if(state.phase===PHASES.CHEST_CHOICE && t.closest('#itemScreen')){
-      try{ markChoiceUiPicked(document.getElementById('itemScreen'), t.closest('.upgradeCard,.option,.card,button')); }catch(_){}
-      const _mxPk = currentPhaseKey(); setTimeout(()=>{ if(!inChoicePhase() || currentPhaseKey()!==_mxPk) return; try{ document.getElementById('itemScreen')?.classList.remove('hidden'); if(g) g.paused=true; }catch(_){} markChoiceDoneLocal(true); },0);
-    }
-  }catch(_){} }, true);
   function onGameStart(payload){ state.startPayload=payload||{}; try{ post({ type:'mx_game_start_ack' }); }catch(_){ } installEmbedStartLock(); forceEmbedScreens(); state.expectedHumans=Math.max(1, Number(payload?.playerCount || state.expectedHumans || 1)); state.rosterSids=Array.isArray(payload?.roster)?payload.roster.map(r=>String(r?.sid||'')).filter(Boolean):[]; state.hostSid = state.hostSid || (state.rosterSids[0]||''); state.isHost = state.isHost || (mySid() && mySid()===state.hostSid); applyDifficulty(payload?.difficulty||1); maybeStartSequence(); }
   function stopAllAudio(){
     try{
@@ -1826,18 +1815,10 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       return oGE.call(this,v);
     }; } PlayerCtor.prototype.__mxBridgeGuardPatched=true; } }catch(_){} }
   function raf(){ if(state.ending)return;try{ updateRemoteRenderTracks(); if(now()-safeNum(state.lastMaintenanceAt,0)>100){state.lastMaintenanceAt=now();forceEmbedScreens();patchGlobalCombatGuards();if(ensureGlobalsReady())wrapGameHooks();}
-const choiceId=isChoiceVisible(); if(choiceId==='itemScreen'){ try{ maybeInjectTauntShieldCard(); }catch(_){} } if(choiceId && state.phase!==PHASES.CHAR_SELECT){ if(!state.selecting || (state.choiceType!==choiceLabelById(choiceId))){ setSelecting(true, choiceLabelById(choiceId)); } } else if(state.selecting && state.phase!==PHASES.CHAR_SELECT && !choiceId){ try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit(); pauseGame(true); } else { setSelecting(false,''); } } const cutoff=now()-6000; for(const [sid,st] of Object.entries(state.remoteStates)){ if(!st||(st.ts||0)<cutoff) delete state.remoteStates[sid]; } if(!iAmHost() && state.phase===PHASES.PLAYING && state.worldGhost && (now()-safeNum(state.lastWorldAppliedAt,0)>1200)){ setOverlay('호스트 월드 동기화 지연…'); } else if(state.phase===PHASES.PLAYING && !state.selecting){ setOverlay(''); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} } try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit(); if(localChoiceFinished() && (now()-safeNum(state.lastChoiceAckSentAt,0))>700){ try{ markChoiceDoneLocal(!!((state.choiceDoneBySid||{})[(mySid()||'')])); }catch(_){} } if(localPickedCardInVisibleChoice() && !localChoiceFinished()){ try{ markChoiceDoneLocal(true); setOverlay('다른 플레이어 선택 대기'); }catch(_){} } pauseGame(true); const blockChestReopen = (state.phase===PHASES.CHEST_CHOICE && state.__mxChestAbortedLocal); if(!isChoiceVisible() && !localChoiceFinished() && !blockChestReopen) { try{ forceOpenChoiceUiForPhase(); }catch(_){} } } if(state.selecting){ try{ const g=G(); const pl=g&&g.player; const lp=state.selectLockPos; if(pl&&lp){ pl.x=safeNum(lp.x); pl.y=safeNum(lp.y); if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; } }catch(_){} } try{ if(iAmHost() && state.phase===PHASES.PLAYING){ hostChestTouchFallback(); } }catch(_){} try{ if(iAmHost() && inChoicePhase() && safeNum(state.phaseDeadline,0)>0 && now()>=safeNum(state.phaseDeadline,0)+500){ const parts=getExpectedChoiceParticipants(); for(const sid of parts){ if(!Object.prototype.hasOwnProperty.call(state.choiceDoneBySid||{}, sid)) state.choiceDoneBySid[sid]=false; } maybeFinishSharedChoice(); if(inChoicePhase() && now()>=safeNum(state.phaseDeadline,0)+2000){ endChoicePhase(); } } }catch(_){} drawRemoteLabels(); }catch(_){ } requestAnimationFrame(raf); } requestAnimationFrame(raf);
+const choiceId=isChoiceVisible(); if(choiceId==='itemScreen'){ try{ maybeInjectTauntShieldCard(); }catch(_){} } if(choiceId && state.phase!==PHASES.CHAR_SELECT){ if(!state.selecting || (state.choiceType!==choiceLabelById(choiceId))){ setSelecting(true, choiceLabelById(choiceId)); } } else if(state.selecting && state.phase!==PHASES.CHAR_SELECT && !choiceId){ try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit(); pauseGame(true); } else { setSelecting(false,''); } } const cutoff=now()-6000; for(const [sid,st] of Object.entries(state.remoteStates)){ if(!st||(st.ts||0)<cutoff) delete state.remoteStates[sid]; } if(!iAmHost() && state.phase===PHASES.PLAYING && state.worldGhost && (now()-safeNum(state.lastWorldAppliedAt,0)>1200)){ setOverlay('호스트 월드 동기화 지연…'); } else if(state.phase===PHASES.PLAYING && !state.selecting){ setOverlay(''); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} } try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit();   pauseGame(true); const blockChestReopen = (state.phase===PHASES.CHEST_CHOICE && state.__mxChestAbortedLocal); if(!isChoiceVisible() && !localChoiceFinished() && !blockChestReopen) { try{ forceOpenChoiceUiForPhase(); }catch(_){} } } if(state.selecting){ try{ const g=G(); const pl=g&&g.player; const lp=state.selectLockPos; if(pl&&lp){ pl.x=safeNum(lp.x); pl.y=safeNum(lp.y); if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; } }catch(_){} } try{ if(iAmHost() && state.phase===PHASES.PLAYING){ hostChestTouchFallback(); } }catch(_){} try{ if(iAmHost() && inChoicePhase() && safeNum(state.phaseDeadline,0)>0 && now()>=safeNum(state.phaseDeadline,0)+500){ const parts=getExpectedChoiceParticipants(); for(const sid of parts){ if(!Object.prototype.hasOwnProperty.call(state.choiceDoneBySid||{}, sid)) state.choiceDoneBySid[sid]=false; } maybeFinishSharedChoice(); if(inChoicePhase() && now()>=safeNum(state.phaseDeadline,0)+2000){ endChoicePhase(); } } }catch(_){} drawRemoteLabels(); }catch(_){ } requestAnimationFrame(raf); } requestAnimationFrame(raf);
   setInterval(()=>{ try{ if(mySid()) send('hello',{}); }catch(_){ } },4000);
-  setInterval(()=>{ try{ postLocalState(); }catch(_){ } },33);
-  setInterval(()=>{
-    try{
-      const _g = G(); const _p = _g && _g.player;
-      if(_p && (state.phase===PHASES.PLAYING||inChoicePhase())){
-        reapplyGuestChoiceStats(_p);
-      }
-    }catch(_){}
-  }, 50);
-  setInterval(()=>{ try{ postWorldIfHost(); }catch(_){ } },50);
+  setInterval(()=>{ try{ postLocalState(); }catch(_){ } },65);
+  setInterval(()=>{ try{ postWorldIfHost(); }catch(_){ } },100);
   setTimeout(()=>{ try{ maybeStartSequence(); }catch(_){ } },800);
   setTimeout(()=>post({ type:'bridge_ready' }),50);
   try{ console.log('[MathExplorer bridge v26-fix] loaded'); }catch(_){}

@@ -10,7 +10,7 @@ const dummy=()=>({style:{},classList:{add(){},remove(){},contains(){return false
 const elements=new Map(); const document={getElementById(id){if(!elements.has(id))elements.set(id,dummy());return elements.get(id)},addEventListener(){},querySelector(){return dummy()},querySelectorAll(){return[]},body:dummy()};
 const windowObj={addEventListener(){},removeEventListener(){},parent:null,innerWidth:800,innerHeight:600,devicePixelRatio:1};windowObj.parent=windowObj;
 const sandbox={console,document,window:windowObj,location:{search:''},localStorage:{getItem(){return null},setItem(){}},performance:{now:()=>0},URLSearchParams,Math,Date,setTimeout(){return 0},clearTimeout(){},requestAnimationFrame(){return 0},cancelAnimationFrame(){},Audio:function(){return dummy()},navigator:{userAgent:'test'}};
-sandbox.globalThis=sandbox;vm.createContext(sandbox);vm.runInContext(`${scripts[0]}\nglobalThis.__get=getLevelForRound;globalThis.__max=TG_MAX_ROUNDS;`,sandbox);
+sandbox.globalThis=sandbox;vm.createContext(sandbox);vm.runInContext(`${scripts.find(s=>s.includes("function getLevelForRound("))}\nglobalThis.__get=getLevelForRound;globalThis.__max=TG_MAX_ROUNDS;`,sandbox);
 const overlaps=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
 for(let n=1;n<=sandbox.__max;n++){
  const lv=sandbox.__get(n); const all=[...(lv.platforms||[]),...(lv.buttons||[]),...(lv.doors||[]),...(lv.spikes||[]),...(lv.boxes||[]),...(lv.lifts||[]),...(lv.bridges||[])];

@@ -31,5 +31,5 @@ ok(updateNet.includes("Render only the host's authoritative ball state"),'free a
 ok(updateNet.includes('if(localKickTrack)'),'short local kick prediction still exists for responsiveness');
 ok(updateNet.includes('/160'),'kick presentation lead converges quickly to host state');
 
-ok(html.includes('game.js?v=20260907-ball-clock-rootfix1'),'soccer game cache key advanced');
-ok(roomHtml.includes('room.js?v=20260907-soccer-ball-clock-rootfix1'),'room bridge cache key advanced');
+ok(html.includes('game.js?v=20261212-soccer-sync-v5'),'soccer game cache key advanced');
+ok(roomHtml.includes('room.js?v=20261212-audit-v8'),'room bridge cache key advanced');

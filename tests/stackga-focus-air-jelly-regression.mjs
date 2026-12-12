@@ -22,9 +22,9 @@ ok(!main.includes('window.focus()'),'obsolete forced window-focus workaround rem
 ok(!main.includes('focusBoardInput'),'obsolete repeated focus workaround remains');
 ok(room.includes('fr.setAttribute("tabindex", "-1")') && room.includes('fr.setAttribute("aria-hidden", "true")'),'hidden CPU iframe focus exclusion missing');
 ok(room.includes('? `${src}&cpu=1` : src'),'CPU iframe URL marker missing');
-ok(room.includes('focusGameIframeSoon') && room.includes('setTimeout(poke,220)'),'visible player iframe focus recovery lost');
-ok(!room.includes('forwardStackgaPhysicalKey') && !main.includes("type:'stackga_key'") && !main.includes("d.type!=='stackga_key'"),'failed Stackga key-proxy workaround still remains');
-ok(!lobby.includes("type:'embedded_room_key'"),'failed top-level nested key-proxy workaround remains');
+ok(room.includes('focusGameIframeSoon') && room.includes('scheduleRoomGameTask(poke,220)'),'visible player iframe focus recovery lost');
+ok(room.includes('forwardStackgaKeyToGame') && main.includes("d.type!=='stackga_key'") && main.includes('if(!CPU_EMBED)'),'scoped Stackga key relay/CPU exclusion missing');
+ok(lobby.includes("type:'embedded_room_key'") && lobby.includes('location.origin'),'top-level same-origin key relay missing');
 ok(!room.includes('blurGameBlockingInputs'),'failed input-blur workaround still remains');
 
 // White-flash mask must be Stackga-only so other games keep their original iframe path.
