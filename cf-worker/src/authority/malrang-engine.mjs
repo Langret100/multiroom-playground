@@ -7,7 +7,7 @@ export function createMalrangEngine(match,stamp=Date.now()){
  const net={match,host:true,me:{color:-99},finish:false,active:-1,ctx:new Map()};
  let wall=stamp,acc=0;const performance={now:()=>wall};
  const unlock=()=>{},sound=()=>{},burst=()=>{},eventFlair=()=>{},wave=()=>{},spawnBoss=()=>{},win=()=>{};
- const pos=e=>e.world;const audioTouched=false,muted=true,volume=0,initAudio=()=>false,updateSound=()=>{};
+ const pos=e=>e.world;let audioTouched=false,muted=true,volume=0,initAudio=()=>false,updateSound=()=>{};
 const freshPointer=()=>({x:-999,y:-999,down:false,vx:0,vy:0,shake:0,stamp:0,offX:0,offY:0});
 function saveContext(){if(!online||!net.host)return;let v=net.ctx.get(net.active);if(v){v.pointer=pointer;v.drag=drag;v.tapTarget=tapTarget;v.tapStart=tapStart;v.tapChain=tapChain;}else net.ctx.set(net.active,{pointer,drag,tapTarget,tapStart,tapChain});}
 function useColor(c){if(!online||!net.host||net.active===c)return;saveContext();let v=net.ctx.get(c);if(!v)v={pointer:freshPointer(),drag:null,tapTarget:null,tapStart:null,tapChain:{g:null,n:0,first:0,last:0}};net.active=c;({pointer,drag,tapTarget,tapStart,tapChain}=v);}
