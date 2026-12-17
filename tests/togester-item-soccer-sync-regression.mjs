@@ -22,7 +22,7 @@ must(tg.includes("type==='jetpack'"), 'backpack ignition SFX missing');
 must(tg.includes("type==='missile'") && tg.includes("kind==='rocket'"), 'rocket use/hit SFX missing');
 must(tg.includes("itemHitSound(hit.kind||ev.itemType||'hit')"), 'authoritative remote hit SFX missing');
 must(tg.includes("itemHitSound(hit.kind||d.itemType||'hit')"), 'direct compat hit SFX missing');
-must(room.includes('__soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos'), 'soccer math+position relay not merged');
+must(room.includes("room.send('sc_pos'")&&room.includes("room.send('sc_math_submit'")&&!room.includes('soccerLegacyRelayState'),'soccer math and movement go to server');
 must(!room.includes('room.send("sc_pos"'), 'soccer still sends Worker-specific sc_pos');
 must(soccer.includes('if(st&&st.__soccerPos) legacyPos[sid]=st.__soccerPos'), 'soccer remote positions not applied from legacy relay');
 console.log('TOGESTER_ITEM_SOCCER_SYNC_REGRESSION_OK');

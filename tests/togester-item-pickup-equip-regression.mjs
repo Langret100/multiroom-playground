@@ -3,8 +3,8 @@ const h=fs.readFileSync(new URL("../games/togester/index.html",import.meta.url),
 const ok=(v,m)=>{if(!v)throw new Error(m)};
 const a=h.indexOf("function handlePrimaryAction(){"), b=h.indexOf("function dropHeldItem",a);
 const block=h.slice(a,b);
-ok(block.includes("if(EMBED && !isGuestMode && !isHost)"),"optimistic removal is not limited to non-host embedded clients");
-ok(block.indexOf("if(EMBED && !isGuestMode && !isHost)") < block.indexOf("itemEvent('pick'"),"pickup ordering guard missing");
+ok(block.includes("if(EMBED && !isGuestMode && (serverAuthority||!isHost))"),"optimistic removal is not limited to server-authority or legacy non-host clients");
+ok(block.indexOf("if(EMBED && !isGuestMode && (serverAuthority||!isHost))") < block.indexOf("itemEvent('pick'"),"pickup ordering guard missing");
 const proc=h.slice(h.indexOf("function itemCompatProcessRequest"),h.indexOf("function itemCompatApplyHostState"));
 ok(proc.includes("const found=worldItems.find"),"host authority no longer validates pickup from world state");
 ok(proc.includes("applyItemEvent(out,String(fromSid)===String(mySessionId))"),"accepted host pickup does not apply/equip locally");

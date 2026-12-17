@@ -1,12 +1,13 @@
+import {starpaintInputContract,cacheMatches,read} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const src=fs.readFileSync(new URL('../games/starpaint/index.html', import.meta.url),'utf8');
 const room=fs.readFileSync(new URL('../js/pages/room.js', import.meta.url),'utf8');
 const ok=(v,m)=>{if(!v)throw new Error(m)};
 
-// One authoritative input stream: guests carry action seq on the proven movement snapshot only.
+// One input stream in each mode: server pb_input online, pb_player offline.
 ok(src.includes("parent.postMessage({type:'pb_player',gameId:'starpaint'"),'pb_player action/movement stream missing');
-ok(!src.includes("parent.postMessage({type:'pb_input',gameId:'starpaint'"),'guest still emits second pb_input action stream');
+starpaintInputContract();
 ok(src.includes("if(d.type==='pb_input'&&bridge.isHost){return}"),'legacy pb_input is not isolated from host action processing');
 
 // 32-bit action sequence must be monotonic even if relay packets arrive out of order.
@@ -34,6 +35,6 @@ ok(src.includes("f.type==='itemuse'")&&src.includes('drawPixelStarRing(x,y,10+k*
 ok(src.includes("pr.type==='beacon'")&&src.includes("drawPixelStarRing(rx,ry,pulse"),'beacon target frame is not star-shaped');
 
 // Cache must force the cleaned game code, while retaining the existing local return flow.
-ok(room.includes('sp-netfx-v8'),'StarPaint iframe cache key not advanced');
+ok(cacheMatches(read('js/games/registry.js'),'games/starpaint/index.html'),'StarPaint iframe cache key not advanced');
 ok(room.includes('scheduleStarpaintLocalReturn(1950)'),'winner return flow was lost');
 console.log('STARPAINT_SINGLE_ACTION_STARFX_REGRESSION_OK');

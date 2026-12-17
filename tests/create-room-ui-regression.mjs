@@ -1,3 +1,4 @@
+import {cacheMatches} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 const root=process.cwd();
@@ -10,7 +11,7 @@ for(const id of games){
   if(!reg.includes(`id:'${id}'`)) throw new Error(`registry ${id}`);
   if(!reg.includes(`game_cards/${id}.webp`)) throw new Error(`card ref ${id}`);
 }
-if(!index.includes('registry.js?v=20261212-audit-v8') || !room.includes('registry.js?v=20261212-audit-v8')) throw new Error('registry cache bust missing');
+if(!cacheMatches(index,'registry.js') || !cacheMatches(room,'registry.js')) throw new Error('registry cache bust missing');
 for(const token of ['gameCardGrid','playerCountChips','roomTitleCount']) if(!index.includes(token)) throw new Error(`index missing ${token}`);
 if(index.includes('id="selectedGameSummary"')) throw new Error('empty selectedGameSummary bar returned');
 if(index.includes('class="createRoomNote"')) throw new Error('obsolete empty room note returned');

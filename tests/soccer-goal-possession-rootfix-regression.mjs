@@ -1,3 +1,4 @@
+import {cacheMatches,nativeAdapterContract} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const game=read('games/soccer/game.js');
@@ -13,8 +14,8 @@ ok(game.includes('GOAL_SCORE_LEFT_X = GOAL_PLANE_LEFT_X')&&game.includes('GOAL_S
 ok(game.includes('if(now-g.enteredAt>=180)'),'goal is confirmed shortly after crossing mouth');
 ok(game.includes('resetBallToNeutralCenter(520)'),'goal reset returns ball to neutral center');
 ok(round.includes('goalSerial:')&&round.includes('goalTeam:'),'round snapshots preserve goal edge identity');
-ok(room.includes('const soccerLegacyActionSticky')&&room.includes('soccerLegacyActionSticky.until=now+760'),'short soccer actions survive aggregate overwrite window');
-ok(room.includes('...(stickyAction||{})'),'sticky action rides normal movement snapshots');
+ok(!room.includes('soccerLegacyActionSticky')&&room.includes("room.send('sc_pos'"),'short soccer actions go directly to server without old sticky replay');
+ok(room.includes('kickAt:d.kickAt,kickCharge:d.kickCharge,headerAt:d.headerAt,tackleAt:d.tackleAt'),'action edges carried directly to server');nativeAdapterContract();
 ok(!room.includes('room.send("sc_pos"'),'soccer still avoids Worker-specific position dependency');
-ok(html.includes('game.js?v=20261212-soccer-sync-v5'),'soccer cache bust advanced');
-ok(roomHtml.includes('room.js?v=20261212-audit-v8'),'room bridge cache bust advanced');
+ok(cacheMatches(html,'game.js'),'soccer cache bust advanced');
+ok(cacheMatches(roomHtml,'room.js'),'room bridge cache bust advanced');

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 const html=fs.readFileSync(new URL('../games/togester/index.html', import.meta.url),'utf8');
 function ok(v,m){ if(!v) throw new Error(m); }
-ok(html.includes('const BOX_PUSH_SEND_INTERVAL_MS = 110'), 'guest push throttle missing');
+ok(html.includes('const BOX_PUSH_SEND_INTERVAL_MS = 70'), 'guest push throttle missing');
 ok(html.includes('const BOX_PUSH_LEASE_MS = 170'), 'host push lease missing');
 ok(html.includes("bridgeSend('tg_box_impulse', { level: currentLevel, id, vx: dir * 3, pushLeaseMs: BOX_PUSH_LEASE_MS })"), 'stable impulse payload missing');
 ok(html.includes('if (prev && prev.dir === dir && (now - prev.at) < BOX_PUSH_SEND_INTERVAL_MS) return false'), 'per-box/direction throttle missing');

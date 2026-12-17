@@ -10,7 +10,7 @@ ok(!game.includes('needRoster:true'), 'iframe no longer adds retry protocol for 
 ok(!game.includes('if(mySeat<0 || !incoming.some(p=>p.sid===mySid))'), 'iframe original init acceptance restored');
 ok(game.includes('mySeat = Number(d.seat ?? -1);'), 'original bridge_init seat assignment restored');
 ok(game.includes("bridgeSend('sc_compat',{packet:soccerCompatLastSubmit})"), 'original compatibility quiz relay retained');
-ok(room.includes('__soccerCompat:soccerLegacyRelayState.round') && room.includes("type:\"sc_compat_players\""), 'generic tg_state/tg_players soccer compatibility relay retained');
+ok(!room.includes('soccerLegacyRelayState')&&!room.includes('sc_compat_players')&&room.includes("room.send('sc_sync'"),'native soccer sync replaces unused generic host relay');
 // Goal fix is host-side and does not require a Worker upgrade.
 ok(game.includes('soccerCompatConfirmGoal(team,goalId)'),'host compat goal authority retained');
 ok(!game.includes("bridgeSend('sc_goal',{team,restartId:goalId})"),'goal does not depend on Worker sc_goal acceptance');

@@ -10,7 +10,7 @@ const stackMain=read('games/stackga/js/main.js');
 const gk=read('games/geumchikeo/index.html');
 
 // StarPaint: old Worker-compatible aggregate path carries movement + action sequences.
-ok(room.includes('__starpaintMove') && room.includes('__starpaintState') && room.includes('__starpaintSyncReq'),'StarPaint aggregate compatibility path missing');
+ok(!room.includes('__starpaintMove')&&!room.includes('__starpaintState')&&!room.includes('__starpaintSyncReq')&&room.includes('room.send("pb_input"'),'StarPaint direct input, no old aggregate relay');
 ok(star.includes('pickSeq:input.pickSeq>>>0,useSeq:input.useSeq>>>0,swapSeq:input.swapSeq>>>0,respawnSeq:input.respawnSeq>>>0,shotAngleDeg'),'StarPaint action sequences missing from established player snapshot');
 ok(!room.includes('room.send("pb_hit"') && !room.includes('room.send("pb_fx"'),'StarPaint still requires new Worker combat packets');
 ok(!star.includes("type:'pb_hit'") && !star.includes("type:'pb_fx'"),'StarPaint iframe still emits new Worker combat packets');
@@ -29,7 +29,7 @@ ok(cpu.includes('constructor(game, seed, difficulty = "low")') && cpu.includes('
 ok(cpu.includes('if(this.diff === "low")') && cpu.includes('g.softDrop();') && cpu.includes('}else{\n        g.hardDrop();'),'low CPU still instant-hard-drops');
 
 // Soccer: one established generic relay is the compatibility authority for quiz/movement.
-ok(room.includes('sc_compat') && room.includes('__soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos'),'soccer merged established relay missing');
+ok(room.includes("room.send('sc_pos'")&&room.includes("room.send('sc_math_submit'")&&!room.includes('soccerLegacyRelayState'),'soccer direct input and quiz, no old aggregate relay');
 ok(!room.includes('room.send("sc_math_submit"'),'soccer requires newer Worker math API');
 ok(soccer.includes("bridgeSend('sc_compat',{packet:soccerCompatLastSubmit})"),'soccer quiz progress not using established relay');
 ok(soccer.includes('score[team]=Math.max(0,Number(score[team]||0))+1'),'compat host does not increment match score');

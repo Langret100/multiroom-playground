@@ -1,3 +1,4 @@
+import {cacheMatches,nativeAdapterContract} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const game=read('games/soccer/game.js');
@@ -18,9 +19,9 @@ ok(game.includes("const clockRunning=roundPhase==='playing'&&matchDeadlineAt>0&&
 ok(!game.includes("durationMs=d.remainingMs;\n  if(d.phase==='playing')startTs=Date.now()"),'playing heartbeat no longer restarts timer');
 ok(game.includes('matchDeadlineAt=continuingSamePlay?Math.min(matchDeadlineAt,candidateDeadline):candidateDeadline;'),'same-match heartbeats can never push the deadline later');
 
-ok(room.includes('const soccerLegacyRelayState = { round:null, pos:null, ball:null };'),'legacy relay stores round/player/ball together');
-ok(room.includes('__soccerBall:soccerLegacyRelayState.ball'),'host ball rides same generic relay as player state');
-ok(room.includes('soccerLegacyRelayState.ball = {'),'sc_ball iframe event updates combined host relay state');
+ok(!room.includes('soccerLegacyRelayState'),'obsolete parent aggregate removed');
+ok(room.includes('room.onMessage("sc_ball"'),'server ball has direct receive route');
+ok(room.includes("if(['sc_compat','sc_ball','sc_goal','sc_stun'].includes(d.type))return;"),'online client ball reports are blocked');nativeAdapterContract();
 ok(!room.includes('room.send("sc_ball", {'),'iframe host no longer depends on second soccer-specific ball transport');
 ok(game.includes('if(hostState?.__soccerBall)applyAuthoritativeBallSnapshot(hostState.__soccerBall);'),'clients consume host ball from combined relay');
 ok(game.includes('function applyAuthoritativeBallSnapshot(d){'),'all ball transports enter one authoritative apply function');
@@ -31,5 +32,5 @@ ok(updateNet.includes("Render only the host's authoritative ball state"),'free a
 ok(updateNet.includes('if(localKickTrack)'),'short local kick prediction still exists for responsiveness');
 ok(updateNet.includes('/160'),'kick presentation lead converges quickly to host state');
 
-ok(html.includes('game.js?v=20261212-soccer-sync-v5'),'soccer game cache key advanced');
-ok(roomHtml.includes('room.js?v=20261212-audit-v8'),'room bridge cache key advanced');
+ok(cacheMatches(html,'game.js'),'soccer game cache key advanced');
+ok(cacheMatches(roomHtml,'room.js'),'room bridge cache key advanced');

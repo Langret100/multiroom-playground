@@ -38,6 +38,8 @@ room._stopCpu=()=>{}; room._removeCpuUser=()=>{};
 room.meta.phase='playing';room.meta.status='playing';room.meta.mode='starpaint';
 room.users.set('h',{nick:'H',ready:true,seat:0,isHost:true});
 room.users.set('g',{nick:'G',ready:true,seat:1,isHost:false});
+// A live room has authenticated transport mocks, not only a stale roster.
+for(const id of ['h','g']){const ws={readyState:1,send(){},serializeAttachment(){},deserializeAttachment(){return null;},close(){this.readyState=3;}};room.sockets.set(ws,id);room.userSockets.set(id,ws);}
 room._endAndBackToLobby(10);
 const pendingReset=room._backToLobbyTimer;room._endAndBackToLobby(10);
 ok(room._backToLobbyTimer===pendingReset,"duplicate result scheduled another reset");
@@ -76,21 +78,24 @@ await hs.emit('start',{});
 ok(room2.meta.phase==='playing','same-room replay: host could not start second match in same room');
 ok(room2._backToLobbyTimer===null,'same-room replay: stale back-to-room timer survived second start');
 
-// Worker-authoritative soccer scoring: host goal increments exactly once and broadcasts score.
+// Worker-authoritative soccer scoring: server physics increments exactly once and broadcasts score.
 const room3=new RoomDO({},env);
 room3._scheduleLobbyUpdate=()=>{}; room3.meta.mode='soccer'; room3.meta.phase='playing'; room3.meta.status='playing'; room3.meta.ownerUserId='h';
-room3.users.set('h',{nick:'H',ready:false,seat:0,isHost:true});
-room3.users.set('g',{nick:'G',ready:false,seat:1,isHost:false});
+room3.users.set('h',{nick:'H',ready:false,seat:0,isHost:true,team:'red'});
+room3.users.set('g',{nick:'G',ready:false,seat:1,isHost:false,team:'blue'});
 const sh=new MockSocket('soc-host'), sg=new MockSocket('soc-guest');
 room3.sockets.set(sh,'h');room3.sockets.set(sg,'g');room3.userSockets.set('h',sh);room3.userSockets.set('g',sg);
 room3._wireSocket(sh);room3._wireSocket(sg);
-room3.sc.phase='playing'; room3.sc.over=false; room3.sc.score={A:0,B:0}; room3.sc.matchDurationMs=120000; room3.sc.playedMs=0; room3.sc.playStartedAt=Date.now();
+room3._initSoccer();const roundId=room3.sc.round.id;room3._finishSoccerRound(roundId);room3._startSoccerCountdown(roundId);room3._startSoccerPlay(roundId);
+const e=room3.sc.engine;ok(e,'server engine missing');
 await sh.emit('sc_goal',{team:'A',restartId:'goal-test-1'});
-ok(room3.sc.score.A===1&&room3.sc.score.B===0,'soccer Worker did not increment score');
-const firstGoal=sg.sent.find(m=>m?.t==='sc_goal'&&m?.d?.restartId==='goal-test-1');
+ok(room3.sc.score.A===0,'forged goal accepted');
+Object.assign(room3.sc.players.h,{x:200,y:400});Object.assign(room3.sc.players.g,{x:700,y:400});Object.assign(e.ball,{x:866,y:180,z:0,vx:5,vy:0,vz:0,owner:null,ownerUntil:0});const ts=Date.now();for(let n=16;n<800;n+=16)e.step(ts+n);
+ok(room3.sc.score.A===1&&room3.sc.score.B===0,'soccer Worker did not increment score from real goal');
+const firstGoal=sg.sent.find(m=>m?.t==='sc_goal'&&m?.d?.restartId==='server:1');
 ok(firstGoal?.d?.scoreA===1&&firstGoal?.d?.scoreB===0,'soccer score broadcast missing/wrong');
 room3.sc.phase='playing';
 await sh.emit('sc_goal',{team:'A',restartId:'goal-test-1'});
 ok(room3.sc.score.A===1,'soccer duplicate goal edge counted twice');
-if(room3.sc.transitionTimer){clearTimeout(room3.sc.transitionTimer);room3.sc.transitionTimer=null;}
+room3._resetTransientRoomState();room2._resetTransientRoomState();room._resetTransientRoomState();
 console.log('two-client-room-and-soccer PASS');

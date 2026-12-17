@@ -1,3 +1,4 @@
+import {starpaintInputContract} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 const src=fs.readFileSync(new URL('../games/starpaint/index.html', import.meta.url),'utf8');
 const ok=(v,m)=>{if(!v)throw new Error(m)};
@@ -8,7 +9,7 @@ for(const field of ['pickSeq','useSeq','swapSeq','respawnSeq','shotAngleDeg','sh
 ok(applySrc.indexOf('p.input.useSeq=')<applySrc.indexOf('if(seq&&seq<='),'action must be consumed before stale movement rejection');
 ok(src.includes("if(seq32Newer(useSeq,p.lastUseSeq)){p.lastUseSeq=useSeq;"),'monotonic one-shot use gate missing');
 ok(src.includes('useItemAtInputOrigin(p);markUrgentStateSync()'),'authoritative action use missing');
-ok(!src.includes("parent.postMessage({type:'pb_input',gameId:'starpaint'"),'duplicate guest action transport remains');
+starpaintInputContract();
 ok(src.includes("it.taken=true;const dropped=addInventoryItem(p,it.type);p.actionState='pickup'"),'authoritative pickup missing');
 ok(src.includes('actionState:p.actionState')&&src.includes('itemsHeld:normalizeInventory(p).slice(0,2)'),'action/inventory state not serialized');
 ok(src.includes('sfxEvents:game.sfxEvents,fxEvents:game.fxEvents'),'effect events not serialized');

@@ -76,15 +76,15 @@ test('recipient-specific visibility shares entity stat calculation and refreshes
  const before=count;r.step(1/30);assert.equal(r.cleanCache.size,0);const afterStep=count;for(const p of roster)r.packet(p.id);assert.ok(count-afterStep<=r.game.entities.length);
  console.log(JSON.stringify({cachedEntityStatCallsPer8Recipients:before,entityCount:r.game.entities.length}));
 });
-test('eight-player worker sends 10 frames/sec and shares one encoded packet across duplicate sockets',()=>{
+test('eight-player worker sends 10 frames/sec and sends only to the current authenticated socket',()=>{
  const interval=globalThis.setInterval,dateNow=Date.now;let callback,wall=100000;
  globalThis.setInterval=(fn,ms)=>{callback=fn;assert.ok(ms<34);return 999;};Date.now=()=>wall;
  const room=new RoomDO({},{}),delivered=[];room.meta={mode:'dungeonwarden',dungeonMode:'dungeon',phase:'playing',ownerUserId:'p0'};
- for(let i=0;i<8;i++){room.users.set('p'+i,{nick:'P'+i,seat:i});room.sockets.set({tag:'s'+i},'p'+i);}room.sockets.set({tag:'duplicate'},'p1');room._send=(ws,type,data)=>delivered.push({ws,packet:data.packet});
+ for(let i=0;i<8;i++){const ws={tag:'s'+i,readyState:1};room.users.set('p'+i,{nick:'P'+i,seat:i});room.sockets.set(ws,'p'+i);room.userSockets.set('p'+i,ws);}room.sockets.set({tag:'duplicate',readyState:1},'p1');room._send=(ws,type,data)=>delivered.push({ws,packet:data.packet});
  try{room._startDungeon();room.dw.game.phase='playing';let encodes=0;const packet=room.dw.packet.bind(room.dw);room.dw.packet=(...args)=>{encodes++;return packet(...args);};
   for(let i=0;i<30;i++){wall+=i%3===0?34:33;callback();}
   const frames=delivered.filter(v=>v.ws.tag==='s0').length;assert.ok(frames>=9&&frames<=11,'frames='+frames+' encodes='+encodes);assert.equal(encodes,frames*8);
-  const main=delivered.filter(v=>v.ws.tag==='s1'),copies=delivered.filter(v=>v.ws.tag==='duplicate');assert.equal(main.length,copies.length);for(let i=0;i<main.length;i++)assert.equal(main[i].packet,copies[i].packet);
+  const main=delivered.filter(v=>v.ws.tag==='s1'),copies=delivered.filter(v=>v.ws.tag==='duplicate');assert.equal(main.length,frames);assert.equal(copies.length,0);
   console.log(JSON.stringify({workerFramesPerSecond:frames,encodes,recipients:8}));
  }finally{globalThis.setInterval=interval;Date.now=dateNow;room.dwTimer=null;}
 });

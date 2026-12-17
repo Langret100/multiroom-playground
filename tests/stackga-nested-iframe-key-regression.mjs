@@ -1,3 +1,4 @@
+import {cacheMatches} from './authority-qa-helpers.mjs';
 import fs from 'node:fs';
 const lobby=fs.readFileSync(new URL('../js/pages/lobby.js',import.meta.url),'utf8');
 const room=fs.readFileSync(new URL('../js/pages/room.js',import.meta.url),'utf8');
@@ -16,6 +17,6 @@ ok(main.includes("d.type!=='stackga_key'") && main.includes('performAction("drop
 ok(!room.includes('blurGameBlockingInputs'),'obsolete input-blur workaround still present');
 ok(!main.includes('focusBoardInput'),'obsolete extra focus retry workaround still present');
 // Cache-bust the changed parent and room scripts, otherwise deployed Pages can keep old relay code.
-ok(index.includes('lobby.js?v=20261212-audit-v8'),'lobby relay cache bump missing');
-ok(roomHtml.includes('room.js?v=20261212-audit-v8'),'room relay cache bump missing');
+ok(cacheMatches(index,'lobby.js'),'lobby relay cache bump missing');
+ok(cacheMatches(roomHtml,'room.js'),'room relay cache bump missing');
 console.log('STACKGA_NESTED_IFRAME_KEY_REGRESSION_OK path=index->room->stackga');

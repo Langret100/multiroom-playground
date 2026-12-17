@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 const html=fs.readFileSync(new URL('../games/snaketail/index.html',import.meta.url),'utf8');
+const engine=fs.readFileSync(new URL('../cf-worker/src/authority/snaketail.mjs',import.meta.url),'utf8');
 const worker=fs.readFileSync(new URL('../cf-worker/src/index.js',import.meta.url),'utf8');
 const room=fs.readFileSync(new URL('../server/rooms/GameRoom.js',import.meta.url),'utf8');
 function must(re,msg){if(!re.test(html+worker+room))throw new Error(msg)}
@@ -19,8 +20,8 @@ mustHtml(/if\(!s\|\|sid===mySid\|\|s\.alive===false\) continue/,'dead remote sna
 mustHtml(/if \(mySid && me\.alive\)/,'dead local snake still enters 3D snapshot');
 mustHtml(/if\(me\.alive\)drawSnake/,'dead local snake still renders in 2D');
 mustHtml(/Spread pellets across the \*entire\* body path/,'full-body pellet conversion missing');
-mustWorker(/prevScore && prevScore\.alive !== false && incomingAlive === false/,'worker death transition conversion missing');
-mustWorker(/this\.st\.players\[victimSid\]\.alive = false/,'worker kill does not remove victim snapshot');
+if(!/kill\(s,killer=.*?if\(!s\?\.alive\)return;s\.alive=false/.test(engine))throw new Error('server death transition conversion missing');
+if(!engine.includes('alive:s.alive')||!worker.includes('this.st.players=e.snapshot()'))throw new Error('server kill does not remove victim snapshot');
 mustRoom(/hadScore && prev\.alive !== false && snap\.alive === false/,'GameRoom death transition conversion missing');
 mustRoom(/this\.st\.players\[victimSid\]\.alive = false/,'GameRoom kill does not remove victim snapshot');
 

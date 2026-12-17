@@ -1,35 +1,13 @@
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-const read=p=>fs.readFileSync(new URL('../'+p, import.meta.url),'utf8');
-const room=read('js/pages/room.js');
-const soccer=read('games/soccer/game.js');
-const tg=read('games/togester/index.html');
-
-for (const forbidden of [
-  'room.send("tg_item"', 'room.send("sc_math_submit"', 'room.send("sc_time_ping"',
-  'room.onMessage("tg_item"', 'room.onMessage("sc_time_pong"', 'room.onMessage("sc_round_state"',
-  'room.onMessage("sc_round_progress"', 'room.onMessage("sc_math_ack"', 'room.onMessage("sc_score_sync"'
-]) {
-  if (room.includes(forbidden)) throw new Error(`obsolete Worker-specific room path remains: ${forbidden}`);
-}
-if (/bridgeSend\(['"](?:tg_item|sc_math_submit|sc_time_ping)['"]/.test(tg+soccer)) throw new Error('obsolete Worker-specific iframe send path remains');
-if(!room.includes('__soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos')) throw new Error('soccer merged legacy tunnel missing');
-if(room.includes('room.send("sc_pos"')) throw new Error('soccer position still depends on Worker sc_pos path');
-if(!soccer.includes('if(st&&st.__soccerPos) legacyPos[sid]=st.__soccerPos')) throw new Error('soccer legacy position aggregate receiver missing');
-if(!room.includes('type:"sc_compat_players"')) throw new Error('soccer compatibility receive bridge missing');
-if(!soccer.includes("bridgeSend('sc_compat'")) throw new Error('soccer compat sender missing');
-if(soccer.includes("bridgeSend('sc_math_submit'")) throw new Error('soccer still depends on new sc_math_submit Worker API');
-if(!soccer.includes("d.type === 'sc_compat_players'")) throw new Error('soccer compat aggregate receiver missing');
-if(!tg.includes('itemRequest: itemCompatRequest')) throw new Error('togester item request not piggybacked on tg_state');
-if(!tg.includes('itemCompat: isHost ?')) throw new Error('togester host item authority snapshot missing');
-if(/bridgeSend\(['\"]tg_item['\"]/.test(tg)) throw new Error('togester still depends on tg_item Worker API');
-
-const mx=read('games/mathexplorer/math-explorer-bridge.js');
-if(mx.includes("sendEvent('choice_done'")) throw new Error('mathexplorer choice_done still depends on guest mx_event allowlist');
-if(mx.includes("sendEvent('choice_apply'")) throw new Error('mathexplorer choice_apply still depends on guest mx_event allowlist');
-if(mx.includes("sendEvent('choice_request'")) throw new Error('mathexplorer choice_request still depends on guest mx_event allowlist');
-if(!mx.includes('choiceRequestPhase: String(state.__mxChoiceRequestPhase')) throw new Error('mathexplorer choice request not carried by mx_state');
-if(!mx.includes('rewardPulse: safeNum(state.__mxRewardPulse')) throw new Error('mathexplorer reward effect marker not carried by mx_state');
-if(!mx.includes('choicePulse: safeNum(state.__mxChoicePulse')) throw new Error('mathexplorer choice completion not carried by mx_state');
-
-console.log('LEGACY_WORKER_COMPAT_REGRESSION_OK');
+import assert from 'node:assert/strict';
+import {read,nativeAdapterContract} from './authority-qa-helpers.mjs';
+const room=read('js/pages/room.js'),soccer=read('games/soccer/game.js'),tg=read('games/togester/index.html'),mx=read('games/mathexplorer/math-explorer-bridge.js'),net=read('js/core/net.js');
+nativeAdapterContract();
+assert.ok(room.includes("room.send('sc_pos',")&&room.includes("room.send('sc_math_submit',"));
+assert.ok(room.includes("if(['sc_compat','sc_ball','sc_goal','sc_stun'].includes(d.type))return;"));
+assert.ok(soccer.includes('if(serverAuthority){bridgeSend("sc_math_submit",payload);return;}'));
+assert.ok(tg.includes("if(serverAuthority){itemCompatRequest=payload;bridgeSendState(true);bridgeSend('tg_item'"));
+assert.ok(tg.includes('itemRequest: !serverAuthority && itemCompatRequest'));
+assert.ok(tg.includes('itemCompat: !serverAuthority && isHost ?'));
+assert.ok(mx.includes("if(serverMode()){if(!['chat','char_selected','input','server_sync','server_answer','server_pick','server_skip'].includes(kind))return;"));
+for(const field of ['scAuthorityVersion','tgAuthorityVersion','pbAuthorityVersion','mxAuthorityVersion','brAuthorityVersion'])assert.ok(net.includes('conn.'+field+'!=='),field+' version check absent');
+console.log('NATIVE_WORKER_COMPAT_REGRESSION_OK');

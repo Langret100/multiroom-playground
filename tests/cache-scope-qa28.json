@@ -1,0 +1,22 @@
+{
+  "registry.js": {
+    "path": "js/games/registry.js",
+    "version": "20261216-authority-controlqa27",
+    "sha256": "c5538f5c79da3b3dc5f2cc2a4c5a1f6f6d26ad06c425fdc9796e936677fb7a79"
+  },
+  "room.js": {
+    "path": "js/pages/room.js",
+    "version": "20261216-authority-controlqa27",
+    "sha256": "6b27c674ab4bf6b984e26422c07abb9c2b9c7b887fb19ff43dfe4aacee5655b1"
+  },
+  "games/starpaint/index.html": {
+    "path": "games/starpaint/index.html",
+    "version": "20261216-authority-controlqa27",
+    "sha256": "90a8faf4f48d331312da3b4775f314f244bc669334268942a3955dc8e2515ad2"
+  },
+  "game.js": {
+    "path": "games/soccer/game.js",
+    "version": "20261216-authority-controlqa27",
+    "sha256": "f4bb55df07905fa032fb93dc088cf1be558f5c9c60021f3b538b1e85659af863"
+  }
+}
