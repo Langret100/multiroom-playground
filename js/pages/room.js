@@ -2269,10 +2269,16 @@ els.startBtn.title = canStart ? startText : reason;
     const win = !!r?.winnerSid && r.winnerSid === mySessionId;
     try{ resultEls.overlay.classList.remove("win","lose"); if (isParticipant) resultEls.overlay.classList.add(win ? "win" : "lose"); }catch(_){ }
     try{ if (isParticipant) (win ? window.SFX?.win : window.SFX?.lose)?.(); }catch(_){ }
-    const title = isParticipant ? (win ? "승리!" : "패배") : "경기 종료";
-    const desc = r?.done
-      ? `🏆 ${safeText(r?.winnerNick || "우승자", 24)} 우승!`
-      : `승자: ${safeText(r?.winnerNick || "-", 24)}`;
+    const draw = r?.winner === "draw" || r?.winnerNick === "무승부";
+    const nick = String(r?.winnerNick || "");
+    const title = draw ? "무승부" : isParticipant ? (win ? "승리!" : "패배") : "경기 종료";
+    const desc = draw
+      ? (nick && nick !== "무승부" ? `🤝 공동 1위: ${safeText(nick, 40)}` : "🤝 무승부")
+      : !nick
+        ? (typeof r?.reason === "string" && /[가-힣]/.test(r.reason) ? safeText(r.reason, 40) : "승자 없음")
+        : r?.done
+          ? `🏆 ${safeText(nick, 24)} 우승!`
+          : `승자: ${safeText(nick, 24)}`;
     setText(resultEls.title, title);
     setText(resultEls.desc, desc);
 

@@ -800,8 +800,12 @@ html.phone-portrait[data-phone-game="drawanswer"] body.drawingPractice .side{fle
       if (d.type === 'da_over'){
         // 게임 종료 시 정답 카운트 초기화
         Object.keys(correctCounts).forEach(k => delete correctCounts[k]);
-        const winner = escapeHtml(String(d.winnerNick||'승자'));
-        addChatLine(`<span class="warn">🏆 게임 종료!</span> <b>${winner}</b> 님이 3문제를 맞혀 승리했습니다!`);
+        const winner = escapeHtml(String(d.winnerNick||''));
+        const why = d.reason === 'streak' ? '2연속 정답으로 승리했습니다!'
+          : d.reason === 'tie' ? '공동 1위로 함께 승리했습니다!'
+          : '가장 많이 맞혀 승리했습니다!';
+        if (winner && d.reason !== 'none') addChatLine(`<span class="warn">🏆 게임 종료!</span> <b>${winner}</b> 님이 ${why}`);
+        else addChatLine(`<span class="warn">🏁 게임 종료!</span> 정답자가 없어 승자가 없습니다.`);
         setDrawer(false);
         endAt = 0;
         playSfx('correct');

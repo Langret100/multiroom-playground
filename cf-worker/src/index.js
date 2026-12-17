@@ -1291,7 +1291,6 @@ export class RoomDO{
         // enforce one socket per uid
         const prev = this.userSockets.get(wantUid);
         if (prev && prev !== ws){
-          if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._finishMalrang(null,'참가자가 다시 접속하여 경기가 종료되었습니다.');
           this.sockets.delete(prev);this._closedRoomSockets.add(prev);
           try{ prev.close(1000, "replaced"); }catch(_){}
         }
@@ -1508,7 +1507,7 @@ export class RoomDO{
           }
           // 수학축구: 반드시 짝수 인원이어야 함
           if (["soccer","mathfront"].includes(this.meta.mode) && humanCount % 2 !== 0){
-            this._send(ws, "system", { text:`수학축구는 짝수 인원(2·4·6·8명)이어야 시작할 수 있습니다. (현재 ${humanCount}명)`, ts: now() });
+            this._send(ws, "system", { text:`${this.meta.mode==='mathfront'?'매스프론트':'수학축구'}는 짝수 인원(2·4·6·8명)이어야 시작할 수 있습니다. (현재 ${humanCount}명)`, ts: now() });
             return;
           }
         } else {
@@ -3442,11 +3441,23 @@ export class RoomDO{
     this.da.active = false;
     this._daClearTimer();
 
-    const winUid = winnerUid || this._daPickWinnerUid();
-    const winNick = this.users.get(winUid)?.nick || (this.da.scores?.[winUid]?.nick) || '승자';
+    // 5문제가 끝나면 최다 정답자가 승리. 아무도 못 맞혔으면 승자 없음, 동점이면 공동 승리.
+    let winUid = winnerUid || '';
+    let winNick = '';
+    if (winUid){
+      winNick = this.users.get(winUid)?.nick || (this.da.scores?.[winUid]?.nick) || '승자';
+    } else {
+      const entries = Object.entries(this.da.scores || {});
+      const best = entries.reduce((m,[,s])=>Math.max(m, Number(s?.score||0)), 0);
+      if (best > 0){
+        const top = entries.filter(([,s])=>Number(s?.score||0)===best);
+        if (top.length === 1){ winUid = top[0][0]; winNick = this.users.get(winUid)?.nick || top[0][1]?.nick || '승자'; }
+        else { reason = 'tie'; winNick = top.map(([id,s])=>this.users.get(id)?.nick || s?.nick || 'Player').join(', '); }
+      } else if (reason === 'rounds') reason = 'none';
+    }
 
     this._broadcast('da_over', { winnerUid: winUid, winnerNick: winNick, reason: String(reason||'') });
-    this._broadcast('result', { mode:'drawanswer', done:true, winnerNick: winNick, reason: String(reason||'') });
+    this._broadcast('result', { mode:'drawanswer', done:true, winnerSid: winUid, winnerNick: winNick, winner: reason==='tie'?'draw':'', reason: String(reason||'') });
 
     // return to lobby after a moment
     this._endAndBackToLobby(2500);

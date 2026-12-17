@@ -53,7 +53,7 @@
     },
     {
       id:'drawanswer', name:'그림맞추기', category:'파티 · 추리', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/drawanswer/index.html?v=20261212-audit-v7', cardImage:'assets/images/game_cards/drawanswer.webp?v=20260831-cards7',
+      embedPath:'games/drawanswer/index.html?v=20261217-rules1', cardImage:'assets/images/game_cards/drawanswer.webp?v=20260831-cards7',
       lobbyDesc:'한 명이 제시어를 그림으로 표현하고 나머지가 채팅으로 정답을 맞히는 파티 게임.',
       descLines:['그리는 사람만 제시어를 보고 그림으로 표현합니다.','나머지는 채팅으로 맞추기! 2연속 정답 또는 5문제 최다정답 승리'],
       pcHint:'PC: 마우스로 그리기 · 색/지우개 선택 · 채팅 입력 후 Enter',
