@@ -2663,7 +2663,7 @@ function pushOutWalls(px,pz,rad){
       remaining=Math.max(0, remaining-dt);
     }
     if(remaining <= 0 && !gameOver){
-      endGame("술래 승리!");
+      endGame(Object.keys(escapedRabbits).length?"토끼 승리! (탈출 성공)":"술래 승리!");
       try{ maybeSendWorld(true); }catch(_){ }
     }
     const mm=String(Math.floor(remaining/60)).padStart(2,'0');
@@ -3885,7 +3885,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     }else if(rabbitCount>0 && Object.keys(escapedRabbits).length===rabbitCount){
       endGame('토끼 승리!');maybeSendWorld(true);
     }else if(rabbitCount === 0 || activeRabbits === 0){
-      endGame('술래 승리!');
+      endGame(Object.keys(escapedRabbits).length?'토끼 승리!':'술래 승리!');
       maybeSendWorld(true);
     }
   }

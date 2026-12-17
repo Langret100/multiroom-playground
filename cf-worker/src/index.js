@@ -1729,13 +1729,14 @@ export class RoomDO{
       }
       if(['ml_sync','ml_loaded','ml_input','ml_world','ml_forfeit'].includes(t)){
         const m=this.ml;if(this.meta.mode!=='malrang'||this.meta.phase!=='playing'||!m||m.ended||this.userSockets.get(uid)!==ws||!m.roster.some(p=>p.sid===String(uid)))return;
-        if(t==='ml_forfeit'){this._finishMalrang(null,'참가자가 경기를 종료했습니다.');return;}
+        if(t==='ml_forfeit'){this._malrangLeave(uid);return;}
         if(t==='ml_sync'){const stamp=now();if(ws._mlSyncAt!==undefined&&stamp-ws._mlSyncAt<250)return;ws._mlSyncAt=stamp;this._send(ws,'ml_start',malrangPublic(m));if(m.go){this._send(ws,'ml_go',{matchId:m.matchId,remainingMs:m.endsAt?Math.max(0,m.endsAt-now()):null,wireVersion:m.wireVersion||1});if(m.latest)this._send(ws,'ml_world',m.latest);}return;}
         if(d?.matchId!==m.matchId)return;
-        if(t==='ml_loaded'){m.ready.add(String(uid));if(d.wireVersion===2)m.compactReady.add(String(uid));if(!m.go&&m.ready.size===m.roster.length){m.go=true;m.wireVersion=2;clearTimeout(m.timer);this._startMalrangEngine(m);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null,wireVersion:m.wireVersion});}return;}
+        if(t==='ml_loaded'){m.ready.add(String(uid));if(d.wireVersion===2)m.compactReady.add(String(uid));if(!m.go&&m.roster.every(p=>m.ready.has(p.sid)||m.left?.has(p.sid))){m.go=true;m.wireVersion=2;clearTimeout(m.timer);this._startMalrangEngine(m);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null,wireVersion:m.wireVersion});}return;}
         if(!m.go)return;
         if(m.endsAt&&now()>=m.endsAt){this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');return;}
         if(t==='ml_input'){
+          if(m.left?.has(String(uid)))return;
           const input=cleanMalrangInput(d);if(!input)return;
           const stamp=now();const rate=m.rates.get(uid)||{move:0,window:stamp,count:0};if(stamp-rate.window>=1000){rate.window=stamp;rate.count=0;}if(rate.count>=100&&['move','down'].includes(input.kind))return;if(input.kind==='move'){const b=rate.moveBucket||{tokens:8,at:stamp};b.tokens=Math.min(8,b.tokens+Math.max(0,stamp-b.at)/25);b.at=stamp;rate.moveBucket=b;m.rates.set(uid,rate);if(b.tokens<1)return;b.tokens-=1;}rate.count++;m.rates.set(uid,rate);
           m.engine?.input(String(uid),input);return;
@@ -2236,7 +2237,7 @@ export class RoomDO{
       this._coopDisconnectTimers.delete(uid);
       this.authority?.disconnect(uid,now());
       const u = this.users.get(uid);
-      if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._finishMalrang(null,'참가자가 퇴장하여 경기가 종료되었습니다.');
+      if(this.meta.mode==='malrang'&&this.meta.phase==='playing'&&this.ml&&!this.ml.ended)this._malrangLeave(uid);
       this.users.delete(uid);
       this._presenceClear(uid,this.meta.roomId);
 
@@ -2534,7 +2535,7 @@ export class RoomDO{
     br.clockTimer=setTimeout(()=>{
       if(this.br!==br||this.meta.phase!=='playing'||br.ending)return;
       br.clockTimer=null;
-      if(now()>=end){br.ending=true;this._broadcast('br_msg',{msg:{kind:'game_end',from:'server',message:'술래 승리!'}});this._endAndBackToLobby(3000);return;}
+      if(now()>=end){br.ending=true;const anyOut=(br.objectives?.escaped?.size||0)>0||(br.latestWorld?.escaped?.length||0)>0;this._broadcast('br_msg',{msg:{kind:'game_end',from:'server',message:anyOut?'토끼 승리! (탈출 성공)':'술래 승리!'}});this._endAndBackToLobby(3000);return;}
       this._checkBackroomsCatches();this._scheduleBackroomsClock();
     },Math.max(1,wake-stamp));
   }
@@ -3544,6 +3545,16 @@ export class RoomDO{
         if(winner)this._finishMalrang(winner);
       }catch(error){console.error('malrang engine',error);this._finishMalrang(null,'게임 서버 오류로 종료되었습니다.');}
     },1000/30);
+  }
+  // 한 명이 나가도 2명 이상 남으면 계속, 1명만 남으면 그 사람이 승리.
+  _malrangLeave(uid){
+    const m=this.ml;if(!m||m.ended)return;const sid=String(uid);if(!m.roster.some(p=>p.sid===sid))return;
+    (m.left||(m.left=new Set)).add(sid);
+    const rest=m.roster.filter(p=>!m.left.has(p.sid));
+    if(rest.length<=1){this._finishMalrang(rest[0]?.sid||null,'다른 참가자가 모두 퇴장했습니다.');return;}
+    const nick=m.roster.find(p=>p.sid===sid)?.nick||this.users.get(sid)?.nick||'플레이어';
+    this._broadcast('system',{text:`{nick} 님이 퇴장했습니다. 남은 {rest.length}명이 계속합니다.`,ts:now()});
+    if(!m.go&&rest.every(p=>m.ready.has(p.sid))){m.go=true;m.wireVersion=2;clearTimeout(m.timer);this._startMalrangEngine(m);if(m.mode==='hard'){m.endsAt=now()+180000;m.timer=setTimeout(()=>{if(this.ml===m)this._finishMalrang(null,'3분 안에 완성한 참가자가 없습니다.');},180000);}this._broadcast('ml_go',{matchId:m.matchId,remainingMs:m.endsAt?180000:null,wireVersion:m.wireVersion});}
   }
   _finishMalrang(winnerSid,reason=''){
     const m=this.ml;if(!m||m.ended)return;m.ended=true;clearTimeout(m.timer);this._stopMalrangEngine();

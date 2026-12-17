@@ -14,7 +14,7 @@
     },
     {
       id:'starpaint', name:'스타페인트', category:'액션 · 점령', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/starpaint/index.html?v=20261216-authority-budgetqa29', cardImage:'assets/images/game_cards/starpaint.webp',
+      embedPath:'games/starpaint/index.html?v=20261217-rules2', cardImage:'assets/images/game_cards/starpaint.webp',
       lobbyDesc:'최대 8명이 말랑한 별빛 블록을 뛰어다니며 자기 색으로 칠하고 아이템으로 상대를 밀쳐내는 점령전.',
       descLines:['3개의 60초 라운드 동안 더 많은 블록을 자기 색으로 칠하세요.','1~4인은 기본 맵, 5~8인은 확장 맵에서 시작하며 10초마다 인원수에 맞춰 아이템이 보급됩니다.','아이템으로 상대를 밀치거나 바닥을 부수세요. 빙결 아이템은 X를 짧게 누르면 바로 앞에 던집니다. 3라운드에는 보스가 등장합니다.'],
       pcHint:'PC: ←→ 이동 · Z 점프 · X 액션 · 폭탄/로켓/대포는 X 길게 조준(↑↓ 각도) · C 아이템 교체',
@@ -93,7 +93,7 @@
     },
     {
       id:'backrooms3d', name:'백룸3d', category:'공포 · 탐험', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/backrooms3d/embed.html?v=20261217-fhd1', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
+      embedPath:'games/backrooms3d/embed.html?v=20261217-rules2', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
       lobbyDesc:'미로를 탐색해 열쇠를 모으고 잠금을 풀어 탈출하는 3D 협동 공포 게임.',
       descLines:['토끼는 열쇠를 모아 탈출문의 잠금 3개를 풀고 탈출하세요.','2명 이상이면 무작위 1명이 괴물! 12시 방향 방에 갇혔다가 10초 후 출발합니다.'],
       pcHint:'PC: WASD 이동 · Shift 질주 · E 상호작용 · Enter 채팅',
@@ -133,7 +133,7 @@
     },
     {
       id:'waterblast', name:'슬라임 아레나', category:'액션 · 대전', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/waterblast/index.html?v=20261216-latency5', cardImage:'assets/images/game_cards/waterblast-v7.webp',
+      embedPath:'games/waterblast/index.html?v=20261217-rules2', cardImage:'assets/images/game_cards/waterblast-v7.webp',
       lobbyDesc:'최대 4명이 넓어진 정원에서 슬라임을 설치하고 밀며, 색색의 물줄기를 피해 겨루는 아케이드 대전.',
       descLines:['Z로 설치, X로 자기 슬라임을 바라보는 방향으로 1칸 밉니다.','제거 포션은 최대 1개. 갇힘·탈락 직전 기절 중 C로 탈출합니다. 팀전은 아군 접촉 구조도 가능합니다.','속도·물줄기·설치 수 강화와 보호막을 활용해 생존하세요.'],
       pcHint:'PC: 방향키/WASD 이동 · Z/SPACE 설치 · X 자기 슬라임 밀기 · C 제거 포션',

@@ -119,7 +119,7 @@ function simulate(dt,inputs,now){
 function finish(now){
  if(world.ended)return;world.ended=true;
  const ps=Object.values(world.players).sort((a,b)=>((b.alive?100:0)+b.kos*10)-((a.alive?100:0)+a.kos*10)||a.seat-b.seat);
- let winner=ps[0];if(world.teamBattle){const values=['blue','red'].map(team=>({team,score:ps.filter(p=>p.team===team).reduce((n,p)=>n+(p.alive?100:0)+p.kos*10,0)}));world.winnerTeam=values[0].score===values[1].score?'draw':values[0].score>values[1].score?'blue':'red';winner=ps.find(p=>p.team===world.winnerTeam)||ps[0];}world.winnerSid=winner?.sid||'';world.winnerSeat=winner?.seat||0;world.endAt=now;world.seq++;
+ let winner=ps[0];const wbScore=p=>(p.alive?100:0)+p.kos*10;if(!world.teamBattle&&ps.length>1&&wbScore(ps[0])===wbScore(ps[1])){world.winnerTeam='draw';winner=null;}if(world.teamBattle){const values=['blue','red'].map(team=>({team,score:ps.filter(p=>p.team===team).reduce((n,p)=>n+(p.alive?100:0)+p.kos*10,0)}));world.winnerTeam=values[0].score===values[1].score?'draw':values[0].score>values[1].score?'blue':'red';winner=ps.find(p=>p.team===world.winnerTeam)||ps[0];}world.winnerSid=winner?.sid||'';world.winnerSeat=winner?(winner.seat||0):-1;world.endAt=now;world.seq++;
 }
 
 

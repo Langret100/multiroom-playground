@@ -1123,7 +1123,7 @@ function updatePreview(modeId){
     if(String(d.type||'').startsWith('ml_')){
       if(activeGameId!=='malrang')return;
       if(!fromMain||e.origin!==location.origin||d.gameId!=='malrang')return;
-      if(d.type==='ml_quit'){if(coop.practice)exitGameFullscreen();else room.send('ml_forfeit',{});return;}
+      if(d.type==='ml_quit'){if(coop.practice)exitGameFullscreen();else{room.send('ml_forfeit',{});exitGameFullscreen('ml_forfeit');}return;}
       if(coop.practice)return;
       if(d.type==='ml_ready'){requestMalrangStart();return;}
       if(['ml_loaded','ml_input'].includes(d.type))room.send(d.type,d.payload||{});
