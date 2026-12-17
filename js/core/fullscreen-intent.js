@@ -8,7 +8,6 @@
   const markUnloading = () => { unloading = true; };
   window.addEventListener("pagehide", markUnloading);
   window.addEventListener("beforeunload", markUnloading);
-  window.addEventListener("unload", markUnloading);
 
   function hasIntent(){
     try{ return localStorage.getItem(KEY) === "1"; }catch(_){ return false; }

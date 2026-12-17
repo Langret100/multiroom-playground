@@ -3,7 +3,7 @@ root=Path(__file__).resolve().parents[1]
 s=(root/'games/mathexplorer/index.html').read_text()
 base=s[s.index('const CHAR_DESIGNS = ['):s.index('// ===== 하드모드 토글 함수 =====')]
 base=base[:base.index('    loop(timestamp = 0) {')]+'    loop() {}\n};\n'
-classes=s[s.index('class Pet {'):s.index('// ===== Multiplayer/embed polish patch')]
+classes=s[s.index('class Pet {'):s.index('window.G = G;')]
 classes=classes.replace('this.lastChestSpawnTime','G.lastChestSpawnTime')
 pre='''// Generated from the original game implementation; regenerate via scripts/build-mathexplorer-server.py.
 export function createNativeExplorer(seed, difficulty, count, clock, timers) {

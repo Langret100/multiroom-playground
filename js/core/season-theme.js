@@ -144,6 +144,6 @@ const sfx=window.SFX||{};for(const key of Object.keys(range.sfxBytes)){const old
 function unlock(){gesture=true;active.forEach(h=>h.resume());}
 document.addEventListener('pointerdown',unlock,{once:true,capture:true});document.addEventListener('keydown',unlock,{once:true,capture:true});
 function sync(){if(document.hidden)document.body.dataset.themeHidden='';else delete document.body.dataset.themeHidden;if(blocked()){active.forEach(h=>h.stop());fxSerial++;fx.pause();}else active.forEach(h=>h.resume());}
-new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class']});document.addEventListener('visibilitychange',sync);window.addEventListener('pagehide',()=>{active.forEach(h=>h.stop());fxSerial++;fx.pause();});window.addEventListener('unload',()=>{urls.forEach(url=>URL.revokeObjectURL(url));urls.clear();});
+new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class']});document.addEventListener('visibilitychange',sync);window.addEventListener('pagehide',e=>{active.forEach(h=>h.stop());fxSerial++;fx.pause();if(!e.persisted){urls.forEach(url=>URL.revokeObjectURL(url));urls.clear();}});
 
 })();

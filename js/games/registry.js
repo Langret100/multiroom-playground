@@ -83,7 +83,7 @@
     },
     {
       id:'mathexplorer', name:'수학 탐험대', category:'학습 · 액션 RPG', type:'coop', badgeClass:'coop', maxClients:4,
-      embedPath:'games/mathexplorer/index.html?v=20261216-authority-controlqa27', cardImage:'assets/images/game_cards/mathexplorer.webp?v=20260831-cards7',
+      embedPath:'games/mathexplorer/index.html?v=20261217-px1', cardImage:'assets/images/game_cards/mathexplorer.webp?v=20260831-cards7',
       lobbyDesc:'수학 문제를 풀고 몬스터를 쓰러뜨리며 아이템과 레벨업 효과로 함께 성장하는 협동 RPG.',
       descLines:['수학 문제를 풀며 몬스터를 물리치는 협동 RPG!','캐릭터 선택 후 라운드를 함께 버티고 성장하세요.'],
       pcHint:'PC: 키보드/마우스로 이동·공격 · 문제/보상은 화면 버튼으로 선택',
