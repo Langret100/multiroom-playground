@@ -93,7 +93,7 @@
     },
     {
       id:'backrooms3d', name:'백룸3d', category:'공포 · 탐험', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/backrooms3d/embed.html?v=20261216-authority-controlqa27', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
+      embedPath:'games/backrooms3d/embed.html?v=20261217-fhd1', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
       lobbyDesc:'미로를 탐색해 열쇠를 모으고 잠금을 풀어 탈출하는 3D 협동 공포 게임.',
       descLines:['토끼는 열쇠를 모아 탈출문의 잠금 3개를 풀고 탈출하세요.','2명 이상이면 무작위 1명이 괴물! 12시 방향 방에 갇혔다가 10초 후 출발합니다.'],
       pcHint:'PC: WASD 이동 · Shift 질주 · E 상호작용 · Enter 채팅',

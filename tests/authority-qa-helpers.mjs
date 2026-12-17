@@ -9,7 +9,7 @@ export const release=read('cf-worker/src/index.js').match(/const PROTOCOL_VERSIO
 const cacheScope=JSON.parse(read('tests/cache-scope-qa31.json'));
 export function cacheMatches(src,file){
  const prior=cacheScope[file];
- if(prior){const actual=createHash('sha256').update(fs.readFileSync(new URL('../'+prior.path,import.meta.url))).digest('hex');return actual===prior.sha256&&src.includes(file+'?v='+prior.version);}
+ if(prior){const actual=createHash('sha256').update(fs.readFileSync(new URL('../'+prior.path,import.meta.url),'latin1').replace(/\r\n/g,'\n'),'latin1').digest('hex');return actual===prior.sha256&&src.includes(file+'?v='+prior.version);}
  return src.includes(file+'?v='+release);
 }
 export function starpaintInputContract(){

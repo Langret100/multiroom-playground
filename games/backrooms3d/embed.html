@@ -594,7 +594,9 @@ function run3D(){
   const renderer = new THREE.WebGLRenderer({antialias:false, powerPreference:"high-performance", alpha:false, desynchronized:true});
   renderer.domElement.dataset.br3dMain = "1";
   window.__BR3D_RENDERER__ = renderer;
-  let __brDpr = Math.max(0.55, Math.min(devicePixelRatio || 1, 0.66));
+  // Native resolution up to the pixel count of FHD (1920x1080); never rendered below that.
+  const __brFhd = () => Math.min(devicePixelRatio || 1, Math.sqrt(1920 * 1080 / Math.max(1, innerWidth * innerHeight)));
+  let __brDpr = __brFhd();
   renderer.setPixelRatio(__brDpr);
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = false;
@@ -4621,7 +4623,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     if(bridgeNow - bridge.perfStartedAt >= 2200){
       const fps = bridge.perfFrames * 1000 / Math.max(1, bridgeNow - bridge.perfStartedAt);
       bridge.perfFrames = 0; bridge.perfStartedAt = bridgeNow;
-      const desired = fps < 42 ? Math.max(.50,__brDpr-.10) : (fps > 57 ? Math.min(1,devicePixelRatio||1,__brDpr+.08) : __brDpr);
+      const desired = __brFhd();
       if(Math.abs(desired-__brDpr)>0.02 && bridgeNow-bridge.lastQualityAt>4000){
         __brDpr=desired;bridge.lastQualityAt=bridgeNow;renderer.setPixelRatio(__brDpr);renderer.setSize(innerWidth,innerHeight,false);
       }

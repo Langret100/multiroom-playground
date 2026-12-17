@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-const root=new URL('..',import.meta.url).pathname;
+import fs from 'node:fs';import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
 const game=fs.readFileSync(root+'games/stackga/js/game.js','utf8');
 const main=fs.readFileSync(root+'games/stackga/js/main.js','utf8');
 const css=fs.readFileSync(root+'games/stackga/css/game.css','utf8');

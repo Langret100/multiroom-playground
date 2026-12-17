@@ -1341,7 +1341,7 @@
   }
 
   // ---------- Render sizing ----------
-  let DPR = Math.max(1, (window.devicePixelRatio || 1));
+  let DPR = Math.min(Math.max(1,window.devicePixelRatio||1),Math.max(1,Math.sqrt(1920*1200/Math.max(1,innerWidth*innerHeight))));
   let viewW = 0, viewH = 0;
 
   // Snap a CSS-pixel coordinate to the nearest device pixel (keeps pixel art crisp
@@ -1349,7 +1349,7 @@
   const snapPx = (v) => Math.round(v * DPR) / DPR;
 
   function resize() {
-    DPR = Math.max(1, (window.devicePixelRatio || 1));
+    DPR = Math.min(Math.max(1,window.devicePixelRatio||1),Math.max(1,Math.sqrt(1920*1200/Math.max(1,innerWidth*innerHeight))));
     const w = window.innerWidth;
     const h = window.innerHeight;
     // canvas는 화면을 꽉 쓰되, 둥근 모서리 유지

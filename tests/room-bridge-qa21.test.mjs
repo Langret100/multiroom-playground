@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';
-const root=process.env.QA_ROOT||new URL('../',import.meta.url).pathname,read=p=>fs.readFileSync(path.join(root,p),'utf8');
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import {fileURLToPath} from 'node:url';
+const root=process.env.QA_ROOT||fileURLToPath(new URL('../',import.meta.url)),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 function readiness(mode,count){const s=read('js/core/net.js'),a=s.indexOf('const CPU_SID = "__cpu__";',s.indexOf('_applyStateSnapshot(snap)')),b=s.indexOf('if (this._stateResolve)',a);assert.ok(a>=0&&b>a);const playersArr=Array.from({length:count},(_,i)=>({sessionId:String(i),isHost:i===0,ready:true}));const c={state:{mode}};vm.runInNewContext('(function(){'+s.slice(a,b)+'}).call(c)',{c,playersArr});return c.state.allReady;}
 for(const mode of ['mathfront','malrang','starpaint'])test(`${mode} start readiness agrees with server`,()=>{assert.equal(readiness(mode,1),false);assert.equal(readiness(mode,2),true);if(mode==='mathfront')assert.equal(readiness(mode,3),false);});
 test('solo duel and supported solo coop remain ready',()=>{for(const m of ['stackga','suika','bloomshot','mathexplorer','suhaktokki'])assert.equal(readiness(m,1),true,m)});
