@@ -16,6 +16,7 @@ export class DungeonRoomRuntime {
     this.game.step(dt);this.cleanCache.clear();this.serializationCache.clear();for(const [id,input]of restore)this.game.input(id,input);this.edges.clear();this.limits.clear();
   }
   packet(id,reset=false){if(reset||!this.encoders.has(id))this.encoders.set(id,new StateEncoder());return this.encoders.get(id).encode(this.game.snapshot(id,this.cleanCache),this.serializationCache);}
-  leave(id){this.game.input(id,{});this.edges.delete(id);this.inputAt.delete(id);this.cleanCache.clear();this.serializationCache.clear();const e=this.game.entities.find(e=>e.id===id);if(e){e.bot=true;e.name+=' · AI';}this.encoders.delete(id);}
+  pause(id){this.game.input(id,{});this.edges.delete(id);this.inputAt.delete(id);this.game.commands=this.game.commands.filter(c=>c.id!==id);this.encoders.delete(id);}
+  leave(id){this.pause(id);this.cleanCache.clear();this.serializationCache.clear();const e=this.game.entities.find(e=>e.id===id);if(e){e.bot=true;e.name+=' · AI';}this.encoders.delete(id);}
 }
 

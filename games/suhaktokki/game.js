@@ -481,7 +481,7 @@
   async function leaveRoom(reason) {
     if (EMBED){
       // In multiroom iframe: return to room UI (parent page controls room phase)
-      try{ bridgeSend("sk_quit", { reason: reason || '' }); }catch(_){ }
+      try{ if(window.__SERVER_TOKKI__&&reason!=='match_end')G.net?.post({t:'leave',reason:'manual'}); bridgeSend("sk_quit", { reason: reason || '' }); }catch(_){ }
       try{ stopHeartbeat(); }catch(_){ }
       try{ G.net?.close?.(); }catch(_){ }
       G.net = null;
@@ -2151,6 +2151,7 @@
         if (!data || typeof data !== "object") return;
         if (data.type !== "sk_msg") return;
         const msg = data.msg;
+        if(window.__SERVER_TOKKI__&&(msg?.from!=='server'||ev.source!==window.parent))return;
         if (!msg || (msg.room && msg.room !== this.room)) return;
         if (msg.t === "host") this.lastHostSeen = Date.now();
         const h = this.handlers.get(msg.t);
@@ -2170,6 +2171,7 @@
     }
     async discoverHost(){
       if(LOCAL_SOLO){this.becomeHost();return;}
+      if(window.__SERVER_TOKKI__){this.hostId='server';this.isHost=false;return;}
       // In embed mode, do NOT auto-elect host on clients.
       this.post({ t:"discover", at: Date.now() });
       await new Promise(r => setTimeout(r, 300));
@@ -3117,7 +3119,7 @@
             if (rep.facing != null) p.facing = rep.facing;
             // Keep host-side render smoothing samples for remotes too.
             try{
-              if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: 110, k: 16, snapDist: TS * 7 };
+              if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: window.__SERVER_TOKKI__?60:110, k: 16, snapDist: TS * 7 };
               const sm = G.remoteSmooth.remotes || (G.remoteSmooth.remotes = new Map());
               let ex = sm.get(p.id);
               const tNow = now();
@@ -5966,6 +5968,21 @@ default:
     e.preventDefault();
     recomputeKeyMove();
   }, { passive:false });
+
+  // Clear held movement when focus or pointer ownership is lost.
+  function releaseTokkiControls(){
+    const k=G.local.keys;const j=G.local.joy;
+    const changed=!!(G.local.mvx||G.local.mvy||k.up||k.down||k.left||k.right||j.active);
+    k.up=k.down=k.left=k.right=k.using=false;j.active=false;j.id=null;
+    G.local.mvx=G.local.mvy=0;joyKnob.style.transform='translate(-50%, -50%)';
+    if(changed&&window.__SERVER_TOKKI__&&G.net&&!G.net.isHost&&inPlay()){
+      G.local._moveSeq=(G.local._moveSeq||0)+1;G.local._lastInputAt=now();G.local._lastSentMvX=G.local._lastSentMvY=0;
+      G.net.post({t:'moveIntent',playerId:Number(G.net.myPlayerId||0),joinToken:G.net.joinToken||null,seq:G.local._moveSeq,sentAt:G.local._lastInputAt,mvx:0,mvy:0});
+    }
+  }
+  window.addEventListener('blur',releaseTokkiControls);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseTokkiControls();});
+  window.addEventListener('pointercancel',ev=>{if(ev.pointerId===G.local.joy.id)releaseTokkiControls();});
 
   // mobile joystick
   function joyCenter() {
@@ -9404,6 +9421,16 @@ try{
     // or special state changes. Small drift should never yank the player backward.
     // 유령(down + non-teacher)은 자유롭게 이동 중이므로 _authX/Y 보정을 완전히 건너뜀.
     const _isRoamGhost = (!!me.down && me.role !== 'teacher' && !G.state.practice);
+    if(window.__SERVER_TOKKI__){
+      const age=clamp((now()-(me._authAt||0))/1000,0,.12);
+      if(Number.isFinite(me._authX)&&Number.isFinite(me._authY)){
+        const ax=me._authX+(me._authVx||0)*age,ay=me._authY+(me._authVy||0)*age;
+        const dx=ax-me.x,dy=ay-me.y,d=Math.hypot(dx,dy);
+        if(d>TS*5){me.x=ax;me.y=ay;me.vx=me._authVx||0;me.vy=me._authVy||0;}
+        else if(d>TS*.75){const k=Math.min(1,dt*5);moveWithCollision(me,me.x+dx*k,me.y+dy*k);}
+      }
+      return;
+    }
     if (!_isRoamGhost) {
       try{
         const ax = (typeof me._authX === 'number') ? me._authX : null;
@@ -9519,7 +9546,7 @@ try{
     // Host disconnect watchdog (non-host clients): if we stop receiving host packets,
     // reset back to the room instead of getting stuck.
     try {
-      if (G.net && !G.net.isHost && G.phase !== 'lobby') {
+      if (G.net && !G.net.isHost && G.phase !== 'lobby' && !window.__SERVER_TOKKI__) {
         const last = (G.net._lastHostSeenAt || 0);
         if (last && (t - last) > 9000 && !(G.ui && (G.ui._hostExitHandled || G.ui._hostGoneHandled))) {
           if (!G.ui) G.ui = {};
@@ -9592,7 +9619,9 @@ try{
         // This fixes: "방장 외 이동이 안 됨" when joinAck was dropped and the client
         // never bound myPlayerId (pid=0). The host can resolve pid via joinToken.
         if (!G.local._lastInputAt) G.local._lastInputAt = 0;
-        if (t - G.local._lastInputAt > 16) {
+        const mvChanged=G.local._lastSentMvX!==G.local.mvx||G.local._lastSentMvY!==G.local.mvy;
+        if(window.__SERVER_TOKKI__?(mvChanged||t-G.local._lastInputAt>100):t-G.local._lastInputAt>16){
+          G.local._lastSentMvX=G.local.mvx;G.local._lastSentMvY=G.local.mvy;
           G.local._lastInputAt = t;
           const jt = G.net.joinToken || null;
           const meNow = G.state && G.state.players ? G.state.players[pid] : null;
@@ -9608,10 +9637,10 @@ try{
             sentAt: t,
             mvx: G.local.mvx,
             mvy: G.local.mvy,
-            px: meNow ? meNow.x : undefined,
-            py: meNow ? meNow.y : undefined,
-            pvx: meNow ? meNow.vx : undefined,
-            pvy: meNow ? meNow.vy : undefined,
+            px: !window.__SERVER_TOKKI__&&meNow ? meNow.x : undefined,
+            py: !window.__SERVER_TOKKI__&&meNow ? meNow.y : undefined,
+            pvx: !window.__SERVER_TOKKI__&&meNow ? meNow.vx : undefined,
+            pvy: !window.__SERVER_TOKKI__&&meNow ? meNow.vy : undefined,
             dir: meNow ? meNow.dir : undefined,
             facing: meNow ? meNow.facing : undefined,
           });
@@ -10102,11 +10131,11 @@ try{
             prev.y = inc.y;
             prev.vx = inc.vx || 0;
             prev.vy = inc.vy || 0;
-          } else if (!isRoamingGhost2) {
+          } else if (!isRoamingGhost2||window.__SERVER_TOKKI__) {
             // 일반: _auth만 업데이트 (clientPredictLocalMove에서 부드럽게 보정)
             prev._authX = inc.x;
             prev._authY = inc.y;
-            prev._authAt = tNow2;
+            prev._authAt = tNow2;prev._authVx=inc.vx||0;prev._authVy=inc.vy||0;
           }
           // 유령은 _auth 업데이트 안 함 (snap 트리거 방지)
 
@@ -10196,7 +10225,7 @@ try{
       // Smooth remote players on clients so other players look less 'choppy'.
       try{
         if (!net.isHost) {
-          if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: 110, k: 16, snapDist: TS * 7 };
+          if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: window.__SERVER_TOKKI__?60:110, k: 16, snapDist: TS * 7 };
           const sm = G.remoteSmooth.remotes;
           const tNow = now();
           const myId = Number(net.myPlayerId || 0);
@@ -10428,7 +10457,7 @@ G.state.missions = m.missions;
 
       // Keep a render buffer for other players.
       try{
-        if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: 110, k: 16, snapDist: TS * 7 };
+        if (!G.remoteSmooth) G.remoteSmooth = { remotes: new Map(), bufferMs: window.__SERVER_TOKKI__?60:110, k: 16, snapDist: TS * 7 };
       }catch(_){ }
 
       const tNow = now();
@@ -10529,9 +10558,9 @@ G.state.missions = m.missions;
             p._authX = p.x; p._authY = p.y; p._authAt = tNow;
             if (typeof up.facing === 'number') p.facing = up.facing;
             if (typeof up.dir === 'number') p.dir = up.dir;
-          } else if (!isRoamingGhost) {
+          } else if (!isRoamingGhost||window.__SERVER_TOKKI__) {
             // 일반 이동: _authX/Y만 업데이트 (clientPredictLocalMove에서 부드럽게 보정)
-            p._authX = up.x; p._authY = up.y; p._authAt = tNow;
+            p._authX = up.x; p._authY = up.y; p._authAt = tNow;p._authVx=up.vx||0;p._authVy=up.vy||0;
           }
           // 유령은 _auth 업데이트 안 함 (snap 트리거 방지)
           continue;
@@ -10772,7 +10801,7 @@ net.on('uiMeetingOpen', (m) => {
     await net.discoverHost();
 
     // Give relays/devices a brief window to converge on the same host.
-    await new Promise(r => setTimeout(r, 250));
+    if(!window.__SERVER_TOKKI__)await new Promise(r => setTimeout(r, 250));
     try{ if (typeof net._electHost === 'function') net._electHost(); }catch(_){ }
 
 
@@ -10967,7 +10996,8 @@ const __hasHintHost = (typeof init.isHost === 'boolean');
 const __hintHost = __hasHintHost ? !!init.isHost : false;
 const __electedHost = (__role !== 'spectator') && (__hasHintHost ? __hintHost : (__seat === 0));
 window.__EMBED_SEAT__ = (Number.isFinite(__seat) ? __seat : -1);
-window.__EMBED_IS_HOST__ = !!__electedHost;
+window.__SERVER_TOKKI__ = !LOCAL_SOLO && !!init.serverAuthority;
+window.__EMBED_IS_HOST__ = window.__SERVER_TOKKI__ ? false : !!__electedHost;
     // Embed meta (expected number of human players in this room). Used to prevent accidental "practice" start.
     window.__EMBED_HUMAN_COUNT__ = Number(init.humanCount || 0) || 0;
     window.__EMBED_EXPECTED_HUMANS__ = Number(init.expectedHumans || init.humanCount || 0) || 0;
@@ -11112,7 +11142,7 @@ window.__EMBED_IS_HOST__ = !!__electedHost;
         if (!G.net) return;
         const pid = Number(G.net.myPlayerId || 0);
         if (!pid) return;
-        G.net.post({ t: 'leave', playerId: pid, reason: why || 'unload' });
+        if(!window.__SERVER_TOKKI__)G.net.post({ t: 'leave', playerId: pid, reason: why || 'unload' });
       }catch(_){ }
     };
     window.addEventListener('pagehide', ()=>{ try{ _sendLeave('pagehide'); }catch(_){} try{ stopHeartbeat(); }catch(_){} });

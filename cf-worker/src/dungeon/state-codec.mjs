@@ -1,5 +1,6 @@
 // Per-recipient encoder: terrain/UI/audio stay on the client. Static map is sent once.
 const lists=['entities','healingOrbs','loot','chests','traps','projectiles','zones','effects'];
+const STATIC_LIST_FIELDS=Object.freeze({loot:Object.freeze([]),chests:Object.freeze(['opened']),traps:Object.freeze(['cool']),rooms:Object.freeze(['locked','lava']),obstaclesDynamic:Object.freeze([])});
 const hasPatch=p=>!!p&&(p.upserts?.length||p.removed?.length);
 export class StateEncoder {
   constructor(){this.fields=new Map();this.members=new Map();this.entityFields=new Map();this.sequence=0;}
@@ -19,7 +20,7 @@ export class StateEncoder {
   dynamicFields(name){
     // Existing objects in these lists are mostly immutable. New objects still send every field;
     // after that compare only fields that can actually change during the match.
-    return ({loot:[],chests:['opened'],traps:['cool'],rooms:['locked','lava'],obstaclesDynamic:[]})[name]||null;
+    return STATIC_LIST_FIELDS[name]||null;
   }
   encode(state,serializationCache){
     this.serializationCache=serializationCache;
@@ -43,9 +44,10 @@ export class StateEncoder {
   diffList(name,values){
     const old=this.members.get(name)||new Set(),current=new Set(),upserts=[];
     for(const value of values){const id=value.id;current.add(id);const patch={id},isNew=!old.has(id);let dirty=isNew;
-      const dynamic=this.dynamicFields(name),entries=isNew||dynamic===null?Object.entries(value):dynamic.map(field=>[field,value[field]]);
-      const prefix=name+':'+id+':',keys=this.entityFields.get(prefix)||new Set();this.entityFields.set(prefix,keys);
-      for(const [field,data] of entries){keys.add(field);if(this.changed(prefix+field,data)){patch[field]=data;dirty=true;}}
+      const dynamic=this.dynamicFields(name);
+      const prefix=name+':'+id+':';let keys=this.entityFields.get(prefix);if(!keys){keys=new Set();this.entityFields.set(prefix,keys);}
+      if(isNew||dynamic===null){for(const field of Object.keys(value)){const data=value[field];keys.add(field);if(this.changed(prefix+field,data)){patch[field]=data;dirty=true;}}}
+      else for(const field of dynamic){const data=value[field];keys.add(field);if(this.changed(prefix+field,data)){patch[field]=data;dirty=true;}}
       if(dirty)upserts.push(patch);
     }
     const removed=[...old].filter(id=>!current.has(id));for(const id of removed){const prefix=name+':'+id+':';for(const field of this.entityFields.get(prefix)||[])this.fields.delete(prefix+field);this.entityFields.delete(prefix);}

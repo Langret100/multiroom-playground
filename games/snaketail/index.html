@@ -426,6 +426,7 @@
   let roomCode = 'ROOM';
   let connected = false;
   let playing = true;
+  let serverMatch="", inputSeq=0, ownSnapshot=null, ownReceivedAt=0,lastInputAt=0,lastInputKey="";
   let bridgeInitialized=false, foodSynced=false, hudAt=0, mathRouteSerial=0, mathCompleted=0;
   const eatenIds=new Set();
 
@@ -738,7 +739,9 @@ function turn(dirSign){
 
   function step(dt){
     // Wait for the real match clock and food snapshot before moving.
-    if(EMBED&&(!bridgeInitialized||!startTs||!foodSynced))return;
+    if(EMBED&&(!bridgeInitialized||!foodSynced||!serverMatch||!ownSnapshot))return;
+    if(EMBED&&!startTs){ui.timeLeft.textContent="03:00";return;}
+    if(EMBED&&now()+serverClockOffset<startTs)return;
     if (!startTs) startTs = now();
     const tLeft = clamp((startTs + durationMs) - (now()+serverClockOffset), 0, durationMs);
     ui.timeLeft.textContent = fmtMs(tLeft);
@@ -757,8 +760,13 @@ function turn(dirSign){
     cam.x += (tx - cam.x) * Math.min(1, dt*8.0);
     cam.y += (ty - cam.y) * Math.min(1, dt*8.0);
 
-    // movement
-    if (me.alive){
+    // Multiplayer: only steering is sent. Local state is a visual approximation of server snapshots.
+    if(EMBED&&ownSnapshot){
+      const t=now(),key=[!!input.left,!!input.right,!!input.boost,!!steer.active].join(':');if(me.alive&&(key!==lastInputKey||t-lastInputAt>=(steer.active?50:200))){lastInputKey=key;lastInputAt=t;bridgeSend('st_input',{matchId:serverMatch,seq:++inputSeq,left:!!input.left,right:!!input.right,boost:!!input.boost,active:!!steer.active,angle:Number(steer.targetA)||0});}
+      const s=ownSnapshot,blend=1-Math.exp(-dt*12);if(me.alive){applySteer(dt);const speed=(300+Math.min(30,me.stageIdx*6))*(input.boost&&me.mass>10.5?1.58:1);const dx=me.x+Math.cos(me.dir)*speed*dt,dy=me.y+Math.sin(me.dir)*speed*dt;const age=Math.min(.12,Math.max(0,(performance.now()-ownReceivedAt)/1000)),sv=(300+Math.min(30,s.stageIdx*6))*(s.boost?1.58:1),tx=s.x+Math.cos(s.dir)*sv*age,ty=s.y+Math.sin(s.dir)*sv*age;me.x=dx+(tx-dx)*blend;me.y=dy+(ty-dy)*blend;me.dir+=angleDiff(s.dir,me.dir)*Math.min(1,dt*8);me.mass=s.mass;me.stageIdx=s.stageIdx;me.body=[{x:me.x,y:me.y},...s.body];}
+    }
+    // Standalone movement and food simulation.
+    if (!EMBED&&me.alive){
       spawnLocalBodyIfEmpty();
       applySteer(dt);
 
@@ -784,10 +792,7 @@ function turn(dirSign){
             // Only the server confirms online pellets.
             if(offlineSolo||!connected)net.foods.push(pellet);
             lastFoodsAt = now();
-            if (EMBED && connected && !offlineSolo){
-              // allow non-host boost pellets via server (rate-limited server-side)
-              bridgeSend('st_spawn', { source:'boost', foods:[pellet] });
-            }
+            
           }
         }
       }
@@ -821,7 +826,7 @@ function turn(dirSign){
 
       maybeAdvanceStage();
 
-      // Online snake collisions are resolved once by the host; wall death is local.
+      // Standalone wall death is local; multiplayer collisions are server-only.
       if(!me.alive){input.boost=false;}
 
       // food collision (client-side request)
@@ -844,48 +849,9 @@ function turn(dirSign){
             SFX.eat();
             spawnOneFood();
             lastFoodsAt = now();
-          } else {
-            bridgeSend('st_eat', { id: f.id });
-            // local optimistic remove (server will confirm)
-            net.foods.splice(i,1);
           }
           break;
         }
-      }
-    }
-
-    // send state
-    if (EMBED && connected){
-      const t = now();
-      if (t - me.lastStateSentAt >= 120 || me._lastSentAlive!==me.alive){
-        me._lastSentAlive=me.alive;
-        me.lastStateSentAt = t;
-
-        // body: 4포인트마다 1개 샘플, 최대 40포인트, 소수점 1자리로 압축
-        const bodyCompact = resampleBodyPath(me.body,Math.min(40,me.body.length)).map(p=>({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10}));
-
-        // 정적 값(nick, colorHue, stageIdx)은 변했을 때만 포함
-        const staticChanged = (
-          me._lastSentNick !== myNick ||
-          me._lastSentHue !== me.colorHue ||
-          me._lastSentStage !== me.stageIdx
-        );
-        if (staticChanged){
-          me._lastSentNick = myNick;
-          me._lastSentHue = me.colorHue;
-          me._lastSentStage = me.stageIdx;
-        }
-
-        const st = {
-          x: Math.round(me.x * 10) / 10,
-          y: Math.round(me.y * 10) / 10,
-          dir: Math.round(me.dir * 1000) / 1000,
-          mass: Math.round(me.mass * 10) / 10,
-          alive: me.alive,
-          body: bodyCompact,
-          ...(staticChanged ? { stageIdx: me.stageIdx, colorHue: me.colorHue, nick: myNick } : {})
-        };
-        bridgeSend('st_state', { state: st });
       }
     }
 
@@ -896,10 +862,11 @@ function turn(dirSign){
         remoteRender[sid] = {...s};
       } else {
         const r = remoteRender[sid];
-        const lerpPos = Math.min(1, dt*14);
+        const lerpPos = 1-Math.exp(-dt*16);
         const lerpDir = Math.min(1, dt*18);
-        r.x = (r.x||0) + (Number(s.x||0) - (r.x||0)) * lerpPos;
-        r.y = (r.y||0) + (Number(s.y||0) - (r.y||0)) * lerpPos;
+        const age=EMBED&&s.alive?Math.min(.12,Math.max(0,(performance.now()-ownReceivedAt)/1000)):0,spd=(300+Math.min(30,Number(s.stageIdx||0)*6))*(s.boost?1.58:1);
+        r.x = (r.x||0) + (Number(s.x||0)+Math.cos(Number(s.dir)||0)*spd*age - (r.x||0)) * lerpPos;
+        r.y = (r.y||0) + (Number(s.y||0)+Math.sin(Number(s.dir)||0)*spd*age - (r.y||0)) * lerpPos;
         // 각도 보간 (shortest path)
         let dd = (Number(s.dir||0) - (r.dir||0));
         while(dd>Math.PI) dd-=Math.PI*2;
@@ -918,10 +885,6 @@ function turn(dirSign){
     for(const sid of Object.keys(remoteRender)){
       if(!net.players[sid]) delete remoteRender[sid];
     }
-    // host duties: detect collisions from snapshots and broadcast kills
-    if (isHost && EMBED && connected){
-      hostCollisionTick();
-    }
     // 수식 부스트 만료
     if(mathBoostMul > 1 && Date.now() > mathBoostUntil) mathBoostMul = 1;
     // update HUD
@@ -937,79 +900,6 @@ function turn(dirSign){
       const bb=document.getElementById('btnBoost');
       if(bb) bb.style.background=input.boost?'rgba(255,208,77,.45)':'rgba(255,208,77,.15)';
     }catch(_){}
-  }
-
-  let _lastHostColTs = 0;
-  function hostCollisionTick(){
-    const t = now();
-    if (t - _lastHostColTs < 140) return;
-    _lastHostColTs = t;
-
-    // Collect all alive snakes from net.players + host local
-    const all = {};
-    // snapshot map
-    for (const [sid, s] of Object.entries(net.players || {})){
-      if (!s || s.alive === false) continue;
-      all[sid] = s;
-    }
-    // ensure host uses local current state
-    if (mySid){
-      all[mySid] = {
-        x: me.x, y: me.y, dir: me.dir,
-        mass: me.mass, alive: me.alive,
-        stageIdx: me.stageIdx,
-        colorHue: me.colorHue,
-        nick: myNick,
-        body: me.body.slice(0, 160)
-      };
-    }
-
-    const sids = Object.keys(all);
-    if (sids.length < 2) return;
-
-    // detect head-to-body collisions
-    for (const aSid of sids){
-      const a = all[aSid];
-      if (!a || a.alive === false) continue;
-      const aMass = Number(a.mass||0)||0;
-      const aTh = thicknessFor(aMass);
-      const ax = Number(a.x||0)||0, ay = Number(a.y||0)||0;
-
-      for (const bSid of sids){
-        if (aSid === bSid) continue;
-        const b = all[bSid];
-        if (!b || b.alive === false) continue;
-        const bMass = Number(b.mass||0)||0;
-        const bTh = thicknessFor(bMass);
-        const br = (aTh + bTh) * 0.5;
-
-        const body = Array.isArray(b.body)&&b.body.length ? b.body : [{x:b.x,y:b.y}];
-        // Keep collisions active for short snakes too; the last 12% stays a safe tail zone.
-        const bodyStart=0;
-        const bodyEnd=Math.max(1,Math.ceil(body.length*0.9));
-        for (let i=bodyStart; i<bodyEnd; i+=1){
-          const p = body[i];
-          if (!p) continue;
-          const q=(i+1<bodyEnd?body[i+1]:null)||p,dx=q.x-p.x,dy=q.y-p.y,k=clamp(((ax-p.x)*dx+(ay-p.y)*dy)/(dx*dx+dy*dy||1),0,1);
-          if (dist2(ax,ay,p.x+dx*k,p.y+dy*k)<br*br){
-        // collision: bigger eats smaller
-            if (aMass === bMass) continue;
-            const killerSid = (aMass > bMass) ? aSid : bSid;
-            const victimSid = (aMass > bMass) ? bSid : aSid;
-            const victimMass = (aMass > bMass) ? bMass : aMass;
-
-            // avoid spamming duplicates (only if victim is still alive in snapshot)
-            if (net.scores && net.scores[victimSid] && net.scores[victimSid].alive === false) return;
-
-            // create pellets along victim body
-            const victim = all[victimSid];
-            const pellets = makePelletsFromBody(victimSid, victim);
-            bridgeSend('st_event', { event: { kind:'kill', killerSid, victimSid, t: now() }, foods:pellets });
-            return;
-          }
-        }
-      }
-    }
   }
 
   function makePelletsFromBody(seedSid, snakeState){
@@ -1773,7 +1663,9 @@ function esc(s){
   // prime audio on any pointer interaction
   window.addEventListener('pointerdown', ()=>{ try{ SFX.prime(); }catch(_){ } }, { passive:true, once:false });
 
-  window.addEventListener('blur',()=>{input.left=input.right=input.boost=false;steer.active=false;steer.pointerId=null;});
+  function releaseSnakeControls(){input.left=input.right=input.boost=false;steer.active=false;steer.pointerId=null;if(EMBED&&ownSnapshot&&me.alive){lastInputKey='false:false:false:false';lastInputAt=now();bridgeSend('st_input',{matchId:serverMatch,seq:++inputSeq,left:false,right:false,boost:false,active:false,angle:Number(steer.targetA)||0});}}
+  window.addEventListener('blur',releaseSnakeControls);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseSnakeControls();});
   bindKey();
   bindPointerSteer();
   try{ if (ui.btnLeft) bindTouch(ui.btnLeft, -1); }catch(_){}
@@ -1820,16 +1712,16 @@ function esc(s){
       // cam 즉시 스냅
       cam.x = me.x;
       cam.y = me.y;
-      // 수식 먹이 클라이언트에서 직접 생성 (서버 무관)
-      spawnMathClusters();
+      // Online math route arrives privately from the server.
+      bridgeSend("st_sync",{});
 
       // Ask again if the initial room broadcast was missed; never create private online food.
-      setTimeout(()=>{if(EMBED&&(!foodSynced||!startTs))bridgeSend('st_sync',{});},900);
+      setTimeout(()=>{if(EMBED&&(!foodSynced||!serverMatch||!ownSnapshot))bridgeSend('st_sync',{});},900);
       return;
     }
 
     if (d.type === 'st_timer'){
-      startTs = Number(d.startTs||0)||now();
+      startTs = Number(d.startTs)||0;
       serverClockOffset=Number.isFinite(d.serverNow)?d.serverNow-now():0;
       durationMs = Number(d.durationMs||180000)||180000;
       return;
@@ -1847,6 +1739,7 @@ function esc(s){
         }
       }
       net.players = incoming;
+      const own=incoming[mySid];if(own){if(!ownSnapshot){me.x=own.x;me.y=own.y;me.dir=own.dir;cam.x=own.x;cam.y=own.y;me.body=own.body||[];}ownSnapshot=own;ownReceivedAt=performance.now();me.mass=own.mass;if(own.stageIdx>me.stageIdx){SFX.level();showToast("성장 단계 "+(own.stageIdx+1),1600);}me.stageIdx=own.stageIdx;}
       return;
     }
 
@@ -1861,6 +1754,13 @@ function esc(s){
       return;
     }
 
+    if(d.type==='st_private'){
+      if(!d.matchId)return;
+      if(serverMatch!==d.matchId){serverMatch=d.matchId;inputSeq=0;}
+      if((d.completed||0)>mathCompleted){showToast('수식 완성! 15초 동안 성장 2배',2200);if(d.lastFormula)addComboFx(me.x,me.y,d.lastFormula);SFX.level();}
+      mathCompleted=d.completed||0;mathChain=Array.isArray(d.chain)?d.chain:[];mathBoostUntil=d.boostUntil?now()+Math.max(0,d.boostUntil-d.serverNow):0;mathBoostMul=mathBoostUntil>now()?2:1;
+      net.foods=[...net.foods.filter(f=>!isMathFood(f)),...(Array.isArray(d.route)?d.route:[])];return;
+    }
     if(d.type==='st_foods'){
       const foods=Array.isArray(d.foods)?d.foods:[];net.foods=[...net.foods.filter(isMathFood),...foods.filter(f=>f&&!eatenIds.has(String(f.id)))];foodSynced=true;lastFoodsAt=now();offlineSolo=false;return;
     }
@@ -1877,7 +1777,7 @@ function esc(s){
       // remove
       net.foods = net.foods.filter(f => f && String(f.id) !== id);
       if (eaterSid === mySid){
-        if(!me.alive)return;me.mass += value * 0.5 * (now()<mathBoostUntil?2:1) + bonus;
+        if(!me.alive)return; // server snapshot owns growth
         if (comboText){ addComboFx(me.x, me.y, comboText); spawnParticles(me.x,me.y,280,18,'eat'); SFX.level(); } else { spawnParticles(me.x,me.y,120,10,'eat'); SFX.eat(); }
       } else if (comboText){
         const s = net.players[eaterSid];

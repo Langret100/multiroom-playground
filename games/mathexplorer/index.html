@@ -6,7 +6,7 @@
 
 【이 파일의 역할】
   싱글플레이 완결형 게임 본체.
-  멀티플레이어 동기화는 math-explorer-bridge.js?v=20261212-phase-repair-v1 이 파일의
+  멀티플레이어 동기화는 math-explorer-bridge.js?v=20261216-explorer-prediction18 이 파일의
   G 객체 메서드를 래핑하는 방식으로 주입함.
   embed=1 파라미터로 iframe 실행 시 브릿지 파일이 활성화됨.
 
@@ -1552,9 +1552,13 @@ const G = {
             }
         });
         
-        canvas.addEventListener('mouseup', () => {
+        window.addEventListener('mouseup', () => {
             this.mouse.pressed = false;
         });
+        const releaseControls = () => { this.mouse.pressed = false; this.touch.active = false; };
+        window.addEventListener('blur', releaseControls);
+        window.addEventListener('touchcancel', releaseControls);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) releaseControls(); });
         
         canvas.addEventListener('touchstart', e => {
             e.preventDefault();
@@ -5876,7 +5880,7 @@ try{
 }
 G.init();
 </script>
-  <script src="./math-explorer-bridge.js?v=20261212-phase-repair-v1"></script>
+  <script src="./math-explorer-bridge.js?v=20261216-explorer-prediction18"></script>
 </body>
 </html>
 

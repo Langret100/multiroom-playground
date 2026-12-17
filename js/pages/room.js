@@ -21,9 +21,9 @@ function lobbyTeamMode(state){return ['mathfront','soccer'].includes(state.mode)
     try{ const el = document.getElementById('bgmBattle'); if (el) el.pause(); }catch(_){}
     try{
       // ensure duel UI/frame is visible
-      duel.ui?.duelUI?.classList.remove("hidden");
-      duel.ui?.frameWrap?.classList.remove("hidden");
-      duel.ui?.spectate?.classList.add("hidden");
+      document.getElementById("duelUI")?.classList.remove("hidden");
+      document.getElementById("duelFrameWrap")?.classList.remove("hidden");
+      document.getElementById("duelSpectate")?.classList.add("hidden");
     }catch(_){}
     try{ window.scrollTo(0,0); }catch(_){ }
     try{ setTogesterDock(isTogesterActive()); }catch(_){ }
@@ -38,52 +38,13 @@ function lobbyTeamMode(state){return ['mathfront','soccer'].includes(state.mode)
     }
     try{ document.body.classList.remove("in-game"); }catch(_){ }
 
-    // Proactively stop audio that may continue playing after returning to the room.
-    // (Some embedded games create looping Audio elements that survive UI hide.)
-    try{
-      const stopMsg = { type: "stop_audio", reason: "exit" };
-      try{ if (typeof postToMain === "function") postToMain(stopMsg); }catch(_){ }
-      try{ if (typeof postToMathExplorer === "function") postToMathExplorer(stopMsg); }catch(_){ }
-    }catch(_){ }
-
-    
-    // Stop any <audio> elements on the room page itself.
-    try{
-      const auds = Array.from(document.querySelectorAll('audio')||[]);
-      for (const a of auds){ try{ a.pause(); a.currentTime = 0; }catch(_){ } }
-    }catch(_){ }
-// Coop (수학토끼): when leaving the embedded game view back to the room,
-    // notify the iframe so the host can remove this player from the match state.
-    try{
-      if (typeof postToMain === "function" && coop && coop.active && coop.meta && coop.meta.id === "suhaktokki"){
-        postToMain({ type: "bridge_leave", reason: "exit" });
-      }
-    }catch(_){ }
-    // Stop game-specific BGM when leaving the embedded gameplay
+    // The room runtime owns its game frames; stop only those frames, not
+    // unrelated embedded documents. Cleanup also cancels launch-scoped timers.
     try{ window.__stopGameBgm?.(); }catch(_){ }
-    // Resume room BGM only if the user previously enabled it
+    try{ window.__cleanupRoomGame?.(); }catch(_){ }
     try{
-      const el = document.getElementById('bgmBattle');
-      if (el && localStorage.getItem('audio_enabled') === '1'){
-        el.muted = false;
-        el.play().catch(()=>{});
-      }
-    }catch(_){ }
-    try{
-      // Hide the game frame when not actively playing (no spectator layout needed now)
-      duel.ui?.frameWrap?.classList.add("hidden");
-      const fr = duel.ui?.frame;
-      if (fr) fr.src = "about:blank";
-    }catch(_){ }
-
-    // Last-resort: blank any remaining iframes to guarantee embedded audio stops.
-    try{
-      const ifs = Array.from(document.querySelectorAll('iframe')||[]);
-      for (const f of ifs){
-        if (!f) continue;
-        try{ f.contentWindow?.postMessage?.({ type:"stop_audio", reason:"exit" }, '*'); }catch(_){ }
-        try{ f.src = 'about:blank'; }catch(_){ }
-      }
+      const el=document.getElementById('bgmBattle');
+      if(el&&localStorage.getItem('audio_enabled')==='1'){el.muted=false;el.play().catch(()=>{});}
     }catch(_){ }
     try{
       const dock = document.getElementById("tgDock");
@@ -91,9 +52,6 @@ function lobbyTeamMode(state){return ['mathfront','soccer'].includes(state.mode)
     }catch(_){ }
     // Reset dock layout vars (avoids residual blank space after leaving a docked game)
     try{ setTogesterDock(false); }catch(_){ }
-    // A room reuses its iframe element; invalidate the old launch before another
-    // game can reuse its WindowProxy, timers or bridge acknowledgement state.
-    try{ window.__cleanupRoomGame?.(); }catch(_){ }
     try{ window.__refreshRoomControls?.(); }catch(_){ }
   }
 
@@ -228,6 +186,7 @@ function setupBgm(audioElId, btnId){
 
 (function(){
   const { makeClient, safeText, nowHHMM, setStatus } = window.Net;
+  const htmlText=(v,n)=>safeText(v,n).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
   const q = new URLSearchParams(location.search);
   const roomId = q.get("roomId") || sessionStorage.getItem("pendingRoomId");
@@ -701,17 +660,19 @@ function updatePreview(modeId){
     coop.sentGameStart=false;coop.iframeLoaded=false;coop.iframeReady=false;
     coop._mxGameStartAck=false;coop._brGameStartAck=false;
     for(const key of ['mxFrameWin','soccerFrameWin','wbFrameWin','bsFrameWin','skFrameWin'])coop[key]=null;
-    resetStarpaintBridgeState();
-    soccerLegacyRelayState.round=soccerLegacyRelayState.pos=soccerLegacyRelayState.ball=null;
-    soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;clearTimeout(soccerRelayTimer);soccerRelayTimer=0;soccerRelayLastAt=0;
     duel.active=null;duel.meta=null;duel.iframeLoaded=false;duel.iframeReady=false;
-    if(duel.iframeEl)duel.iframeEl.onload=null;
+    if(duel.iframeEl){duel.iframeEl.onload=null;duel.iframeEl.src='about:blank';}
+    duel.ui.frameWrap?.classList.add('hidden');
+    setDuelFrameLoading(false);
+    coop._lastHostSid=null;coop._lastMeIsHost=null;coop._lastRosterSignature=null;
     if(cpuFrame.iframeEl){cpuFrame.iframeEl.onload=null;cpuFrame.iframeEl.remove();cpuFrame.iframeEl=null;}
     cpuFrame.iframeLoaded=false;cpuFrame.iframeReady=false;
     for(const key of Object.keys(inputState))inputState[key]=false;
-    lastSentMask=0;lastDuelStateSent=lastTgStateSent=lastBrStateSent=0;clearTimeout(tgRelayTimer);tgRelayTimer=0;tgRelayPending=null;
+    lastSentMask=0;lastDuelStateSent=lastBrStateSent=0;
   };
   let sim = null;
+  let legacyInputTimer=null,legacyDrawFrame=0;
+  function stopLegacySim(){clearInterval(legacyInputTimer);legacyInputTimer=null;cancelAnimationFrame(legacyDrawFrame);legacyDrawFrame=0;sim=null;}
   let tickRate = 20;
 
   // Duel/Coop iframe UI refs
@@ -773,7 +734,24 @@ function updatePreview(modeId){
   }
 
   function revealDuelFrameSoon(delay=80){
-    setTimeout(()=>{ setDuelFrameLoading(false); }, delay);
+    const frame=duel.iframeEl;
+    scheduleRoomGameTask(()=>{if(frame===duel.iframeEl&&(duel.active||coop.active))setDuelFrameLoading(false);},delay);
+  }
+  // A fresh browsing context also gives a fresh WindowProxy, so queued messages
+  // from the previous game cannot masquerade as messages from the new game.
+  function renewGameFrame(){
+    const old=duel.iframeEl;
+    if(!old?.parentNode)return old;
+    old.onload=null;
+    for(const timer of roomGameTasks)clearTimeout(timer);roomGameTasks.clear();
+    clearTimeout(coop.soloReturnTimer);clearTimeout(coop._bridgeInitTimer);
+    clearTimeout(window.__starpaintLocalBackTimer);window.__starpaintLocalBackTimer=null;
+    coop.soloReturnTimer=coop._bridgeInitTimer=null;
+    for(const key of ['mxFrameWin','soccerFrameWin','wbFrameWin','bsFrameWin','skFrameWin'])coop[key]=null;
+    const frame=old.cloneNode(false);
+    frame.removeAttribute('src');frame.removeAttribute('srcdoc');
+    old.replaceWith(frame);duel.iframeEl=duel.ui.frame=frame;
+    return frame;
   }
 
   let starpaintAssetsWarmed = false;
@@ -785,8 +763,8 @@ function updatePreview(modeId){
     starpaintAssetsWarmed = true;
     starpaintWarmPromise = (async()=>{
       try{
-        const manifestUrl = "games/starpaint/assets/manifest.json?v=sp-inv2";
-        const atlasUrl = "games/starpaint/assets/atlas.webp?v=sp-inv2";
+        const manifestUrl = "games/starpaint/assets/manifest.json?v=sp-loadfix1";
+        const atlasUrl = "games/starpaint/assets/atlas.webp";
         // Warm encoded bytes only. Decoding the 4K atlas in both the parent page and
         // the iframe duplicates a large CPU/memory job and can make startup slower.
         const warm = async(url)=>{
@@ -799,19 +777,6 @@ function updatePreview(modeId){
       }catch(_){ starpaintAssetsWarmed = false; }
     })();
     return starpaintWarmPromise;
-  }
-
-  function resetStarpaintBridgeState(){
-    starpaintNativePbStateSeen = false;
-    starpaintCompatStateNeeded = false;
-    starpaintCompatProbeStartedAt = 0;
-    starpaintCompatStateCache = null;
-    starpaintCompatSyncUntil = 0;
-    lastStarpaintMoveSent = 0;
-    clearTimeout(starpaintMoveTimer);
-    starpaintMoveTimer = null;
-    starpaintPendingMove = null;
-    starpaintFastActionKey = "0:0:0:0:0";
   }
 
   function updateBracketUI(){
@@ -866,9 +831,9 @@ function updatePreview(modeId){
       div.innerHTML = `
         <div class="tag">${safeText(tag, 10)}</div>
         <div class="names">
-          <div class="name ${aLose ? "lose":""}">${safeText(aName, 28)}</div>
+          <div class="name ${aLose ? "lose":""}">${htmlText(aName, 28)}</div>
           <div class="vs">vs</div>
-          <div class="name ${bLose ? "lose":""}">${safeText(bName, 28)}</div>
+          <div class="name ${bLose ? "lose":""}">${htmlText(bName, 28)}</div>
         </div>
       `;
       return div;
@@ -890,7 +855,7 @@ function updatePreview(modeId){
       byeCard.innerHTML = `
         <div class="tag">부전승</div>
         <div class="names">
-          <div class="name">${safeText(bye ? bye.nick : "—", 28)}</div>
+          <div class="name">${htmlText(bye ? bye.nick : "—", 28)}</div>
           <div class="vs">대기</div>
           <div class="name muted">결승 직행</div>
         </div>
@@ -919,7 +884,7 @@ function updatePreview(modeId){
     if(champName){
       const champ = document.createElement("div");
       champ.className = "bracketChampion";
-      champ.innerHTML = `🏆 ${safeText(champName, 32)}`;
+      champ.innerHTML = `🏆 ${htmlText(champName, 32)}`;
       colFinal.appendChild(champ);
     }
 
@@ -943,9 +908,10 @@ function updatePreview(modeId){
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(180, rect.width);
     const h = Math.max(240, rect.height);
-    cv.width = Math.floor(w * dpr);
-    cv.height = Math.floor(h * dpr);
-    const ctx = cv.getContext("2d");
+    const width=Math.floor(w*dpr),height=Math.floor(h*dpr);
+    if(cv.width!==width)cv.width=width;
+    if(cv.height!==height)cv.height=height;
+    const ctx=cv.getContext("2d");
     ctx.setTransform(dpr,0,0,dpr,0,0);
   }
 
@@ -1081,8 +1047,7 @@ function updatePreview(modeId){
     try{ duel.active=null; duel.meta=null; }catch(_){ }
     try{ coop.active=false; coop.practice=false; coop.meta=null; coop.mxFrameWin=null; coop.soccerFrameWin=null; coop.iframeLoaded=false; coop.iframeReady=false; coop.level=1; }catch(_){ }
     try{ isReady=false; }catch(_){ }
-    try{ postToAllIframes({ type:'duel_back' }); }catch(_){ }
-    try{ if(duel.iframeEl) duel.iframeEl.src='about:blank'; }catch(_){ }
+
   }
   function scheduleStarpaintLocalReturn(delay=1950){
     try{ clearTimeout(window.__starpaintLocalBackTimer); }catch(_){ }
@@ -1091,22 +1056,13 @@ function updatePreview(modeId){
 
   // iframe -> parent bridge
   let lastDuelStateSent = 0;
-  let lastTgStateSent = 0,tgRelayTimer=0,tgRelayPending=null;
   let lastBrStateSent = 0;
-  let lastStarpaintMoveSent = 0;
-  let starpaintMoveTimer = null;
-  let starpaintPendingMove = null;
-  let starpaintFastActionKey = "0:0:0:0:0";
-  let starpaintNativePbStateSeen = false;
-  let starpaintCompatStateNeeded = false;
-  let starpaintCompatProbeStartedAt = 0;
-  let starpaintCompatStateCache = null;
-  let starpaintCompatSyncUntil = 0;
   function focusGameIframeSoon(){
     const fr = duel?.iframeEl;
     if(!fr) return;
     const poke = ()=>{
       if(duel.iframeEl!==fr||(!duel.active&&!coop.active)||!fr.isConnected)return;
+      const ae=document.activeElement;if(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(String(ae.tagName||''))||ae.isContentEditable))return;
       try{ fr.focus({ preventScroll:true }); }catch(_){ try{ fr.focus(); }catch(__){} }
       try{ fr.contentWindow?.postMessage({ type:"focus_game" }, "*"); }catch(_){ }
     };
@@ -1115,39 +1071,7 @@ function updatePreview(modeId){
     scheduleRoomGameTask(poke,220);
   }
 
-  const SOCCER_BRIDGE_TYPES = new Set(["bridge_ready","gesture","sc_pos","sc_ball","sc_goal","sc_stun","sc_sync","sc_compat"]);
-  const soccerLegacyRelayState = { round:null, pos:null, ball:null };
-  const soccerLegacyActionSticky = { until:0, fields:null };
-  function soccerStickyActionFields(d){
-    if(soccerLegacyActionSticky.goalSerial!==d.goalSerial){soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;soccerLegacyActionSticky.goalSerial=d.goalSerial;}
-    const event=!!(d?.kickAt||d?.headerAt||d?.tackleAt||d?.claimAt);
-    const now=Date.now();
-    if(event){
-      soccerLegacyActionSticky.until=now+760;
-      soccerLegacyActionSticky.fields={
-        claimAt:d.claimAt,claimBallX:d.claimBallX,claimBallY:d.claimBallY,
-        kickAt:d.kickAt,kickCharge:d.kickCharge,kickX:d.kickX,kickY:d.kickY,kickDir:d.kickDir,
-        kickVX:d.kickVX,kickVY:d.kickVY,kickBallX:d.kickBallX,kickBallY:d.kickBallY,
-        headerAt:d.headerAt,headerX:d.headerX,headerY:d.headerY,headerDir:d.headerDir,
-        headerBallX:d.headerBallX,headerBallY:d.headerBallY,
-        tackle:d.tackle,tackleAt:d.tackleAt
-      };
-    }
-    if(now<soccerLegacyActionSticky.until&&soccerLegacyActionSticky.fields)return soccerLegacyActionSticky.fields;
-    if(soccerLegacyActionSticky.fields){soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;}
-    return null;
-  }
-  let soccerRelayTimer=0,soccerRelayLastAt=0;
-  function sendSoccerLegacyRelay(){
-    if(!coop.active||String(coop?.meta?.id||'')!=='soccer'||soccerRelayTimer)return;
-    const targetRoom=room, targetFrame=duel?.iframeEl;
-    soccerRelayTimer=setTimeout(()=>{
-      soccerRelayTimer=0;
-      if(!coop.active||String(coop?.meta?.id||'')!=='soccer'||room!==targetRoom||duel?.iframeEl!==targetFrame)return;
-      soccerRelayLastAt=Date.now();
-      try{ room.send("tg_state", { state:{ __soccerCompat:soccerLegacyRelayState.round, __soccerPos:soccerLegacyRelayState.pos, __soccerBall:soccerLegacyRelayState.ball } }); }catch(_){ }
-    },Math.max(0,50-(Date.now()-soccerRelayLastAt)));
-  }
+  const SOCCER_BRIDGE_TYPES = new Set(["bridge_ready","gesture","sc_pos","sc_ball","sc_goal","sc_stun","sc_sync","sc_compat","sc_math_submit"]);
   function forwardStackgaKeyToGame(code,down,repeat=false){
     if(!duel.active||String(duel.meta?.id||duel.active?.gameId||'')!=='stackga'||!duel.iframeEl?.contentWindow)return false;
     if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyP'].includes(code))return false;
@@ -1162,20 +1086,47 @@ function updatePreview(modeId){
     }
     if(!coop.active&&!duel.active)return;
     const activeGameId=String(coop.active?coop.meta?.id:duel.meta?.id||duel.active?.gameId||'');
-    if(d.gameId&&activeGameId&&d.gameId!==activeGameId)return;
+    if(d.gameId&&activeGameId&&d.gameId!==activeGameId&&!(['mathexplorer','math-explorer'].includes(d.gameId)&&['mathexplorer','math-explorer'].includes(activeGameId)))return;
+    // Reject foreign namespaces even when a legacy bridge omitted gameId.
+    const type=typeof d.type==='string'?d.type:'';if(!type)return;
+    const mode=activeGameId;
+    switch(type.slice(0,type.indexOf('_')+1)){
+    case 'bs_':if(!(mode==='bloomshot'))return;break;
+    case 'wb_':if(!(mode==='waterblast'))return;break;
+    case 'pb_':if(!(mode==='starpaint'))return;break;
+    case 'ml_':if(!(mode==='malrang'))return;break;
+    case 'st_':if(!(mode==='snaketail'))return;break;
+    case 'sc_':if(!(mode==='soccer'))return;break;
+    case 'tg_':if(!(mode==='togester'))return;break;
+    case 'dw_':if(!(mode==='dungeonwarden'))return;break;
+    case 'da_':if(!(mode==='drawanswer'))return;break;
+    case 'gk_':if(!(mode==='geumchikeo'))return;break;
+    case 'sk_':if(!(mode==='suhaktokki'||(mode==='geumchikeo'&&type==='sk_msg')))return;break;
+    case 'br_':if(!(mode==='backrooms3d'))return;break;
+    case 'mx_':if(!(mode==='mathexplorer'||mode==='math-explorer'))return;break;
+    case 'mf_':if(!(mode==='mathfront'))return;break;
+    case 'sg_':case 'stack_':if(!(mode==='stackga'))return;break;
+    case 'duel_':if(!(mode==='stackga'||mode==='suika'))return;break;
+    default:break;
+  }
     if(String(d.type||'').startsWith('mf_')&&activeGameId!=='mathfront')return;if(activeGameId==='mathfront'&&!['mf_ready','mf_ack','mf_msg','mf_practice_over','mf_quit','mf_boot_error','bridge_ready'].includes(String(d.type||'')))return;
     if(String(d.type||'').startsWith('dw_')&&activeGameId!=='dungeonwarden')return;
     if(String(d.type||'').startsWith('duel_')&&!duel.active)return;
     const srcWin = e.source;
     const duelWin = (()=>{ try{ return duel?.iframeEl?.contentWindow || null; }catch(_){ return null; } })();
     const fromMain = !!(duelWin && srcWin === duelWin);
+    // A queued postMessage from a removed game must never affect a new match.
+    // Preserve the existing null-source mobile fallback and early bridge bootstrap.
+    if(e.origin && e.origin!==location.origin)return;
+    if(srcWin && (!duelWin||(!fromMain && srcWin!==cpuFrame.iframeEl?.contentWindow)))return;
+    if(!srcWin&&(!duelWin||e.origin!==location.origin||!d.gameId))return;
     if(String(d.type||'').startsWith('ml_')){
       if(activeGameId!=='malrang')return;
       if(!fromMain||e.origin!==location.origin||d.gameId!=='malrang')return;
       if(d.type==='ml_quit'){if(coop.practice)exitGameFullscreen();else room.send('ml_forfeit',{});return;}
       if(coop.practice)return;
-      if(d.type==='ml_ready'){if(!coop._mlSyncRequested){coop._mlSyncRequested=true;room.send('ml_sync',{});}return;}
-      if(['ml_loaded','ml_input','ml_world'].includes(d.type))room.send(d.type,d.payload||{});
+      if(d.type==='ml_ready'){requestMalrangStart();return;}
+      if(['ml_loaded','ml_input'].includes(d.type))room.send(d.type,d.payload||{});
       return;
     }
     // Dungeon iframe packets are restricted to the active same-origin game frame.
@@ -1198,19 +1149,20 @@ function updatePreview(modeId){
     const isBsPacket = (d.type === "bridge_ready" || String(d.type || "").startsWith("bs_")) && d.gameId === "bloomshot";
     const isSkPacket = (d.type === "bridge_ready" || d.type === "sk_msg") && d.gameId === "suhaktokki";
     const mxGameTagOk = (!d.gameId || d.gameId === "mathexplorer" || d.gameId === "math-explorer");
-    const mxModeLikely = !!((coop && coop.active && isMathExplorerCoopMode()) || (duel?.iframeEl && /embedGame=(mathexplorer|math-explorer)/.test(String(duel.iframeEl.src || ""))));
+    const routeGameId=activeGameId||((duel?.iframeEl?.src||"").match(/[?&]embedGame=([^&]+)/)?.[1]||"");
+    const mxModeLikely = routeGameId==="mathexplorer"||routeGameId==="math-explorer";
     const fromStoredMxWin = !!(coop && coop.mxFrameWin && srcWin === coop.mxFrameWin);
     // MathExplorer only fallback: allow mx_* packets when the current visible duel iframe is the sender,
     // or when tagged mx_* packets arrive during the MathExplorer coop embed lifecycle before cache is set.
     const fromMxCoopFallback = !!(isMxPacket && mxGameTagOk && !fromCpu && (fromMain || (mxModeLikely && srcWin)));
     const fromMainForMx = fromMain || fromStoredMxWin || fromMxCoopFallback;
-    const brModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='backrooms3d') || (duel?.iframeEl && /embedGame=backrooms3d/.test(String(duel.iframeEl.src || ''))));
-    const tgModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='togester') || (duel?.iframeEl && /embedGame=togester/.test(String(duel.iframeEl.src || ''))));
-    const soccerModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='soccer') || (duel?.iframeEl && /embedGame=soccer/.test(String(duel.iframeEl.src || ''))));
-    const pbModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='starpaint') || (duel?.iframeEl && /embedGame=starpaint/.test(String(duel.iframeEl.src || ''))));
-    const wbModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='waterblast') || (duel?.iframeEl && /embedGame=waterblast/.test(String(duel.iframeEl.src || ''))));
-    const bsModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='bloomshot') || (duel?.iframeEl && /embedGame=bloomshot/.test(String(duel.iframeEl.src || ''))));
-    const skModeLikely = !!((coop && coop.active && String(coop?.meta?.id||'')==='suhaktokki') || (duel?.iframeEl && /embedGame=suhaktokki/.test(String(duel.iframeEl.src || ''))));
+    const brModeLikely = routeGameId==='backrooms3d';
+    const tgModeLikely = routeGameId==='togester';
+    const soccerModeLikely = routeGameId==='soccer';
+    const pbModeLikely = routeGameId==='starpaint';
+    const wbModeLikely = routeGameId==='waterblast';
+    const bsModeLikely = routeGameId==='bloomshot';
+    const skModeLikely = routeGameId==='suhaktokki';
     const coopOriginOk = !e.origin || e.origin === location.origin;
     // 일부 모바일 WebView는 iframe postMessage의 e.source를 null로 전달한다.
     // 현재 게임 모드 + 동일 출처 + 명시적 gameId가 모두 일치할 때만 보조 경로를 연다.
@@ -1303,7 +1255,8 @@ function updatePreview(modeId){
     }
 
     if (d.type === "bridge_ready"){
-      if(fromMain) focusGameIframeSoon();
+      const wasReady=!!(duel.iframeReady||coop.iframeReady);
+      if(fromMain&&!wasReady) focusGameIframeSoon();
       // backrooms3d 포함 모든 coop: fromMain이면 ready 처리 (투게스터와 동일)
       if (fromMain || fromMxCoopFallback || fromSoccerCoopFallback || fromBrCoopFallback || fromTgCoopFallback || fromPbCoopFallback || fromWbCoopFallback || fromBsCoopFallback || fromSkCoopFallback){
         duel.iframeReady = true;
@@ -1326,9 +1279,12 @@ function updatePreview(modeId){
       // waiting for iframe.onload needlessly serializes networking behind document resources.
       const coopInitReady = !!(coop.iframeLoaded || fromMainForPb || fromMainForWb || fromMainForBs || fromMainForSk);
       if ((fromMainForMx || fromMainForSoccer || fromMainForBr || fromMainForTg || fromMainForPb || fromMainForWb || fromMainForBs || fromMainForSk || isGkFrame) && coop.active && coop.meta && duel.iframeEl && coopInitReady){
-        try{ coop.sentGameStart = false; }catch(_){ }
-        if (fromMainForMx) { try{ coop._mxGameStartAck = false; }catch(_){ } }
-        if (fromMain) { try{ coop._brGameStartAck = false; }catch(_){ } }
+        if(!wasReady){
+          try{ coop.sentGameStart = false; }catch(_){ }
+          if (fromMainForMx) { try{ coop._mxGameStartAck = false; }catch(_){ } }
+          if (fromMainForBr) { try{ coop._brGameStartAck = false; }catch(_){ } }
+        }
+        if((fromMainForMx&&coop._mxGameStartAck)||(fromMainForBr&&coop._brGameStartAck))return;
         sendCoopBridgeInit();
         if (fromMainForBr){
           try{ scheduleRoomGameTask(()=>{ try{ if(!coop._brGameStartAck){ coop.sentGameStart = false; maybeSendCoopGameStart(); } }catch(_){ } }, 120); }catch(_){ }
@@ -1351,10 +1307,10 @@ function updatePreview(modeId){
       return;
     }
     if (!room) return;
-    if(d.gameId==='mathfront'&&activeGameId==='mathfront'&&(fromMain||(!srcWin&&e.origin===location.origin))){if(d.type==='mf_ready'){coop.iframeReady=true;coop.iframeLoaded=true;if(!coop.practice&&!coop._mfGameStartAck){coop.sentGameStart=false;room.send('mf_sync',{});maybeSendCoopGameStart();}return;}if(d.type==='mf_boot_error'){coop._mfBootError=String(d.message||'초기화 실패');setStatus('매스프론트 초기화 오류: '+coop._mfBootError,'error');return;}if(d.type==='mf_ack'){coop._mfGameStartAck=true;installMathfrontNavigationGuard();return;}if(d.type==='mf_msg'){room.send('mf_msg',{msg:d.msg});return;}if(d.type==='mf_practice_over'&&coop.practice){if(!coop.soloReturnTimer)coop.soloReturnTimer=setTimeout(()=>{coop.soloReturnTimer=null;if(coop.practice)exitGameFullscreen();},1500);return;}if(d.type==='mf_quit'){leaveToLobby();return;}}
+    if(d.gameId==='mathfront'&&activeGameId==='mathfront'&&(fromMain||(!srcWin&&e.origin===location.origin))){if(d.type==='mf_ready'){coop.iframeReady=true;coop.iframeLoaded=true;if(!coop.practice&&!coop._mfGameStartAck){coop.sentGameStart=false;room.send('mf_sync',{});maybeSendCoopGameStart();}return;}if(d.type==='mf_boot_error'){coop._mfBootError=String(d.message||'초기화 실패');setStatus('매스프론트 초기화 오류: '+coop._mfBootError,'error');return;}if(d.type==='mf_ack'){coop._mfGameStartAck=true;installMathfrontNavigationGuard();return;}if(d.type==='mf_msg'){if(!coop.practice)room.send('mf_msg',{msg:d.msg});return;}if(d.type==='mf_practice_over'&&coop.practice){if(!coop.soloReturnTimer)coop.soloReturnTimer=setTimeout(()=>{coop.soloReturnTimer=null;if(coop.practice)exitGameFullscreen();},1500);return;}if(d.type==='mf_quit'){if(coop.practice)exitGameFullscreen();else leaveToLobby();return;}}
 
     // Local practice owns its simulation. Do not relay practice game packets to the room server.
-    if(coop.practice&&fromMain&&localSoloModes.has(coop.meta?.id)){
+    if(coop.practice&&(fromMain||(!srcWin&&e.origin===location.origin&&d.gameId===activeGameId))&&localSoloModes.has(coop.meta?.id)){
       if(d.type==='solo_quit'||/(_quit|_exit)$/.test(d.type||'')){
         try{exitGameFullscreen();}catch(_){};return;
       }
@@ -1442,7 +1398,7 @@ function updatePreview(modeId){
       try{
         const r = (d && typeof d.reason === 'string') ? d.reason : '';
         if (r === 'match_end' || r === 'host_exit') {
-          try{ room.send('sk_over', { reason: r }); }catch(_){ }
+          // Server determines and broadcasts match completion; no host outcome report.
           // Once the room is reset, we don't need to force the lobby UI.
           forceLobbyUI = false;
         } else {
@@ -1520,7 +1476,7 @@ function updatePreview(modeId){
         const kind = String(msg.kind || msg.t || '');
         if (kind === 'state'){
           const now = performance.now();
-          if ((now - lastBrStateSent) < 16) return;
+          if (room.brAuthorityVersion!==1 && (now - lastBrStateSent) < 16) return;
           lastBrStateSent = now;
         }
         room.send("br_msg", { msg });
@@ -1561,71 +1517,27 @@ function updatePreview(modeId){
       return;
     }
 
-    // DrawAnswer: game enter/exit (staying in room)
-    if (d.type === "da_enter"){
-      if (!fromMain) return;
-      try{ room.send("da_enter", {}); }catch(_){ }
-      return;
-    }
-    if (d.type === "da_exit"){
-      if (!fromMain) return;
-      try{ room.send("da_exit", {}); }catch(_){ }
-      return;
-    }
-
 // Togester (coop) iframe -> server relay
+    if(["tg_button","tg_buttons","tg_puzzle","tg_boxes","tg_level","tg_reset"].includes(d.type))return;
     if (d.type === "tg_state"){
       if (!fromMainForTg) return;
-      tgRelayPending=d.state;
-      if(!tgRelayTimer){const targetRoom=room,targetFrame=duel.iframeEl;tgRelayTimer=setTimeout(()=>{tgRelayTimer=0;const state=tgRelayPending;tgRelayPending=null;if(state&&room===targetRoom&&duel.iframeEl===targetFrame&&coop.active&&coop.meta?.id==="togester"&&!coop.practice){lastTgStateSent=Date.now();room.send("tg_state",{state});}},Math.max(0,50-(Date.now()-lastTgStateSent)));}
+      if(coop?.meta?.id!=="togester"||coop.practice)return;
+      // iframe already limits continuous state to 20Hz; don't add another 50ms queue.
+      room.send("tg_state",{state:d.state,force:!!d.force});
       return;
     }
-    if (d.type === "tg_button"){
-      if (!fromMainForTg) return;
-      room.send("tg_button", { idx: d.idx, pressed: d.pressed });
-      return;
-    }
-    if (d.type === "tg_buttons"){
-      if (!fromMainForTg) return;
-      try{ room.send("tg_buttons", { buttons: d.buttons || {} }); }catch(_){ }
-      return;
-    }
-    if (d.type === "tg_puzzle"){
-      if (!fromMainForTg) return;
-      try{ room.send("tg_puzzle", d); }catch(_){ }
-      return;
-    }
-    if (d.type === "tg_boxes"){
-      if (!fromMainForTg) return;
-      try{ room.send("tg_boxes", d); }catch(_){ }
-      return;
-    }
+    if(d.type==="tg_item"){if(fromMainForTg&&coop?.meta?.id==="togester"&&!coop.practice)room.send("tg_item",d);return;}
     if (d.type === "tg_box_impulse"){
       if (!fromMainForTg) return;
       try{ room.send("tg_box_impulse", d); }catch(_){ }
       return;
     }
-    if (d.type === "tg_sync"){
-      if (!fromMainForTg) return;
-      try{ room.send("tg_sync", {}); }catch(_){ }
-      return;
-    }
 
-    if (d.type === "tg_level"){
-      if (!fromMainForTg) return;
-      room.send("tg_level", { level: d.level });
-      return;
-    }
-    if (d.type === "tg_reset"){
-      if (!fromMainForTg) return;
-      room.send("tg_reset", { t: d.t });
-      return;
-    }
     if (d.type === "tg_push"){
       if (!fromMainForTg) return;
       // relay a push impulse to the target player (server will broadcast)
       try{
-        room.send("tg_push", { to: d.to, dx: d.dx, dy: d.dy, from: mySessionId });
+        room.send("tg_push", { to: d.to, dx: d.dx, dy: d.dy, level:d.level, from: mySessionId });
       }catch(_){ }
       return;
     }
@@ -1636,6 +1548,7 @@ function updatePreview(modeId){
         room.send("tg_floor", {
           id: d.id,
           owner: d.owner || mySessionId,
+          level:d.level,
           x: d.x,
           y: d.y,
           width: d.width,
@@ -1650,7 +1563,7 @@ function updatePreview(modeId){
     if (d.type === "tg_floor_remove"){
       if (!fromMainForTg) return;
       try{
-        room.send("tg_floor_remove", { owner: d.owner || mySessionId, ids: Array.isArray(d.ids) ? d.ids : null });
+        room.send("tg_floor_remove", { owner: d.owner || mySessionId, level:d.level, ids: Array.isArray(d.ids) ? d.ids : null });
       }catch(_){ }
       return;
     }
@@ -1668,113 +1581,27 @@ function updatePreview(modeId){
       return;
     }
 
-    // Bloomshot: dedicated, mode-isolated relay, authenticated by the Worker.
-    if (String(d.type || '').startsWith('bs_')) {
-      // BloomShot must use the same validated sender fallback as bridge_ready.
-      // Some browsers/WebViews report a transient/null postMessage e.source for the
-      // active iframe. Accept only the already mode/origin/gameId-gated fallback.
-      if (!fromMainForBs || d.gameId !== 'bloomshot' || coop?.meta?.id !== 'bloomshot') return;
-      if (d.type === 'bs_quit') { try { room.send('bs_quit', {}); } catch (_) {} leaveToLobby(); return; }
-      if (!['bs_input','bs_state','bs_sync','bs_over'].includes(d.type)) return;
-      if ((d.type === 'bs_state' || d.type === 'bs_over') && !getMyIsHost()) return;
-      if (d.type === 'bs_over') {
-        // Current deployed room Worker has no native bloomshot end handler.
-        // Reuse its generic tg_over end/reset path so phase returns to lobby and
-        // every player's READY state is authoritatively cleared.
-        try { room.send('tg_over', { success:true, reason:'bloomshot' }); } catch (_) {}
-        return;
-      }
-      try { room.send(d.type, { input:d.input, state:d.state, winnerSeat:d.winnerSeat }); } catch (_) {}
-      return;
+    // Cloudflare-authoritative games: inputs only, no client world/result upload.
+    if(String(d.type||'').startsWith('bs_')){
+      if(!fromMainForBs||d.gameId!=='bloomshot'||coop?.meta?.id!=='bloomshot')return;
+      if(d.type==='bs_quit'){leaveToLobby();return;}
+      if(d.type==='bs_input'||d.type==='bs_sync')room.send(d.type,{input:d.input});return;
     }
-    // StarPaint (coop competitive) iframe -> server relay
-    // Slime Arena uses only existing generic Worker messages. Never replace
-    // StarPaint or Soccer's transport while registering the new game.
-    if (d.type === "wb_sync"){
-      if (!fromMainForWb || !wbModeLikely) return;
-      try{ room.send("tg_sync", {}); }catch(_){ }
-      return;
+    if(String(d.type||'').startsWith('wb_')){
+      if(!fromMainForWb||!wbModeLikely||d.gameId!=='waterblast')return;
+      if(d.type==='wb_sync')room.send('wb_sync',{});
+      if(d.type==='wb_action')room.send('wb_input',{input:d.input});return;
     }
-    if(d.type==='wb_snapshot'){if(!fromMainForWb||!wbModeLikely||!getMyIsHost())return;try{room.send('duel_event',{event:{__waterblastWorldFast:1,world:d.world}});}catch(_){}return;}
-    if (d.type === "wb_state"){
-      if (!fromMainForWb || !wbModeLikely) return;
-      try{ room.send("tg_state", {state:d.state || {}}); }catch(_){ }
-      return;
-    }
-    if (d.type === "wb_action"){
-      if (!fromMainForWb || !wbModeLikely) return;
-      try{ room.send("duel_event", {event:{__waterblastFast:1,input:d.input || {}}}); }catch(_){ }
-      return;
-    }
-    if (d.type === "wb_over"){
-      if (!fromMainForWb || !wbModeLikely || !getMyIsHost()) return;
-      try{ room.send("tg_over", {success:true,reason:"waterblast"}); }catch(_){ }
-      return;
-    }
-    if (d.type === "pb_player"){
-      if (!fromMainForPb || !pbModeLikely) return;
-      // Movement uses the exact same proven relay shape as Togester:
-      // client snapshot -> tg_state -> server aggregate -> tg_players (~20Hz).
-      // The unchanged Worker rejects tg_state packets less than 40ms apart.
-      // Coalesce into the earliest available slot instead of dropping a forced action
-      // or sending it into the Worker's rate limiter. Keep the action pose in the snapshot.
-      // Sparse actions use the existing immediate event relay. tg_state remains
-      // the retry path; the game deduplicates both by the same action sequence.
-      const fastKey = [d.player?.useSeq,d.player?.pickSeq,d.player?.swapSeq,d.player?.respawnSeq,d.player?.correctionAck].map(v=>Number(v)>>>0).join(":");
-      if (fastKey !== starpaintFastActionKey){
-        starpaintFastActionKey = fastKey;
-        try{ room.send("duel_event", { event:{__starpaintFast:1,kind:"action",player:d.player || {}} }); }catch(_){ }
-      }
-      starpaintPendingMove = d.player || {};
-      if (!starpaintMoveTimer){
-        const flush = ()=>{
-          starpaintMoveTimer = null;
-          const player = starpaintPendingMove;
-          starpaintPendingMove = null;
-          if (!player || String(coop?.meta?.id||room?.state?.mode||'')!=='starpaint') return;
-          lastStarpaintMoveSent = Date.now();
-          try{
-            const relayState = { __starpaintMove:player };
-            if (!room.nativeStateRelay && Date.now() < starpaintCompatSyncUntil) relayState.__starpaintSyncReq = Date.now();
-            if (!room.nativeStateRelay && getMyIsHost() && starpaintCompatStateNeeded && starpaintCompatStateCache) relayState.__starpaintState = starpaintCompatStateCache;
-            room.send("tg_state", { state:relayState });
-          }catch(_){ }
-        };
-        const wait = Math.max(0, 42 - (Date.now() - lastStarpaintMoveSent));
-        if (wait) starpaintMoveTimer = setTimeout(flush, wait);
-        else flush();
-      }
-      return;
-    }
+    // Old host movement/state/result packets have no network route.
+    if(["pb_player","pb_state","pb_over"].includes(d.type))return;
     if (d.type === "pb_input"){
-      if (!fromMainForPb || !pbModeLikely) return;
+      if (!fromMainForPb || !pbModeLikely || coop.practice) return;
       try{ room.send("pb_input", { input:d.input || {} }); }catch(_){ }
       return;
     }
-    if (d.type === "pb_state"){
-      if (!fromMainForPb || !pbModeLikely) return;
-      const now = Date.now();
-      if (!starpaintCompatProbeStartedAt) starpaintCompatProbeStartedAt = now;
-      starpaintCompatStateCache = d.state || {};
-      if (d.urgent && getMyIsHost() && !room.nativeStateRelay){
-        try{ room.send("duel_event", { event:{__starpaintFast:1,kind:"state",state:starpaintCompatStateCache} }); }catch(_){ }
-      }
-      try{ room.send("pb_state", { state:starpaintCompatStateCache }); }catch(_){ }
-      // If the deployed Worker predates pb_state, enable the compatibility data,
-      // but piggyback it on the host's normal movement record. Sending a separate
-      // tg_state here races with movement because the server stores only the latest
-      // state per user before its ~50ms aggregate broadcast.
-      if (!room.nativeStateRelay && (starpaintCompatStateNeeded || (!starpaintNativePbStateSeen && now-starpaintCompatProbeStartedAt >= 650))){
-        starpaintCompatStateNeeded = true;
-      }
-      return;
-    }
     if (d.type === "pb_sync"){
-      if (!fromMainForPb || !pbModeLikely) return;
-      try{ room.send("pb_sync", {}); }catch(_){ }
-      // Keep the request piggybacked on several normal movement snapshots so it
-      // cannot be overwritten inside the existing tg_state aggregate relay.
-      if(!room.nativeStateRelay)starpaintCompatSyncUntil = Date.now() + 1800;
+      if (!fromMainForPb || !pbModeLikely || coop.practice) return;
+      try{ room.send("pb_sync", {loaded:d.loaded===true}); }catch(_){ }
       return;
     }
     if (d.type === 'pb_finish_visible'){
@@ -1782,116 +1609,25 @@ function updatePreview(modeId){
       scheduleStarpaintLocalReturn(1950);
       return;
     }
-    if (d.type === "pb_over"){
-      if (!fromMainForPb || !pbModeLikely) return;
-      scheduleStarpaintLocalReturn(1950);
-      try{ room.send("pb_over", { winnerSeat:Number(d.winnerSeat)||0,winnerTeam:d.winnerTeam,teamBattle:!!d.teamBattle, scores:Array.isArray(d.scores)?d.scores:[] }); }catch(_){ }
-      return;
-    }
     if (d.type === "pb_quit"){
       if (!fromMainForPb || !pbModeLikely) return;
-      // Keep room UI and server phase in sync: only backToRoom closes the game.
-      try{ room.send("pb_quit", {}); }catch(_){ }
+      if(coop.practice)exitGameFullscreen();else leaveToLobby();
       return;
     }
 
     // SnakeTail (coop competitive) iframe -> server relay
     if(d.type==="st_sync" && fromMain && coop?.meta?.id==="snaketail"){try{room.send("st_sync",{});}catch(_){}return;}
-    if (d.type === "st_state"){
-      if (!fromMain) return;
-      const now = Date.now();
-      if (!window.__lastStStateSent) window.__lastStStateSent = 0;
-      if (now - window.__lastStStateSent >= 100 || d.state?.alive===false){
-        window.__lastStStateSent = now;
-        try{ room.send("st_state", { state: d.state }); }catch(_){ }
-      }
-      return;
+    if(d.type==='st_input'&&fromMain&&coop?.meta?.id==='snaketail'){
+      const {matchId,seq,left,right,boost,active,angle}=d;try{room.send('st_input',{matchId,seq,left,right,boost,active,angle});}catch(_){}return;
     }
-    if (d.type === "st_eat"){
-      if (!fromMain) return;
-      try{ room.send("st_eat", { id: d.id }); }catch(_){ }
-      return;
+    // Soccer online matches accept only input commands and validated quiz answers.
+    if(["sc_pos","sc_math_submit","sc_sync"].includes(d.type)){
+      if(!fromMainForSoccer||coop.practice)return;
+      if(d.type==='sc_pos')room.send('sc_pos',{stateSeq:d.stateSeq,goalSerial:d.goalSerial,dx:d.dx,dy:d.dy,sprint:d.sprint,charging:d.charging,kickAt:d.kickAt,kickCharge:d.kickCharge,headerAt:d.headerAt,tackleAt:d.tackleAt});
+      else if(d.type==='sc_math_submit')room.send('sc_math_submit',{roundId:d.roundId,final:d.final,questionIndex:d.questionIndex,answer:d.answer,answeredAt:d.answeredAt});
+      else room.send('sc_sync',{});return;
     }
-    if (d.type === "st_spawn"){
-      if (!fromMain) return;
-      try{ room.send("st_spawn", { source:d.source||"", foods: d.foods || [] }); }catch(_){ }
-      return;
-    }
-    if (d.type === "st_event"){
-      if (!fromMain) return;
-      try{ room.send("st_event", { event: d.event || {}, foods:d.foods||[] }); }catch(_){ }
-      return;
-    }
-    if (d.type === "st_over"){
-      if (!fromMain) return;
-      try{ room.send("st_over", { reason: d.reason, winnerSid: d.winnerSid }); }catch(_){ }
-      return;
-    }
-    // ── Soccer: iframe → server relays (single authoritative path) ──
-    // Soccer compatibility relay: reuse the long-standing tg_state -> tg_players
-    // transport so math-round synchronization does not require a Worker upgrade.
-    if (d.type === "sc_compat") {
-      if (!fromMainForSoccer) return;
-      soccerLegacyRelayState.round = d.packet || {};
-      sendSoccerLegacyRelay();
-      return;
-    }
-
-    if (d.type === "sc_pos"){
-      if (!fromMainForSoccer) return;
-      const isEvent=!!(d.kickAt||d.headerAt||d.tackleAt||d.claimAt);
-      const n=Date.now();
-      if(!isEvent){
-        if(!window.__scDirectPosTs)window.__scDirectPosTs=0;
-        if(n-window.__scDirectPosTs<30)return;
-        window.__scDirectPosTs=n;
-      }
-      // Old Workers can drop soccer-specific sc_pos for players that missed their
-      // registration window. Carry movement through the long-standing tg_state relay
-      // instead, merged with the math-round packet so neither overwrites the other.
-      const stickyAction=soccerStickyActionFields(d);
-      soccerLegacyRelayState.pos = {
-        stateSeq:Number(d.stateSeq||0), goalSerial:d.goalSerial, x:Number(d.x||0), y:Number(d.y||0), dir:Number(d.dir||0),
-        vx:Number(d.vx||0), vy:Number(d.vy||0),
-        dribble:d.dribble==null?undefined:!!d.dribble, dribbleBallX:d.dribbleBallX, dribbleBallY:d.dribbleBallY,
-        ...(stickyAction||{}),
-        // event가 없고 sticky도 만료된 뒤에는 0을 명시해 오래된 액션이 남지 않게 한다.
-        claimAt:stickyAction?.claimAt||0,kickAt:stickyAction?.kickAt||0,headerAt:stickyAction?.headerAt||0,tackleAt:stickyAction?.tackleAt||0,
-        tackle:stickyAction?!!stickyAction.tackle:!!d.tackle
-      };
-      sendSoccerLegacyRelay();
-      return;
-    }
-    if (d.type === "sc_ball"){
-      if (!fromMainForSoccer) return;
-      // Keep the authoritative ball in the same combined legacy state as round + player.
-      // This avoids a second soccer-specific transport whose delivery can differ per client.
-      soccerLegacyRelayState.ball = {
-        x:Number(d.x||0), y:Number(d.y||0), z:Number(d.z||0),
-        vx:Number(d.vx||0), vy:Number(d.vy||0), vz:Number(d.vz||0), owner:d.owner||null,
-        sentAt:Number(d.sentAt||Date.now()), ballSeq:Number(d.ballSeq||0),goalSerial:d.goalSerial,lastKicker:d.lastKicker||null,noPickupUntil:Number(d.noPickupUntil||0),
-        impactAt:String(d.impactAt||""), impactPower:Number(d.impactPower||0), impactDir:Number(d.impactDir||0),
-        stunEvents:Array.isArray(d.stunEvents)?d.stunEvents:[],
-        restartText:String(d.restartText||""), restartUntil:Number(d.restartUntil||0), restartSerial:Number(d.restartSerial||0)
-      };
-      sendSoccerLegacyRelay();
-      return;
-    }
-    if (d.type === "sc_goal"){
-      if (!fromMainForSoccer) return;
-      try{ room.send("sc_goal", { team:String(d.team||""), restartId:String(d.restartId||Date.now()) }); }catch(_){ }
-      return;
-    }
-    if (d.type === "sc_stun"){
-      if (!fromMainForSoccer) return;
-      try{ room.send("sc_stun", { sid:String(d.sid||""), dur:Number(d.dur||0) }); }catch(_){ }
-      return;
-    }
-    if (d.type === "sc_sync"){
-      if (!fromMainForSoccer) return;
-      try{ room.send("sc_sync", {}); }catch(_){ }
-      return;
-    }
+    if(['sc_compat','sc_ball','sc_goal','sc_stun'].includes(d.type))return;
     // ────────────────────────────────────────────────────────────────
     if (d.type === "duel_state"){
       if (!fromMain && !fromCpu) return;
@@ -1943,6 +1679,9 @@ function updatePreview(modeId){
 
   let client = null;
   let room = null;
+  let roomLeaveStarted=false,roomLeaveSent=false,roomTransportClosed=false;
+  function closeRoomTransport(){if(roomTransportClosed)return;roomTransportClosed=true;try{room?.leave();}catch(_){}}
+  function sendRoomLeave(){if(roomLeaveSent)return;roomLeaveSent=true;try{room?.send?.('client_leave',{at:Date.now(),reason:'leave_to_lobby'});}catch(_){}}
   // Room-level heartbeat (prevents ghost sessions when page navigation doesn't close WS)
   let __roomPingTimer = null;
   function startRoomPing(){
@@ -1950,8 +1689,8 @@ function updatePreview(modeId){
       if (!room) return;
       if (__roomPingTimer) clearInterval(__roomPingTimer);
       __roomPingTimer = setInterval(()=>{
-        try{ room && room.send && room.send('client_ping', { at: Date.now() }); }catch(_){ }
-      }, 5000);
+        try{if(room?.keepalive)room.keepalive();else room?.send?.('client_ping',{});}catch(_){ }
+      }, 25000);
     }catch(_){ }
   }
   function stopRoomPing(){
@@ -2094,7 +1833,7 @@ function updatePreview(modeId){
         }catch(_){ }
       });
 
-      const iframeEl = document.getElementById("duelFrame");
+      const iframeEl = document.getElementById("duelFrameWrap");
       if (iframeEl){
         iframeEl.addEventListener("pointerdown", ()=>{ if (document.body.classList.contains("tg-mode")) blurInput(); }, { passive:true });
         iframeEl.addEventListener("touchstart", ()=>{ if (document.body.classList.contains("tg-mode")) blurInput(); }, { passive:true });
@@ -2175,11 +1914,11 @@ function updatePreview(modeId){
       const leave = msg.match(/^(.+?)\s*(퇴장|나감)$/);
       if (join || leave) return;
       isSysLine = true;
-      html = `<span class="t">[${time}]</span> <span class="sysMsg">${safeText(msg, 200)}</span>`;
+      html = `<span class="t">[${htmlText(time,32)}]</span> <span class="sysMsg">${htmlText(msg, 200)}</span>`;
     } else {
-      const nick = safeText(rawNick, 24);
-      const text = safeText(rawText, 200);
-      html = `<span class="t">[${time}]</span> <b class="n">${nick}</b>: <span class="m">${text}</span>`;
+      const nick = htmlText(rawNick, 24);
+      const text = htmlText(rawText, 200);
+      html = `<span class="t">[${htmlText(time,32)}]</span> <b class="n">${nick}</b>: <span class="m">${text}</span>`;
     }
 
     function appendTo(logEl){
@@ -2189,6 +1928,7 @@ function updatePreview(modeId){
       if (isSysLine) line.classList.add("sys");
       line.innerHTML = html;
       logEl.appendChild(line);
+      while(logEl.childElementCount>200)logEl.firstElementChild.remove();
       logEl.scrollTop = logEl.scrollHeight;
     }
 
@@ -2200,7 +1940,7 @@ function updatePreview(modeId){
     if (!room || !inputEl) return;
     const text = safeText(inputEl.value, 200);
     if (!text.trim()) return;
-    room.send("chat", { text });
+    if(room.send("chat", { text })===false)return;
     inputEl.value = "";
   }
 
@@ -2298,7 +2038,7 @@ function updatePreview(modeId){
       const readyCls = (phase !== "lobby") ? "ok" : (p.isHost ? "ok" : (p.ready ? "ok" : "muted"));
       row.innerHTML = `
         <span class="pSeat">P${seat}</span>
-        <span class="pNick">${safeText(p.nick, 20)} ${host}</span>
+        <span class="pNick">${htmlText(p.nick, 20)} ${host}</span>
         <span class="pReady ${readyCls}">${ready}</span>
       `;
       if(lobbyTeamMode(state)){
@@ -2574,7 +2314,7 @@ function showDuelUI(show){
 function postTo(targetIframe, msg){
   try{
     if (targetIframe && targetIframe.contentWindow){
-      targetIframe.contentWindow.postMessage(msg, "*");
+      targetIframe.contentWindow.postMessage(msg, location.origin);
     }
   }catch{}
 }
@@ -2601,7 +2341,7 @@ function postToMathExplorer(msg){
         if (!w || typeof w.postMessage !== "function") return;
         if (sent.has(w)) return;
         sent.add(w);
-        w.postMessage(msg, "*");
+        w.postMessage(msg, location.origin);
       }catch(_){ }
     };
     // MathExplorer only: some builds recreate/nest the iframe window and the cached source can go stale.
@@ -2880,6 +2620,7 @@ function sendCoopBridgeInit(){
     selfSeat: bridgeIdentity.selfSeat,
     seat,
     isHost: effectiveIsHost,
+    serverAuthority: !coop.practice && ["bloomshot","waterblast","starpaint","soccer","togester","suhaktokki"].includes(coop.meta.id),
     ...(["starpaint","waterblast","bloomshot"].includes(coop.meta.id) ? {hostSessionId:String(bridgePlayers.find(p=>p.isHost)?.sessionId || (effectiveIsHost ? mySessionId : coop._lastHostSid) || "")} : {}),
     solo,
     expectedHumans,
@@ -2918,13 +2659,14 @@ function sendCoopBridgeInit(){
 // Give keyboard focus to the game iframe. Backrooms3D also clears any parent text-input focus,
 // because Chromium can keep the room chat input active even after the iframe is shown.
   try{
-    if (coop?.meta?.id === 'backrooms3d'){
-      const ae=document.activeElement;
-      if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(String(ae.tagName||''))) ae.blur?.();
-      duel.iframeEl?.setAttribute?.('tabindex','0');
-      duel.iframeEl?.focus?.({preventScroll:true});
+    const ae=document.activeElement,editing=ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(String(ae.tagName||''))||ae.isContentEditable);
+    if(!editing){
+      if (coop?.meta?.id === 'backrooms3d'){
+        duel.iframeEl?.setAttribute?.('tabindex','0');
+        duel.iframeEl?.focus?.({preventScroll:true});
+      }
+      duel.iframeEl?.contentWindow?.focus?.();
     }
-    duel.iframeEl?.contentWindow?.focus?.();
   }catch(_){ }
 }
 
@@ -2957,6 +2699,7 @@ function buildCoopBridgeIdentity(){
 
 function buildMathExplorerFallbackStartPayload(base){
   try{
+    if(base?.serverAuthority)return base;
     if (!room || !room.state) return null;
     const mode = String((base && base.mode) || room.state.mode || 'mathexplorer');
     if (!["mathexplorer","math-explorer"].includes(mode)) return null;
@@ -2996,6 +2739,8 @@ function maybeSendCoopGameStart(){
     if (!coop || !coop.active) return;
     if (!coop.meta || !["suhaktokki","mathexplorer","math-explorer","backrooms3d","mathfront"].includes(coop.meta.id)) return;
     if (!coop.startPayload || coop.sentGameStart) return;
+    const mode=String(coop.meta.id);
+    if((['mathexplorer','math-explorer'].includes(mode)&&coop._mxGameStartAck)||(mode==='backrooms3d'&&coop._brGameStartAck)||(mode==='mathfront'&&coop._mfGameStartAck))return;
     if (!coop.iframeReady && !coop.iframeLoaded) return;
     if (!duel?.iframeEl?.contentWindow) return;
     const mySid = String(mySessionId || '');
@@ -3073,9 +2818,10 @@ function handleDuelMatch(m){
     if ((duel.meta?.id || m.gameId) === "stackga") setDuelFrameLoading(true, "stackga");
     // Load iframe fresh
     const duelEmbedSep = String(duel.meta.embedPath||'').includes('?') ? '&' : '?';
-    const src = `${duel.meta.embedPath}${duelEmbedSep}embed=1&stackMode=${stackMode}&seed=${Number(m.seed)>>>0}&embedGame=${encodeURIComponent(duel.meta.id)}&_m=${Date.now()}`;
+    const src = `${duel.meta.embedPath}${duelEmbedSep}embed=1&stackMode=${stackMode}&seed=${Number(m.seed)>>>0}&embedGame=${encodeURIComponent(duel.meta.id)}`;
     duel.iframeLoaded = false;
     duel.iframeReady = false;
+    renewGameFrame();
     if (duel.iframeEl){
       duel.iframeEl.onload = ()=>{
         duel.iframeLoaded = true;
@@ -3140,19 +2886,26 @@ function handleDuelMatch(m){
   }
 }
 
+function requestMalrangStart(){
+  if(!coop.active||coop.practice||coop.meta?.id!=='malrang')return false;
+  const stamp=Date.now();
+  if(coop._mlLastSyncAt&&stamp-coop._mlLastSyncAt<250)return false;
+  if(!room.send('ml_sync',{}))return false;
+  coop._mlLastSyncAt=stamp;return true;
+}
+
 function startCoopEmbed(meta){
   if (meta && meta.id === "starpaint") warmStarpaintAssets();
-  if (coop.active && coop.meta && meta && coop.meta.id === meta.id && duel.iframeEl && duel.iframeEl.src && duel.iframeEl.src.includes(`embedGame=${encodeURIComponent(meta.id)}`)) {
+  if (coop.active && !coop.practice && coop.meta && meta && coop.meta.id === meta.id && duel.iframeEl && duel.iframeEl.src && !duel.iframeEl.src.includes("practice=1") && duel.iframeEl.src.includes(`embedGame=${encodeURIComponent(meta.id)}`)) {
     try{ sendCoopBridgeInit(); }catch(_){ }
-    try{ coop.sentGameStart = false; coop._brGameStartAck = false; maybeSendCoopGameStart(); }catch(_){ }
+    try{ maybeSendCoopGameStart(); }catch(_){ }
     return;
   }
   coop.active = true;
+  coop.practice = false;
   coop.meta = meta;
-  coop._mlSyncRequested=false;
-  resetStarpaintBridgeState();
-  soccerLegacyRelayState.round=null;soccerLegacyRelayState.pos=null;soccerLegacyRelayState.ball=null;
-  soccerLegacyActionSticky.fields=null;soccerLegacyActionSticky.until=0;clearTimeout(soccerRelayTimer);soccerRelayTimer=0;soccerRelayLastAt=0;
+  coop._mlLastSyncAt=0;
+  coop.sentGameStart=false;
   coop.iframeLoaded = false;
   coop.iframeReady = false;
   coop._mxGameStartAck = false;
@@ -3187,20 +2940,24 @@ function startCoopEmbed(meta){
     const startId = encodeURIComponent(String(coop?.startPayload?.startId || coop?.startPayload?.startedAt || ""));
     return `&roomId=${encodeURIComponent(roomId || "")}&sid=${sid}&nick=${nick}&host=${host}&seat=${seat}&mapSeed=${mapSeed}&startId=${startId}`;
   })();
-  // StarPaint is a fairly large self-contained document. A per-launch timestamp forced
-  // the 100KB+ HTML to bypass the browser cache every round. Use a stable asset version
-  // for StarPaint; other embeds retain their existing cache-busting behavior.
-  const embedNonce = (meta && meta.id === "starpaint") ? "&v=sp-netfx-v8" : `&_m=${Date.now()}`;
+  // Registry URLs carry the asset release. Each launch has a new document,
+  // but the browser may reuse its cached bytes instead of a timestamp URL.
+  const embedNonce = "";
   const coopEmbedSep = String(meta.embedPath||'').includes('?') ? '&' : '?';
   const src = `${meta.embedPath}${coopEmbedSep}embed=1&embedGame=${encodeURIComponent(meta.id)}${extra}${embedNonce}`;
+  renewGameFrame();
   if (duel.iframeEl){
-    duel.iframeEl.onload = ()=>{
+    const frame=duel.iframeEl;
+    frame.onload = ()=>{
+      if(frame!==duel.iframeEl||!coop.active||coop.meta?.id!==meta.id)return;
       coop.iframeLoaded = true;
-      installMobileGameTouchGuard(duel.iframeEl);
-      if(meta?.id==='malrang'){if(!coop._mlSyncRequested){coop._mlSyncRequested=true;room.send('ml_sync',{});}return;}
+      installMobileGameTouchGuard(frame);
+      if(meta?.id==='malrang'){requestMalrangStart();return;}
       sendCoopBridgeInit();
       if(meta?.id === 'backrooms3d'){
-        setTimeout(()=>{
+        const frame=duel.iframeEl;
+        scheduleRoomGameTask(()=>{
+          if(frame!==duel.iframeEl||!coop.active)return;
           try{
             const ae=document.activeElement;
             if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(String(ae.tagName||''))) ae.blur?.();
@@ -3222,7 +2979,7 @@ function startCoopPractice(meta){
   coop.meta = meta;
   coop.practice = true;
   duel.active=null;duel.meta=null;duel.iframeLoaded=false;duel.iframeReady=false;
-  coop.startPayload=null;coop.sentGameStart=false;coop.soloReturnTimer=null;
+  coop.startPayload=null;coop.sentGameStart=false;
   coop.level = 1;
   coop.iframeLoaded = false;
   coop.iframeReady = false;
@@ -3242,11 +2999,14 @@ function startCoopPractice(meta){
 
   const practiceEmbedSep = String(meta.embedPath||'').includes('?') ? '&' : '?';
   const practiceTeam=room?.state?.players?.get(mySessionId)?.team||'blue';
-  const src = `${meta.embedPath}${practiceEmbedSep}embed=1&practice=1${meta.id==='malrang'?'&malrangMode='+encodeURIComponent(room?.state?.malrangMode||'normal'):''}&team=${encodeURIComponent(practiceTeam)}&battleMode=${encodeURIComponent(room?.state?.battleMode||'solo')}&dungeonMode=${encodeURIComponent(room?.state?.dungeonMode||'arena')}&cpu=${encodeURIComponent(cpuDifficulty)}&stackMode=${stackMode}&embedGame=${encodeURIComponent(meta.id)}&_m=${Date.now()}`;
+  const src = `${meta.embedPath}${practiceEmbedSep}embed=1&practice=1${meta.id==='malrang'?'&malrangMode='+encodeURIComponent(room?.state?.malrangMode||'normal'):''}&team=${encodeURIComponent(practiceTeam)}&battleMode=${encodeURIComponent(room?.state?.battleMode||'solo')}&dungeonMode=${encodeURIComponent(room?.state?.dungeonMode||'arena')}&cpu=${encodeURIComponent(cpuDifficulty)}&stackMode=${stackMode}&embedGame=${encodeURIComponent(meta.id)}`;
+  renewGameFrame();
   if (duel.iframeEl){
-    duel.iframeEl.onload = ()=>{
+    const frame=duel.iframeEl;
+    frame.onload = ()=>{
+      if(frame!==duel.iframeEl||!coop.active||!coop.practice||coop.meta?.id!==meta.id)return;
       coop.iframeLoaded = true;
-      installMobileGameTouchGuard(duel.iframeEl);
+      installMobileGameTouchGuard(frame);
       sendCoopBridgeInit();
     };
     duel.iframeEl.src = src;
@@ -3277,6 +3037,10 @@ function startSim(){
     const nicksObj = {};
     try{ room.state.players.forEach((p, sid)=> { nicksObj[sid] = p.nick || sid.slice(0,4); }); }catch{}
     sim = new ctor({ me: mySessionId, order: orderObj, nicks: nicksObj });
+    // The fallback canvas engine is not used by the 16 embedded games.
+    // Schedule work only if it actually exists, stop it with the match.
+    clearInterval(legacyInputTimer);legacyInputTimer=setInterval(()=>maybeSendInputDelta(true),500);
+    cancelAnimationFrame(legacyDrawFrame);legacyDrawFrame=requestAnimationFrame(draw);
 
     // Mode-specific UI
     const sgUI = document.getElementById("stackgaUI");
@@ -3311,7 +3075,7 @@ function startSim(){
     const ctx = els.canvas.getContext("2d");
     // sim handles drawing
     sim.render(ctx, els.canvas);
-    requestAnimationFrame(draw);
+    legacyDrawFrame=requestAnimationFrame(draw);
   }
 
   async function connect(){
@@ -3340,9 +3104,20 @@ function startSim(){
       room = await client.joinById(roomId, { nick: myNick,onProgress:stage=>setStatus(stage==="socket"?"게임 서버에 연결 중입니다…":"방 정보를 확인 중입니다…","info") });
 
       mySessionId = room.sessionId;
+      // Keep the current iframe alive during a supported short reconnect. Never
+      // queue player actions from a broken connection or steal game focus.
+      room.onMessage('connectionStatus',m=>{
+        let notice=document.getElementById('roomConnectionNotice');
+        if(m.state==='connected'){notice?.remove();return;}
+        if(!notice){notice=document.createElement('div');notice.id='roomConnectionNotice';notice.setAttribute('role','status');notice.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:90vw;padding:9px 16px;background:#202535;color:#fff;border-radius:10px;font:600 14px system-ui;text-align:center;box-shadow:0 3px 14px #0005;pointer-events:none';document.body.appendChild(notice);}
+        notice.textContent=m.state==='reconnecting'?'연결이 끊겼습니다. 복구 중…':'서버 연결이 종료되었습니다. 로비로 나간 뒤 다시 입장해 주세요.';
+        if(m.state==='reconnecting'||m.state==='failed'){
+          try{duel.iframeEl?.contentWindow?.dispatchEvent(new Event('blur'));}catch(_){}
+        }
+      });
 
       // start room heartbeat immediately
-      try{ startRoomPing(); room.send('client_ping', { at: Date.now() }); }catch(_){ }
+      try{ startRoomPing(); }catch(_){ }
 
 
       // cache for fullscreen helpers (togester dock, etc.)
@@ -3375,7 +3150,7 @@ function startSim(){
           const ph = room.state.phase;
           if (ph !== prevPhase){
             if (ph === "playing") enterGameFullscreen();
-            else if (prevPhase === "playing") exitGameFullscreen();
+            else if (prevPhase === "playing"){stopLegacySim();exitGameFullscreen();}
             prevPhase = ph;
           }
         }catch(_){ }
@@ -3486,10 +3261,8 @@ try{
 }catch(_){ }
 
       };
-      room.state.players.onAdd = renderPlayers;
-      room.state.players.onRemove = renderPlayers;
-      room.state.order.onAdd = renderPlayers;
-      room.state.order.onRemove = renderPlayers;
+      // The complete room_state snapshot calls onChange after both maps are updated.
+      // Rendering from individual map mutations publishes incomplete rosters to live games.
       // If we joined a room that is already playing, immediately enter the game once.
       try{
         if (room.state && room.state.phase === "playing" && !forceLobbyUI && !window.__enteredPlaying){
@@ -3593,15 +3366,7 @@ try{
       });
 
       room.onMessage("duel_event", (msg)=>{
-        if(msg?.event?.__waterblastWorldFast===1){if(String(coop?.meta?.id||room?.state?.mode||'')==='waterblast')postToMain({type:'wb_snapshot',gameId:'waterblast',sid:msg.sid,world:msg.event.world});return;}
-        if (msg?.event?.__waterblastFast === 1){
-          if (String(coop?.meta?.id || room?.state?.mode || "") === "waterblast") postToMain({type:"wb_action",gameId:"waterblast",sid:msg.sid,input:msg.event.input});
-          return;
-        }
-        if (msg?.event?.__starpaintFast === 1){
-          if (String(coop?.meta?.id || room?.state?.mode || "") === "starpaint") postToMain({ type:"pb_fast",sid:msg.sid,event:msg.event });
-          return;
-        }
+        if(!duel.active)return;
         // Relay to embedded iframes (player + optional CPU)
         postToAllIframes({ type:"duel_event", sid: msg.sid, event: msg.event });
       });
@@ -3656,7 +3421,7 @@ try{
             // Let the iframe show its own game-over screen and then quit itself.
             // Exiting the room page here was racing the in-game UI, so users only saw an abrupt return.
             forceLobbyUI = true;
-            try{ postToMathExplorer({ type:"mx_show_gameover", reason:"game_over_all" }); }catch(_){ }
+            try{ postToMathExplorer({ type:"mx_show_gameover", reason:"game_over_all", stats:payload.stats }); }catch(_){ }
             // Do not early-return: still relay into iframe so it can stop timers and freeze gameplay.
           }
         }catch(_){ }
@@ -3700,37 +3465,11 @@ try{
 
       // Togester (coop) relay: server -> iframe
       room.onMessage("tg_players", (msg)=>{
-        const playerMap = msg.players || {};
-        const relayModeId = String(coop?.meta?.id || room?.state?.mode || "");
-        // StarPaint consumes only its namespaced movement slice below. Avoid also
-        // posting the full Togester aggregate into the StarPaint iframe every tick.
-        if (relayModeId === "waterblast") postToMain({type:"wb_players",gameId:"waterblast",players:playerMap});
-        else if (relayModeId !== "starpaint") postToMain({ type:"tg_players", players: playerMap });
-        // StarPaint only reuses the existing aggregate movement relay. The data is
-        // namespaced inside the packet and consumed only while this room is in StarPaint.
-        try{
-          const modeId = String(coop?.meta?.id || room?.state?.mode || "");
-          if (modeId === "starpaint"){
-            const moves = {};
-            Object.entries(playerMap).forEach(([sid, packet])=>{
-              if (packet && packet.__starpaintMove) moves[String(sid)] = packet.__starpaintMove;
-              if (packet && packet.__starpaintSyncReq && String(sid) !== String(mySessionId)) starpaintCompatStateNeeded = true;
-              if (packet && packet.__starpaintState){
-                starpaintCompatStateNeeded = true;
-                postToMain({ type:"pb_state", sid:String(sid), state:packet.__starpaintState });
-              }
-            });
-            if (Object.keys(moves).length) postToMain({ type:"pb_players", players:moves });
-          }
-        }catch(_){ }
-        // In soccer, tg_players is also the backwards-compatible generic relay
-        // for host-authoritative math round packets. Old Workers already support it.
-        try{
-          const modeId = String(coop?.meta?.id || room?.state?.mode || "");
-          if (modeId === "soccer") postToMain({ type:"sc_compat_players", players: playerMap });
-        }catch(_){ }
+        if(!coop.active||coop.practice||coop.meta?.id!=="togester")return;
+        postToMain({type:"tg_players",players:msg.players||{}});
       });
       room.onMessage('dw_packet',msg=>{if(['dungeonwarden'].includes(coop?.meta?.id))postToMain({type:'dw_packet',gameId:coop.meta.id,packet:msg.packet});});
+      room.onMessage("tg_item",msg=>{if(coop?.meta?.id==="togester")postToMain({type:"tg_item",...msg});});
       room.onMessage("tg_button", (msg)=>{
         postToMain({ type:"tg_button", idx: msg.idx, pressed: msg.pressed });
       });
@@ -3770,7 +3509,8 @@ try{
         postToMain({ type:"tg_floor_quota", used: msg.used, limit: msg.limit });
       });
 
-      for (const kind of ['bs_input','bs_state','bs_over','bs_sync']) {
+      room.onMessage("wb_snapshot",msg=>{if(coop?.meta?.id==="waterblast")postToMain({...msg,type:"wb_snapshot",gameId:"waterblast"});});
+      for (const kind of ['bs_state']) {
         room.onMessage(kind, (msg)=>{
           if (String(coop?.meta?.id || room?.state?.mode || '') !== 'bloomshot') return;
           postToMain({ ...msg, type:kind, gameId:'bloomshot' });
@@ -3783,11 +3523,10 @@ try{
         if (modeId !== "starpaint") return;
         postToMain({ type:"pb_input", from:msg.from, input:msg.input || {} });
       });
+      room.onMessage("pb_quiz", (msg)=>{if(String(coop?.meta?.id||room?.state?.mode||'')==='starpaint')postToMain({type:'pb_quiz',...msg});});
       room.onMessage("pb_state", (msg)=>{
         const modeId = String(coop?.meta?.id || room?.state?.mode || "");
         if (modeId !== "starpaint") return;
-        starpaintNativePbStateSeen = true;
-        starpaintCompatStateNeeded = false;
         postToMain({ type:"pb_state", state:msg.state || {} });
       });
       room.onMessage("pb_over", (msg)=>{
@@ -3801,6 +3540,7 @@ try{
       });
 
       // SnakeTail relay: server -> iframe
+      room.onMessage("st_private", (msg)=>{if(coop?.meta?.id==="snaketail")postToMain({type:"st_private",...msg});});
       room.onMessage("st_timer", (msg)=>{
         postToMain({ type:"st_timer", startTs: msg.startTs, durationMs: msg.durationMs, serverNow:msg.serverNow });
       });
@@ -3814,7 +3554,7 @@ try{
         postToMain({ type:"st_eaten", id: msg.id, eaterSid: msg.eaterSid, value: msg.value, bonus: msg.bonus, token: msg.token, comboText: msg.comboText });
       });
       room.onMessage("st_players", (msg)=>{
-        postToMain({ type:"st_players", players: msg.players || {} });
+        postToMain({ type:"st_players", players: msg.players || {},serverNow:msg.serverNow });
       });
       room.onMessage("st_scores", (msg)=>{
         postToMain({ type:"st_scores", scores: msg.scores || {} });
@@ -3830,17 +3570,9 @@ try{
       room.onMessage("sc_players", (msg)=>{
         postToMain({ type:"sc_players", players: msg.players || {} });
       });
-      room.onMessage("sc_ball", (msg)=>{
-        postToMain({
-          type:"sc_ball", x:msg.x, y:msg.y, z:msg.z||0, vx:msg.vx, vy:msg.vy, vz:msg.vz||0, owner:msg.owner,
-          sentAt:Number(msg.sentAt||msg.at||0), ballSeq:Number(msg.ballSeq||0),
-          impactAt:msg.impactAt||"", impactPower:msg.impactPower||0, impactDir:msg.impactDir||0,
-          restartText:msg.restartText||"", restartUntil:Number(msg.restartUntil||0), restartSerial:Number(msg.restartSerial||0)
-        });
-      });
-      room.onMessage("sc_goal", (msg)=>{
-        postToMain({ type:"sc_goal", team: msg.team, scoreA: msg.scoreA, scoreB: msg.scoreB, restartId:String(msg.restartId||''), quizDelayMs:Number(msg.quizDelayMs||0) });
-      });
+      room.onMessage("sc_ball", msg=>postToMain({...msg,type:'sc_ball'}));
+      room.onMessage("sc_goal", msg=>postToMain({...msg,type:'sc_goal'}));
+      for(const type of ['sc_round_state','sc_round_progress','sc_math_ack','sc_score_sync'])room.onMessage(type,msg=>postToMain({...msg,type}));
       room.onMessage("sc_stun", (msg)=>{
         postToMain({ type:"sc_stun", sid: msg.sid, dur: msg.dur });
       });
@@ -3880,13 +3612,11 @@ try{
         // Bloomshot and Slime Arena: winner/loser screen stays visible briefly,
         // then all clients return to this same room. The authoritative Worker
         // follows with backToRoom and resets every READY flag to false.
-        if (activeEmbeddedId === 'bloomshot' || activeEmbeddedId === 'waterblast') {
-          scheduleStarpaintLocalReturn(1000);
-        }
+        // Authoritative games wait for the Worker backToRoom packet.
       });
       function returnToRoomLobbyLocal(reason){ returnStarpaintToRoomLobbyLocal(reason); }
       room.onMessage("backToRoom", (m)=> {
-        if(coop?.active&&coop.meta?.id==='mathfront'&&coop.startPayload?.matchId&&(m?.mode!=='mathfront'||m?.matchId!==coop.startPayload.matchId))return;
+        if(!m?.serverRestart&&coop?.active&&coop.meta?.id==='mathfront'&&coop.startPayload?.matchId&&(m?.mode!=='mathfront'||m?.matchId!==coop.startPayload.matchId))return;
         // Existing servers may still send this later (e.g. 6.5s). The cleanup is
         // idempotent, so a late legacy backToRoom is harmless after the local 2s return.
         returnToRoomLobbyLocal(m?.mode==='mathfront'?'mathfront-server-return':'');
@@ -4000,13 +3730,10 @@ try{
       }
 
       // Ensure WS closes even on tab close / navigation (auto-delete empty rooms)
-      window.addEventListener("pagehide", ()=>{ try{ stopRoomPing(); room?.send?.('client_leave', { at: Date.now() }); }catch(_){} try{ room?.leave(); }catch(_){} });
-      window.addEventListener("beforeunload", ()=>{ try{ stopRoomPing(); room?.send?.('client_leave', { at: Date.now() }); }catch(_){} try{ room?.leave(); }catch(_){} });
+      const closeRoomPage=()=>{stopLegacySim();stopRoomPing();sendRoomLeave();closeRoomTransport();};
+      window.addEventListener('pagehide',closeRoomPage);
+      window.addEventListener('beforeunload',closeRoomPage);
 
-      // start loop
-      // Legacy canvas simulation only; embedded games own their input protocol.
-      const legacyInputTimer=setInterval(()=>maybeSendInputDelta(true),500);
-      window.addEventListener("pagehide",()=>clearInterval(legacyInputTimer),{once:true});
       resizeCanvas();
       window.addEventListener("resize", resizeCanvas);
       wireInputs();
@@ -4017,9 +3744,6 @@ try{
       updateSpectateLayout();
       renderPlayers();
 
-      // Start render loop
-      requestAnimationFrame(draw);
-
       setStatus("", "info");
     }catch(err){
       setStatus(safeText(err?.message||"서버에 연결할 수 없습니다.",160)+" 로비로 돌아갑니다.", "error");
@@ -4028,17 +3752,18 @@ try{
   }
 
   function leaveToLobby(){
+    if(roomLeaveStarted)return;roomLeaveStarted=true;stopLegacySim();stopRoomPing();
     try{ stopGameBgm(); }catch(_){}
     // Tell the room server explicitly before destroying this page/iframe. In an
     // embedded room, immediately swapping the iframe to about:blank can otherwise
     // abort the WebSocket close frame and leave a ghost 1/N room in the lobby.
-    try{ room?.send?.('client_leave', { at: Date.now(), reason:'leave_to_lobby' }); }catch(_){}
+    sendRoomLeave();
     // clear room chat UI (no persistence)
     if (els.roomChatLog) els.roomChatLog.innerHTML = "";
     try{ window.__fsNavigating = true; }catch(_){ }
 
     const finishLeave = ()=>{
-      try{ room?.leave(); }catch(_){}
+      closeRoomTransport();
       if (isEmbedded){
         try{ window.parent.postMessage({ type:'embedded_room_leave' }, '*'); }catch(_){ }
         return;

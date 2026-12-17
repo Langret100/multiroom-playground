@@ -968,6 +968,8 @@ function collidesWalls(nx,nz,rad){
     // usable interior check
     return (Math.abs(dx) < cage.userData.W*0.48) && (Math.abs(dz) < cage.userData.D*0.48);
   }
+  function serverBrObjectives(){return !!bridge?.active&&!!bridge?.start?.serverObjectives;}
+  let serverCageQuestion=null;
   function genMathQ(){
     const ops = ["+","-","*","/"];
     const op = ops[Math.floor(brRandom()*ops.length)];
@@ -1006,6 +1008,7 @@ function collidesWalls(nx,nz,rad){
     try{ mathInput.blur(); }catch(e){}
   }
   function showMathModal(){
+    if(serverBrObjectives()){relay('cage_quiz',{});return;}
     const {q, ans} = genMathQ();
     currentMathAnswer = ans;
     mathProgress.textContent = `${cageEscapeSolved} / ${cageEscapeNeed}`;
@@ -1015,6 +1018,7 @@ function collidesWalls(nx,nz,rad){
     setTimeout(()=>{ try{ mathInput.focus(); }catch(e){} }, 0);
   }
   function submitMathAnswer(){
+    if(serverBrObjectives()){if(!serverCageQuestion||!String(mathInput.value).trim())return;relay('cage_answer',{id:serverCageQuestion.id,answer:mathInput.value});serverCageQuestion=null;return;}
     if(currentMathAnswer==null) return;
     const n = Number(String(mathInput.value).trim());
     if(Number.isFinite(n) && Math.abs(n-currentMathAnswer) < 1e-9){
@@ -1290,7 +1294,7 @@ const countdownEl = $("countdown");
     // 호스트가 게임 종료를 서버에도 알려 방 상태가 다시 대기실로 돌아가게 한다.
     // 비호스트의 탈출은 world_patch를 통해 호스트가 적용한 뒤 이 경로를 탄다.
     try{
-      if(bridge && bridge.isHost && bridge.sid){
+      if(bridge && bridge.isHost && bridge.sid && !serverBrObjectives()){
         relay('game_end', { message:gameOverMessage });
       }
     }catch(_){ }
@@ -1486,7 +1490,7 @@ g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
 
   function tryPickupCarrots(){
     if(bridge.active){
-      if(!bridge.isHost || gameOver) return;
+      if(serverBrObjectives()||!bridge.isHost || gameOver) return;
       const players = [{sid:bridge.sid, x:player.position.x, z:player.position.z, ghost:rabbitGhost, trapped:player.userData.trapped}];
       for(const [sid,r] of bridge.remotes) if(r.state) players.push({sid,...r.state});
       for(const p of players){
@@ -1850,9 +1854,11 @@ function spawnShelfPillar(wx,wz, idx=0){
     g.scale.setScalar(CART_SCALE);
     return g;
   }
+  let decorSeed=(Number(window.__BR_MAP_SEED__)^0x5ce741)>>>0;
+  const decorRand=()=>((decorSeed=(Math.imul(decorSeed,1664525)+1013904223)>>>0)/4294967296);
   function spawnCartInRoom(r){
-    const gx = Math.floor(r.rx + 3 + brRandom()*(r.rw-6));
-    const gy = Math.floor(r.ry + 3 + brRandom()*(r.rh-6));
+    const gx = Math.floor(r.rx + 3 + decorRand()*(r.rw-6));
+    const gy = Math.floor(r.ry + 3 + decorRand()*(r.rh-6));
     if(grid[gy][gx]!==0) return;
     const c = makeCart();
     c.position.set((gx-GW/2)*CELL, 0.35, (gy-GH/2)*CELL);
@@ -1861,7 +1867,7 @@ function spawnShelfPillar(wx,wz, idx=0){
     addAABB(c, c.userData.halfX*CART_SCALE, c.userData.halfZ*CART_SCALE, "cart");
   }
   for(let i=0;i<3;i++){
-    const r = rooms[1+Math.floor(brRandom()*(rooms.length-1))];
+    const r = rooms[1+Math.floor(decorRand()*(rooms.length-1))];
     spawnCartInRoom(r);
   }
 
@@ -1876,12 +1882,12 @@ function spawnShelfPillar(wx,wz, idx=0){
     if(r.theme==="pool"){
       const puddleMat = new THREE.MeshStandardMaterial({color:0x68d7ff, roughness:0.18, metalness:0.0, transparent:true, opacity:0.34});
       const puddleGeo = new THREE.CircleGeometry(1, 28);
-      const puddleCount = 3 + ((brRandom()*2)|0);
+      const puddleCount = 3 + ((decorRand()*2)|0);
       for(let i=0;i<puddleCount;i++){
-        const rx = Math.max(2.2, w * (0.10 + brRandom()*0.08));
-        const rz = Math.max(1.8, h * (0.08 + brRandom()*0.07));
-        const ox = cx + (brRandom()-0.5) * w * 0.34;
-        const oz = cz + (brRandom()-0.5) * h * 0.34;
+        const rx = Math.max(2.2, w * (0.10 + decorRand()*0.08));
+        const rz = Math.max(1.8, h * (0.08 + decorRand()*0.07));
+        const ox = cx + (decorRand()-0.5) * w * 0.34;
+        const oz = cz + (decorRand()-0.5) * h * 0.34;
         const puddle = new THREE.Mesh(puddleGeo, puddleMat.clone());
         puddle.rotation.x = -Math.PI/2;
         puddle.position.set(ox, 0.03 + i*0.002, oz);
@@ -1891,19 +1897,19 @@ function spawnShelfPillar(wx,wz, idx=0){
         poolZones.push({cx:ox, cz:oz, rx, rz});
       }
       for(let i=0;i<1;i++){
-        const ox = cx + (brRandom()<0.5?-1:1)*(w*0.24);
-        const oz = cz + (brRandom()<0.5?-1:1)*(h*0.24);
+        const ox = cx + (decorRand()<0.5?-1:1)*(w*0.24);
+        const oz = cz + (decorRand()<0.5?-1:1)*(h*0.24);
         spawnPillar(ox,oz,0.50,4.2);
       }
     }else if(r.theme==="play"){
       const colors=[0xffd93d,0x4ecdc4,0xff6b6b,0x6b5cff];
       for(let i=0;i<2;i++){
-        const sx = 0.9+brRandom()*1.2;
-        const sz = 0.9+brRandom()*1.2;
-        const hh = 0.6+brRandom()*1.4;
-        const bx = cx + (brRandom()-0.5)*w*0.55;
-        const bz = cz + (brRandom()-0.5)*h*0.55;
-        const m = new THREE.MeshStandardMaterial({color: colors[(brRandom()*colors.length)|0], roughness:0.8});
+        const sx = 0.9+decorRand()*1.2;
+        const sz = 0.9+decorRand()*1.2;
+        const hh = 0.6+decorRand()*1.4;
+        const bx = cx + (decorRand()-0.5)*w*0.55;
+        const bz = cz + (decorRand()-0.5)*h*0.55;
+        const m = new THREE.MeshStandardMaterial({color: colors[(decorRand()*colors.length)|0], roughness:0.8});
         const box = new THREE.Mesh(new THREE.BoxGeometry(sx,hh,sz), m);
         box.position.set(bx, hh/2, bz);
         box.castShadow=true; box.receiveShadow=true;
@@ -1912,33 +1918,33 @@ function spawnShelfPillar(wx,wz, idx=0){
       }
     }else if(r.theme==="ball"){
       for(let i=0;i<2;i++){
-        const bx = cx + (brRandom()-0.5)*w*0.55;
-        const bz = cz + (brRandom()-0.5)*h*0.55;
-        spawnBall(bx,bz,0.85+brRandom()*0.25);
+        const bx = cx + (decorRand()-0.5)*w*0.55;
+        const bz = cz + (decorRand()-0.5)*h*0.55;
+        spawnBall(bx,bz,0.85+decorRand()*0.25);
       }
       for(let i=0;i<2;i++){
-        const bx = cx + (brRandom()-0.5)*w*0.55;
-        const bz = cz + (brRandom()-0.5)*h*0.55;
+        const bx = cx + (decorRand()-0.5)*w*0.55;
+        const bz = cz + (decorRand()-0.5)*h*0.55;
         spawnCrate(bx,bz,1.2,1.2,1.25);
       }
     }else if(r.theme==="storage"){
       for(let i=0;i<2;i++){
-        const bx = cx + (brRandom()-0.5)*w*0.60;
-        const bz = cz + (brRandom()-0.5)*h*0.60;
-        spawnCrate(bx,bz,1.2,1.2,1.2+brRandom()*0.8);
+        const bx = cx + (decorRand()-0.5)*w*0.60;
+        const bz = cz + (decorRand()-0.5)*h*0.60;
+        spawnCrate(bx,bz,1.2,1.2,1.2+decorRand()*0.8);
       }
       spawnShelfInRoom(r, (r.rx + r.ry + 1)*11);
     }else{
-      if(brRandom()<0.5){
+      if(decorRand()<0.5){
         for(let i=0;i<1;i++){
-          const bx = cx + (brRandom()-0.5)*w*0.60;
-          const bz = cz + (brRandom()-0.5)*h*0.60;
+          const bx = cx + (decorRand()-0.5)*w*0.60;
+          const bz = cz + (decorRand()-0.5)*h*0.60;
           spawnCrate(bx,bz,1.1,1.1,1.2);
         }
       }else{
         for(let i=0;i<1;i++){
-          const bx = cx + (brRandom()-0.5)*w*0.55;
-          const bz = cz + (brRandom()-0.5)*h*0.55;
+          const bx = cx + (decorRand()-0.5)*w*0.55;
+          const bz = cz + (decorRand()-0.5)*h*0.55;
           spawnPillar(bx,bz,0.55,4.0);
         }
       }
@@ -2252,6 +2258,7 @@ function spawnShelfPillar(wx,wz, idx=0){
   function toppleNearestShelf(){
     const s=nearestObj(shelves, 2.7);
     if(!s || s.userData.fallen) return;
+    if(serverBrObjectives()){relay('shelf_topple',{netKey:s.userData.netKey});return;}
     s.userData.fallen=true; s.userData.fallT=0; s.userData.fellAt = performance.now(); s.userData.stunArmed = true; s.userData.cleared = false;
     // Update collider to match fallen footprint (standing -> lying).
     // Standing footprint: width=1.9, depth=0.75
@@ -2284,6 +2291,7 @@ function spawnShelfPillar(wx,wz, idx=0){
     }catch(e){}
     const k=nearestObj(keys, 2.1);
     if(k){
+      if(serverBrObjectives()){relay('key_pickup',{});return;}
       if(rabbitGhost){ addChat('유령 상태에서는 열쇠를 들 수 없습니다.'); hidePrompt(); return; }
       scene.remove(k);
       keys.splice(keys.indexOf(k),1);
@@ -2295,6 +2303,7 @@ function spawnShelfPillar(wx,wz, idx=0){
     // Cage lock / door interaction
     const cDist=cageDoorDistance();
     if(cDist<2.6){
+      if(serverBrObjectives()){if(cage.userData.locked&&keyCount>=1)relay('cage_unlock_request',{});else if(cage.userData.locked)addChat('자물쇠를 열려면 열쇠 1개가 필요합니다.');else relay('cage_toggle',{});return;}
       const lock = cage.getObjectByName("cageLock");
       const hinge = cage.getObjectByName("cageHinge");
       if(cage.userData.locked){
@@ -2336,7 +2345,7 @@ function spawnShelfPillar(wx,wz, idx=0){
         keyCount=0;updateKeyIndicator();doorState.locksUnlocked=++doorProg;
         $('pDoor').textContent='문: '+doorProg+'/3';if(doorProg>=3)openExitDoor();else placeKey();return;
       }
-      if(doorState.open && doorState.openT>.85){markRabbitEscaped(bridge.sid);relay('rabbit_escaped',{});maybeSendWorld(true);}
+      if(doorState.open && doorState.openT>.85){if(!serverBrObjectives())markRabbitEscaped(bridge.sid);relay('rabbit_escaped',{});if(!serverBrObjectives())maybeSendWorld(true);}
       return;
     }
     toppleNearestShelf();
@@ -3247,7 +3256,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     }else{
       stepAcc = Math.max(0, stepAcc - dt*2.0);
     }
-    if(!bridge.active || bridge.isHost){
+    if(!bridge.active || bridge.isHost&&!serverBrObjectives()){
       if(!rabbitGhost) handlePush(dt);
       if(bridge.active) for(const r of bridge.remotes.values()){
         if(r.state && !r.state.ghost && !r.state.trapped) handlePush(dt, r.state);
@@ -3307,7 +3316,13 @@ if(monsterReleaseLeft>0 && !gameOver){
   function post(msg){ try{ parent.postMessage(Object.assign({ gameId:'backrooms3d' }, msg||{}),'*'); }catch(_){ } }
   const brExitBtn = document.getElementById('brExitBtn');
   if (brExitBtn) brExitBtn.addEventListener('click', ()=>{ relay('leave', {}); post({ type:'br_exit_to_lobby' }); });
-  function relay(kind, data){ post({ type:'br_msg', msg:Object.assign({ kind }, data||{}) }); }
+  const brPositionActions=new Set(['key_pickup','exit_unlock_request','cage_unlock_request','cage_toggle','key_transfer_request','rabbit_escaped','shelf_topple']);
+  function relay(kind, data){
+    // The server checks range against the latest position. Send a fresh pose
+    // before an interaction if needed, rather than waiting for the next 45ms tick.
+    if(brPositionActions.has(kind)&&serverBrObjectives())sendState(true,true);
+    post({ type:'br_msg', msg:Object.assign({ kind }, data||{}) });
+  }
   function sanitizeStoredStart(sp){
     try{
       if (!sp || typeof sp !== 'object') return null;
@@ -3733,6 +3748,7 @@ if(monsterReleaseLeft>0 && !gameOver){
   function requestHumanUnlock(){
     if(keyCount<1){addChat('자물쇠를 풀려면 열쇠가 필요합니다.');return;}
     const m={id:bridge.sid+':'+Date.now(),x:player.position.x,z:player.position.z,hasKey:true};
+    if(serverBrObjectives()){relay('exit_unlock_request',m);return;}
     if(bridge.isHost)acceptHumanUnlock(bridge.sid,m);
     else{relay('exit_unlock_request',m);keyCount=0;updateKeyIndicator();sendState(true);}
   }
@@ -3746,7 +3762,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     exitShield.visible=exitRing.visible=doorState.open&&playerRole==='monster';
     if(playerRole==='monster'&&doorState.open){const pos=projectHunterOutsideExit(player.position.x,player.position.z);player.position.x=pos.x;player.position.z=pos.z;monster.position.copy(player.position);}
     if(doorProg>=3)openExitDoor();
-    if(playerRole==='rabbit'&&!rabbitGhost&&!player.userData.trapped&&!escapedRabbits[bridge.sid]&&doorState.open&&doorState.openT>.85&&Math.hypot(player.position.x-doorG.position.x,player.position.z-doorG.position.z)<2.6){markRabbitEscaped(bridge.sid);relay('rabbit_escaped',{});maybeSendWorld(true);}
+    if(playerRole==='rabbit'&&!rabbitGhost&&!player.userData.trapped&&!escapedRabbits[bridge.sid]&&doorState.open&&doorState.openT>.85&&Math.hypot(player.position.x-doorG.position.x,player.position.z-doorG.position.z)<2.6){if(serverBrObjectives()){if(performance.now()-(bridge.lastEscapeReq||0)>300){bridge.lastEscapeReq=performance.now();relay('rabbit_escaped',{});}}else{markRabbitEscaped(bridge.sid);relay('rabbit_escaped',{});maybeSendWorld(true);}}
     const spectating=!!escapedRabbits[bridge.sid];spectatePanel.style.display=spectating?'flex':'none';if(spectating){const t=spectatorTarget();spectateLabel.textContent=t?'관전 · '+t.nick:'관전 · 게임 종료 대기';player.visible=false;hidePrompt();btnGive.style.display='none';btnE.style.display='none';}else btnE.style.display='';
     const signature=JSON.stringify(views.map(p=>[p.sid,p.nick,p.role,p.caught,p.ghost,p.trapped,p.hasKey,!!escapedRabbits[p.sid],spectating&&p.sid===spectateSid]));if(signature===lastRosterSignature)return;lastRosterSignature=signature;
     rosterRows.replaceChildren(...views.map(p=>{const row=document.createElement('button');row.type='button';row.className='br-player '+(p.role==='monster'?'hunter':'rabbit')+(p.ghost?' out':'')+(escapedRabbits[p.sid]?' escaped':'')+(spectating&&p.sid===spectateSid?' watching':'');
@@ -3781,7 +3797,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     return path.reverse();
   }
   function updateCoopRabbits(dt){
-    if(!bridge.isHost||!bridge.active||!bridge.start||gameOver)return;
+    if(serverBrObjectives()||!bridge.isHost||!bridge.active||!bridge.start||gameOver)return;
     const count=Number(bridge.start.playerCount||0);
     if(count<1||count>4){for(const [sid,r] of bridge.remotes)if(sid.startsWith('ai-rabbit-')){removeRemote(sid);delete escapedRabbits[sid];delete captureLedger[sid];}return;}
     for(let i=0;i<2;i++){
@@ -3851,7 +3867,7 @@ if(monsterReleaseLeft>0 && !gameOver){
   }
 
   function maybeFinishMultiplayerRound(){
-    if(!bridge.isHost || gameOver || !bridge.start || Number(bridge.start.playerCount||0) < 2) return;
+    if(serverBrObjectives()||!bridge.isHost || gameOver || !bridge.start || Number(bridge.start.playerCount||0) < 2) return;
     let monsterPresent = playerRole === 'monster';
     let rabbitCount = playerRole === 'rabbit' ? 1 : 0;
     let activeRabbits = (playerRole === 'rabbit' && !rabbitGhost && !escapedRabbits[bridge.sid]) ? 1 : 0;
@@ -3994,7 +4010,7 @@ if(monsterReleaseLeft>0 && !gameOver){
       const s = byKey.get(String(it?.netKey || `shelf:${idx}`));
       if(!s) return;
       s.userData.fallen = !!it.fallen;
-      s.userData.fallT = Math.max(0, Math.min(1, Number(it.fallT||0)));
+      if(!serverBrObjectives())s.userData.fallT = Math.max(0, Math.min(1, Number(it.fallT||0)));
       s.userData.stunArmed = false;
       if(Number.isFinite(Number(it.y))) s.position.y = Number(it.y);
       if(Number.isFinite(Number(it.rx))) s.rotation.x = Number(it.rx);
@@ -4033,20 +4049,20 @@ if(monsterReleaseLeft>0 && !gameOver){
       r.targetX=x;r.targetY=.05;r.targetZ=z;r.samples=[];r.obj.position.set(x,.05,z);
       r.capturePositionUntil=performance.now()+1200;
     }
-    if(bridge.isHost){if(dropped)placeKey();maybeSendWorld(true);}
+    if(bridge.isHost&&!serverBrObjectives()){if(dropped)placeKey();maybeSendWorld(true);}
   }
   function checkHostCaptures(){
-    if(!bridge.isHost||!bridge.active||monsterReleaseLeft>0||gameOver)return;
+    if(serverBrObjectives()||!bridge.isHost||!bridge.active||monsterReleaseLeft>0||gameOver)return;
     const stamp=Date.now(),entries=[{sid:bridge.sid,role:playerRole,x:player.position.x,z:player.position.z,ghost:rabbitGhost,trapped:!!player.userData.trapped,caught:rabbitCaughtCount}];
     for(const [sid,r] of bridge.remotes)if(r.state&&performance.now()-r.lastAt<1500)entries.push({...r.state,sid,role:r.role});
-    for(const rec of Object.values(captureLedger))if(rec.count===1&&stamp>=rec.resetAt){const reset={...rec,count:0,id:rec.id+'-reset'};captureLedger[rec.target]=reset;applyCaptureRecord(reset);maybeSendWorld(true);}
+    for(const rec of Object.values(captureLedger))if(String(rec.target).startsWith('ai-rabbit-')&&rec.count===1&&stamp>=rec.resetAt){const reset={...rec,count:0,id:rec.id+'-reset'};captureLedger[rec.target]=reset;applyCaptureRecord(reset);maybeSendWorld(true);}
     const hunters=entries.filter(p=>p.role==='monster'&&!p.ghost);
-    for(const rabbit of entries){if(rabbit.role!=='rabbit'||rabbit.ghost||rabbit.trapped||escapedRabbits[rabbit.sid]){captureContact.delete(rabbit.sid);continue;}
+    for(const rabbit of entries){if(!String(rabbit.sid).startsWith('ai-rabbit-'))continue;if(rabbit.role!=='rabbit'||rabbit.ghost||rabbit.trapped||escapedRabbits[rabbit.sid]){captureContact.delete(rabbit.sid);continue;}
       if(doorState.open&&Math.hypot(rabbit.x-doorG.position.x,rabbit.z-doorG.position.z)<3.5)continue;
       const hunter=hunters.find(h=>{const dx=h.x-rabbit.x,dz=h.z-rabbit.z;return dx*dx+dz*dz<=MULTI_CATCH_RADIUS*MULTI_CATCH_RADIUS;});
       if(!hunter){captureContact.delete(rabbit.sid);continue;}
       if(!BackroomsLayout.backroomsClearLine(grid,hunter,rabbit)){captureContact.delete(rabbit.sid);continue;}
-      // Give an authoritative Worker event time to arrive before compatibility fallback.
+      // AI rabbits are still simulated by the legacy host; human catches are Worker-only.
       if(!captureContact.has(rabbit.sid)){captureContact.set(rabbit.sid,stamp);continue;}
       if(stamp-captureContact.get(rabbit.sid)<120)continue;
       const prev=captureLedger[rabbit.sid];if(prev&&stamp-prev.at<3000)continue;
@@ -4125,8 +4141,8 @@ if(monsterReleaseLeft>0 && !gameOver){
     if(!w || typeof w!=='object') return;
     try{
       if(includeTimers && Array.isArray(w.escaped))for(const sid of w.escaped)markRabbitEscaped(sid);
-      if(includeTimers && !bridge.isHost && Array.isArray(w.bots)){const ids=new Set(w.bots.map(st=>st.sid));for(const [sid] of bridge.remotes)if(sid.startsWith('ai-rabbit-')&&!ids.has(sid))removeRemote(sid);}
-      if(includeTimers && !bridge.isHost && Array.isArray(w.bots))for(const st of w.bots){const r=ensureRemote(st.sid,'rabbit',st);r.lastAt=performance.now();}
+      if(includeTimers && (w.serverObjectives||!bridge.isHost) && Array.isArray(w.bots)){const ids=new Set(w.bots.map(st=>st.sid));for(const [sid] of bridge.remotes)if(sid.startsWith('ai-rabbit-')&&!ids.has(sid))removeRemote(sid);}
+      if(includeTimers && (w.serverObjectives||!bridge.isHost) && Array.isArray(w.bots))for(const st of w.bots){const r=bridge.remotes.get(st.sid)||ensureRemote(st.sid,'rabbit',st);if(!r)continue;r.state={...st,role:'rabbit'};r.targetX=Number(st.x)||0;r.targetY=Number(st.y)||0;r.targetZ=Number(st.z)||0;r.targetYaw=Number(st.yaw)||0;r.lastAt=performance.now();r.samples??=[];r.samples.push({t:r.lastAt,x:r.targetX,y:r.targetY,z:r.targetZ,yaw:r.targetYaw,vx:0,vz:0});if(r.samples.length>12)r.samples.shift();r.obj.visible=!escapedRabbits[st.sid];}
       if(Array.isArray(w.keys)){
         while(keys.length>w.keys.length){ const k=keys.pop(); scene.remove(k); }
         w.keys.forEach((it,i)=>{
@@ -4152,6 +4168,7 @@ if(monsterReleaseLeft>0 && !gameOver){
             o=balls[bi++];
           }
           if(!o) continue;
+          if(w.serverObjectives){const target={x:Number(it.x)||0,y:Number(it.y)||0,z:Number(it.z)||0,rx:Number(it.rx)||0,rz:Number(it.rz)||0};if(!o.userData.netTarget){o.position.set(target.x,target.y,target.z);}o.userData.netTarget=target;continue;}
           o.position.set(Number(it.x)||0,Number(it.y)||0,Number(it.z)||0);
           o.rotation.x=Number(it.rx)||0; o.rotation.z=Number(it.rz)||0;
           o.userData.vx=0; o.userData.vz=0;
@@ -4204,16 +4221,21 @@ if(monsterReleaseLeft>0 && !gameOver){
   function applyWorld(w){
     if(!w || typeof w!=='object') return;
     const ts = Number(w.ts || 0);
-    if(ts && ts < lastAppliedWorldTs) return;
-    if(ts) lastAppliedWorldTs = ts;
+    if(w.serverObjectives){if(ts&&ts<(bridge.lastObjectiveTs||0))return;bridge.lastObjectiveTs=ts;}
+    else{if(ts&&ts<lastAppliedWorldTs)return;if(ts)lastAppliedWorldTs=ts;}
     bridge.lastWorldReceivedAt = performance.now();
+    if(w.serverObjectives){
+      if(w.exitZone){doorG.position.x=Number(w.exitZone.x);doorG.position.z=Number(w.exitZone.z);doorG.rotation.y=Number(w.exitZone.rot)||0;exitShield.position.set(doorG.position.x,1.7,doorG.position.z);exitRing.position.set(doorG.position.x,.12,doorG.position.z);}
+      keyCount=w.keyHolder===bridge.sid?1:0;updateKeyIndicator();q('pKey').textContent='🔑 '+keyCount;
+      for(const [sid,r] of bridge.remotes)if(r.state)r.state.hasKey=w.keyHolder===sid;
+    }
     applySharedWorld(w, true);
     for(const rec of w.captures||[]){captureLedger[rec.target]=rec;applyCaptureRecord(rec);}
   }
   function appendChatLine(nick, text){
     try{ const line = (nick ? (nick+': ') : '') + String(text||''); addChat(line); }catch(_){ }
   }
-  function sendState(force=false){
+  function sendState(force=false,beforeAction=false){
     // bridge.active가 false여도 sid가 있으면 전송 (타이밍 문제 방지)
     if(!bridge.sid) return;
     const snap = {
@@ -4238,27 +4260,28 @@ if(monsterReleaseLeft>0 && !gameOver){
       bridgeStateCache.ghost !== snap.ghost ||
       bridgeStateCache.trapped !== snap.trapped || bridgeStateCache.running !== snap.running
     );
-    // Worker가 40ms보다 빠른 패킷을 폐기하므로 45ms(약 22Hz)로 고정한다.
-    // 프레임마다 전송하던 기존 코드는 불규칙한 드롭과 원격 캐릭터 끊김을 만들었다.
+    // 일반 이동은 45ms(약 22Hz) 유지. 현재 서버는 짧은 버스트를 허용하므로
+    // 정지/상태 전환 및 위치 검증 직전에는 최신 좌표를 즉시 전송할 수 있다.
     const minGap = 45;
     const sinceLast = now - (bridgeStateCache.sentAt||0);
+    if(beforeAction&&!changed&&sinceLast<100)return;
     if(force) bridge.forceStatePending=true;
     if(bridge.stateConfirmAt && now>=bridge.stateConfirmAt){
       bridge.forceStatePending=true;bridge.stateConfirmAt=0;
     }
-    // Even important transitions respect the Worker's throttle. Keep the newest
-    // state pending instead of sending a packet the Worker would discard.
-    if(sinceLast < minGap) return;
-    if(!bridge.forceStatePending && !changed && sinceLast < (moving ? 140 : 900)) return;
-    bridge.forceStatePending=false;
+    // Legacy rooms retain the original throttle. Current server-authority rooms
+    // permit a short burst for genuine state transitions and interactions.
     const importantChange=(Math.hypot(bridgeStateCache.vx||0,bridgeStateCache.vz||0)>0.02 && !moving) ||
       bridgeStateCache.caught!==snap.caught || bridgeStateCache.ghost!==snap.ghost ||
       bridgeStateCache.trapped!==snap.trapped || bridgeStateCache.hasKey!==snap.hasKey;
+    if(sinceLast < minGap && !(serverBrObjectives()&&(importantChange||beforeAction))) return;
+    if(!bridge.forceStatePending && !changed && sinceLast < (moving ? 140 : 900)) return;
+    bridge.forceStatePending=false;
     // Network jitter can bunch packets inside the server throttle window.
     // Confirm stops and gameplay transitions once, without an idle stream.
     if(importantChange) bridge.stateConfirmAt=now+140;
     Object.assign(bridgeStateCache, snap, { sentAt: now });
-    relay('state', { seq:(++bridge.stateSeq), role:playerRole, seat:Number(bridge.selfSeat ?? -1), sentAt: Date.now(), ...snap });
+    relay('state', { seq:(++bridge.stateSeq), role:playerRole, seat:Number(bridge.selfSeat ?? -1), sentAt: Date.now(), urgent:!!(importantChange||beforeAction), ...snap });
   }
 
   function snapshotPushables(){
@@ -4266,7 +4289,7 @@ if(monsterReleaseLeft>0 && !gameOver){
   }
   let lastPushableStates=[];
   function sendPushableChanges(now){
-    if(!bridge.isHost || now-(bridge.lastPropsAt||0)<100) return;
+    if(serverBrObjectives()||!bridge.isHost || now-(bridge.lastPropsAt||0)<100) return;
     bridge.lastPropsAt=now;
     const states=snapshotPushables();
     const changed=states.filter((s,i)=>JSON.stringify(s)!==JSON.stringify(lastPushableStates[i]));
@@ -4277,18 +4300,23 @@ if(monsterReleaseLeft>0 && !gameOver){
   function maybeSendWorld(force){
     if(!bridge.sid) return;
     const now=performance.now();
+    if(serverBrObjectives()){if(!bridge.lastObjectiveTs&&now-bridge.lastWorldReqAt>1000){bridge.lastWorldReqAt=now;relay('world_req',{});}return;}
     if(!bridge.isHost){
       if((force || !bridge.lastWorldReceivedAt) && now-bridge.lastWorldReqAt>1000){
         bridge.lastWorldReqAt=now;relay('world_req',{});
       }
       return;
     }
-    if(force) bridge.worldRequested=true;
+    if(force){bridge.worldRequested=true;if(serverBrObjectives()&&!bridge.lastObjectiveTs)relay('world_req',{});}
     if(bridge.worldAwaitingEcho && now-bridge.lastWorldAt>1000) bridge.worldRequested=true;
     // A trailing poll preserves changes that arrive inside the Worker's 90ms
     // relay window. Timer/door animation frames do not dirty shared state.
     if(now-bridge.lastWorldAt<110) return;
     const snap=snapshotWorld();
+    if(serverBrObjectives()){
+      const scenic={kind:'world',shelves:snap.shelves,pushables:snap.pushables,ts:snap.ts};const sig=JSON.stringify(scenic.shelves.map(x=>[x.netKey,x.fallen,x.halfX,x.halfZ]));
+      if(!bridge.worldRequested&&sig===bridge.worldSignature)return;bridge.worldRequested=false;bridge.worldSignature=sig;bridge.lastWorldAt=now;relay('world',scenic);return;
+    }
     const signature=JSON.stringify([snap.keys,snap.carrots,snap.shelves.map(s=>[s.netKey,s.fallen,s.halfX,s.halfZ]),snap.doorProg,snap.doorOpen,snap.cageLocked,snap.cageDoorOpen,snap.sealUsed,doorState.sealedUntil,snap.gameOver,snap.captures,snap.escaped,snap.bots]);
     if(!bridge.worldRequested && signature===bridge.worldSignature) return;
     bridge.worldRequested=false;bridge.worldSignature=signature;
@@ -4300,6 +4328,7 @@ if(monsterReleaseLeft>0 && !gameOver){
   const _doInteract = (typeof window.doInteract === 'function' ? window.doInteract : (typeof doInteract === 'function' ? doInteract : null));
   if(_doInteract){
     window.doInteract = function(){
+      if(serverBrObjectives())return _doInteract.apply(this,arguments);
       const before = snapshotInteractionWorld();
       const r = _doInteract.apply(this, arguments);
       setTimeout(()=>{
@@ -4413,9 +4442,10 @@ if(monsterReleaseLeft>0 && !gameOver){
         return;
       }
       if(kind==='world'){
+        if(m.serverObjectives&&sid==='server'){applyWorld(m);return;}
         if(bridge.isHost && sid===bridge.sid){
-          if(Number(m.ts)>=Number(bridge.worldAwaitingEcho||0)) bridge.worldAwaitingEcho=0;
-        }else if(!bridge.isHost && sid===bridge.hostSid) applyWorld(m);
+          if(Number(m.clientTs??m.ts)>=Number(bridge.worldAwaitingEcho||0)) bridge.worldAwaitingEcho=0;
+        }else if(sid==='server'||(!bridge.isHost && sid===bridge.hostSid)) applyWorld(m);
         return;
       }
       if(kind==='world_patch'){
@@ -4449,8 +4479,12 @@ if(monsterReleaseLeft>0 && !gameOver){
         return;
       }
       if(kind==='carrot_buff'){
-        if(sid===bridge.hostSid && String(m.target||'')===bridge.sid) applyCarrotBuff();
+        if((sid==='server'||(!serverBrObjectives()&&sid===bridge.hostSid)) && String(m.target||'')===bridge.sid) applyCarrotBuff();
         return;
+      }
+      if(kind==='cage_question'){
+        if(sid!=='server'||String(m.target)!==bridge.sid||!serverBrObjectives())return;
+        serverCageQuestion=m;mathProgress.textContent=`${m.solved} / ${m.need}`;mathQuestion.textContent=m.q;mathInput.value='';mathModal.classList.add('show');try{mathInput.focus();}catch(_){}return;
       }
       if(kind==='key_transfer'){
         if(sid!=='server') return;
@@ -4463,6 +4497,13 @@ if(monsterReleaseLeft>0 && !gameOver){
         for(const [id,hasKey] of [[giver,false],[target,true]]){
           const r=bridge.remotes.get(id);if(r?.state) r.state.hasKey=hasKey;
         }
+        return;
+      }
+      if(kind==='capture_sync'){
+        if(sid!=='server'||String(m.record?.target)!==bridge.sid||playerRole==='monster')return;
+        const rec=m.record;
+        if(rec.count===1&&!rec.trapped){rabbitCaughtCount=1;updateCaughtCloud();captureSeen[rec.target]=rec.id;captureLedger[rec.target]=rec;sendState(true);}
+        else {captureLedger[rec.target]=rec;applyCaptureRecord(rec);}
         return;
       }
       if(kind==='caught_reset'){
@@ -4481,7 +4522,7 @@ if(monsterReleaseLeft>0 && !gameOver){
         // delivery harmless and avoid double-counting host predictions.
         if(sid!=='server') return;
         const target=String(m.target||''),r=bridge.remotes.get(target),local=target===bridge.sid;
-        const rec={target,count:Math.max(1,Math.min(2,Number(m.caught)||1)),id:'server:'+target+':'+String(m.caught)+':'+Date.now(),at:Date.now(),resetAt:Date.now()+90000,x:local?player.position.x:r?.state?.x,z:local?player.position.z:r?.state?.z};
+        const rec=m.record||{target,count:Math.max(1,Math.min(2,Number(m.caught)||1)),id:'server:'+target+':'+String(m.caught)+':'+Date.now(),at:Date.now(),resetAt:Date.now()+90000,x:local?player.position.x:r?.state?.x,z:local?player.position.z:r?.state?.z};
         if(!captureLedger[target]||captureLedger[target].count<rec.count)captureLedger[target]=rec;
         applyCaptureRecord(rec);
         return;
@@ -4555,7 +4596,7 @@ if(monsterReleaseLeft>0 && !gameOver){
       if(nowp-(bridge.lastCaptureCheck||0)>50){bridge.lastCaptureCheck=nowp;checkHostCaptures();}
       animateCaptures(nowp);
       if(nowp - bridge.lastStateAt > 12){ bridge.lastStateAt = nowp; sendState(false); }
-      if(bridge.isHost){
+      if(bridge.isHost&&!serverBrObjectives()){
         if(nowp-(bridge.lastWorldCheckAt||0)>100){
           bridge.lastWorldCheckAt=nowp;maybeSendWorld(false);
         }
@@ -4567,7 +4608,7 @@ if(monsterReleaseLeft>0 && !gameOver){
       } else {
         // Quiet scenery needs no heartbeat. Retry only until the first snapshot;
         // bridge_init and host migration explicitly request a fresh full world.
-        if(!bridge.lastWorldReceivedAt && nowp-bridge.lastWorldReqAt>1500) maybeSendWorld(false);
+        if((!bridge.lastWorldReceivedAt||serverBrObjectives()&&!bridge.lastObjectiveTs) && nowp-bridge.lastWorldReqAt>1500) {bridge.lastWorldReqAt=nowp;relay('world_req',{});}
         for(const o of [...carts,...balls]){
           const t=o.userData.netTarget;if(!t) continue;
           const a=Math.hypot(o.position.x-t.x,o.position.z-t.z)>6 ? 1 : 1-Math.exp(-bridgeDt*24);

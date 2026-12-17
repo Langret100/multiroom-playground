@@ -264,7 +264,7 @@ function finish(now){
  let winner=ps[0];if(world.teamBattle){const values=['blue','red'].map(team=>({team,score:ps.filter(p=>p.team===team).reduce((n,p)=>n+(p.alive?100:0)+p.kos*10,0)}));world.winnerTeam=values[0].score===values[1].score?'draw':values[0].score>values[1].score?'blue':'red';winner=ps.find(p=>p.team===world.winnerTeam)||ps[0];}world.winnerSid=winner?.sid||'';world.winnerSeat=winner?.seat||0;world.endAt=now;world.seq++;
 }
 
-let hostOffset=0,inputSeq=Date.now()*64;
+let hostOffset=0,hostClockSamples=[],inputSeq=Date.now()*64;
 const inputEpoch=Date.now()+':'+Math.random().toString(36).slice(2);
 function gameNow(){return Date.now()+hostOffset;}
 let previousLocal=null;const renderedPlayers=new Map();
@@ -335,12 +335,13 @@ const guestInputs={};function applyPackets(map){
   if(!ww||(bridge.isHost&&world)||sid!==bridge.hostSid||!ww.roundId||!ww.players?.[bridge.sid])continue;
   if(world&&world.roundId!==ww.roundId)continue;
   if(remoteWorld&&ww.roundId===remoteWorld.roundId&&Number(ww.stateSeq)<=Number(remoteWorld.stateSeq))continue;
-  hostOffset=Number(ww.serverNow||Date.now())-Date.now();for(const [k,it]of Object.entries(ww.items||{}))if(!Object.hasOwn(extraItems,it))delete ww.items[k];for(const p of Object.values(ww.players)){delete p.broom;delete p.broomStartAt;delete p.broomDismountUntil;delete p.mash;delete p._mashSeq;}remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
+  const sample=Number(ww.serverNow||Date.now())-Date.now();if(bridge.serverAuthority){hostClockSamples.push(sample);if(hostClockSamples.length>20)hostClockSamples.shift();hostOffset=Math.max(...hostClockSamples);}else hostOffset=sample;for(const [k,it]of Object.entries(ww.items||{}))if(!Object.hasOwn(extraItems,it))delete ww.items[k];for(const p of Object.values(ww.players)){delete p.broom;delete p.broomStartAt;delete p.broomDismountUntil;delete p.mash;delete p._mashSeq;}remoteWorld=ww;world=ww;if(!bridge.isHost)rebuildMotion();
   if(bridge.isHost){const me=world.players[bridge.sid];me._bombSeq=input.bombSeq;me._potionSeq=input.potionSeq;me._pushSeq=input.pushSeq;reconcile(bridge.players);}
  }
 }function sendState(now){
- if(!bridge.ready||(bridge.isHost&&!world)||now-lastSent<SEND_MS)return;lastSent=now;
- if(!bridge.isHost){post('wb_action',{input:inputPacket()});return;}
+ if(!bridge.ready||(bridge.isHost&&!world)||now-lastSent<SEND_MS)return;
+ if(bridge.serverAuthority&&!world){if(assetsReady&&now-lastSent>=750){lastSent=now;post('wb_sync');}return;}lastSent=now;
+ if(!bridge.isHost){if(world?.ended)return;post('wb_action',{input:inputPacket()});return;}
  if(world){world.stateSeq=Number(world.stateSeq||0)+1;world.serverNow=gameNow();post('wb_snapshot',{world});}
 }function reconcile(players){
  if(window.SoloAI?.active)players=SoloAI.roster(players||[],bridge.sid);
@@ -351,11 +352,12 @@ function onBridge(d){
  if(!d||typeof d!=='object')return;
  if(d.type==='bridge_init'&&d.gameId===GAME){
   if(!d.sessionId)return;const firstInit=!bridge.ready;bridge.sid=String(d.sessionId);bridge.seat=Number(d.seat??d.selfSeat??0);bridge.nick=d.nick||'Player';
-  bridge.isHost=!!d.isHost;bridge.expectedHumans=window.SoloAI?.active?2:Math.max(2,Number(d.expectedHumans||d.humanCount||d.players?.length||2));
-  bridge.hostSid=String(d.hostSessionId||d.hostSid||d.players?.find(p=>p.isHost)?.sessionId||(bridge.isHost?bridge.sid:''));
-  bridge.battleMode=d.battleMode||new URLSearchParams(location.search).get('battleMode')||'solo';bridge.ready=true;reconcile(d.players||[]);if(firstInit){post('wb_sync');center.classList.remove('hidden');big.textContent='슬라임 아레나';small.textContent='플레이어와 에셋을 준비하고 있습니다…';}return;
+  bridge.serverAuthority=!!d.serverAuthority&&!window.SoloAI?.active;bridge.isHost=!bridge.serverAuthority&&!!d.isHost;bridge.expectedHumans=window.SoloAI?.active?2:Math.max(2,Number(d.expectedHumans||d.humanCount||d.players?.length||2));
+  bridge.hostSid=bridge.serverAuthority?'server':String(d.hostSessionId||d.hostSid||d.players?.find(p=>p.isHost)?.sessionId||(bridge.isHost?bridge.sid:''));
+  bridge.battleMode=d.battleMode||new URLSearchParams(location.search).get('battleMode')||'solo';bridge.ready=true;reconcile(d.players||[]);if(firstInit){if(!bridge.serverAuthority)post('wb_sync');center.classList.remove('hidden');big.textContent='슬라임 아레나';small.textContent='플레이어와 에셋을 준비하고 있습니다…';}return;
  }
  if(d.type==='bridge_host'){
+  if(bridge.serverAuthority)return;
   const was=bridge.isHost;bridge.isHost=!!d.isHost;bridge.hostSid=String(d.hostSessionId||d.hostSid||(bridge.isHost?bridge.sid:bridge.hostSid));
   if(!was&&bridge.isHost){world=remoteWorld||world;finishSent=false;for(const id of Object.keys(guestInputs))delete guestInputs[id];reconcile(bridge.players);}
   return;
@@ -659,7 +661,7 @@ function updateInventory(p){
  for(const [icon,name,level,value]of entries){const card=document.createElement('div');card.className='inventoryItem';const image=document.createElement('img');image.src='assets/pixel-v21/'+icon+'.webp';image.alt='';const text=document.createElement('div'),title=document.createElement('b'),detail=document.createElement('span');title.textContent=name+' · '+level;detail.textContent=value;text.append(title,detail);card.append(image,text);el.append(card);}
 }
 let hudAt=-Infinity,hudPhase='';
-function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);const local=w.players?.[bridge.sid],phase=[w.roundId,w.ended,gameNow()<w.startAt,local?.alive,local?.bubbled,local?.dizzyUntil,local?.pickupSerial,local?.potions].join('|');const stamp=performance.now();if(stamp-hudAt<100&&phase===hudPhase)return;hudAt=stamp;hudPhase=phase;updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':w.teamBattle?'갇힘! 아군 구조를 기다리세요':'갇힘! 포션이 필요합니다'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
+function draw(){ctx.clearRect(0,0,CW,CH);const w=world;if(!w)return;drawArcadeScene(w);const local=w.players?.[bridge.sid],phase=[w.roundId,w.ended,gameNow()<w.startAt,local?.alive,local?.bubbled,local?.dizzyUntil,local?.pickupSerial,local?.potions].join('|');const stamp=performance.now();if(stamp-hudAt<100&&phase===hudPhase)return;hudAt=stamp;hudPhase=phase;updateRoster();const me=w.players?.[bridge.sid];if(me){updateInventory(me);potionCount.textContent=String(me.potions||0);potionBtn.disabled=!canUsePotion(me);potionBtn.classList.toggle('ready',canUsePotion(me));potionBtn.setAttribute('aria-label','제거 포션 '+(me.potions||0)+'개 · C키 또는 터치로 사용');statsEl.textContent=`🫧${me.maxBombs} · 📏${me.range} · 👟${Math.max(1,Math.round((me.speed-2.7)/.35))}`;statusEl.textContent=me.alive?(me.bubbled?(me.potions>0?'갇힘! C / 포션 버튼으로 탈출':w.teamBattle?'갇힘! 아군 구조를 기다리세요':'갇힘! 포션이 필요합니다'):me.dizzyUntil>gameNow()?(me.potions>0?'탈락 직전! C / 포션으로 구조':'빙글빙글… 기절!'):`KO ${me.kos} · ${bridge.serverAuthority?'SERVER':bridge.isHost?'HOST':'PLAYER'}`):'탈락 · 결과를 기다리는 중'}const now=gameNow(),sec=Math.ceil(Math.min(ROUND_MS,Math.max(0,w.endAt-now))/1000);timerEl.textContent=`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;if(w.ended){const win=w.players?.[w.winnerSid];center.classList.remove('hidden');big.textContent=w.teamBattle?(w.winnerTeam==='draw'?'DRAW':w.winnerTeam===me?.team?'VICTORY! 🏆':'DEFEAT'):win?.sid===bridge.sid?'VICTORY! 🏆':`${win?.nick||'플레이어'} 승리!`;small.textContent=`${w.teamBattle?(w.winnerTeam==='draw'?'무승부':w.winnerTeam.toUpperCase()+' 팀'):win?.nick||'우승자'} · KO ${win?.kos||0} · 잠시 후 방으로 돌아갑니다.`;const portrait=document.getElementById('winnerPortrait');if(portrait){portrait.src=hudIcons[charName(win||{seat:0})];portrait.hidden=false;}document.getElementById('center').classList.add('victory')}else if(now<w.startAt){center.classList.remove('hidden');big.textContent=String(Math.max(1,Math.ceil((w.startAt-now)/1000)));small.textContent='슬라임을 설치하고 물줄기를 피해 마지막까지 살아남으세요!'}else center.classList.add('hidden')}
 function loop(t){
  const d=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;acc+=d;
  if(bridge.isHost){

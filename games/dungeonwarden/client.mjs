@@ -1,5 +1,5 @@
 import {equipmentTrait} from './shared/equipment-traits.mjs?v=20261011-teams-mobile';
-import {RoomTransport} from './room-transport.mjs?v=20261014-movement-audit-v17';
+import {RoomTransport} from './room-transport.mjs?v=20261216-qa24';
 import {LocalTransport} from './local-transport.mjs?v=20261212-arena-v1';
 import {weaponSkill,SKILL_DETAILS} from './shared/weapon-skills.mjs';
 import {actionState} from './shared/action-ui.mjs?v=20261212-arena-v1';
@@ -25,7 +25,7 @@ function arenaAim(s,p,touchInput){
 }
 let touchAttack=false;
 const slotNames={main:'오른손 · 주 무기',off:'왼손 · 보조',helmet:'머리 장비',armor:'몸통 장비',boots:'신발'};
-function resetInput(){touchAttack=false;keys.clear();pressed.attack=pressed.special=pressed.block=pressed.sprint=false;endFloatingStick();touch={mx:0,my:0};transport?.sendInput({});}
+function resetInput(){touchAttack=false;keys.clear();pressed.attack=pressed.special=pressed.block=pressed.sprint=false;endFloatingStick();touch={mx:0,my:0};if(transport?.releaseInput)transport.releaseInput();else transport?.sendInput({});}
 function start(options){
   gameAudio.reset();gameAudio.unlock();transport?.close();transport=options.transport;snapshot=transport.snapshot();renderer.overview=options.role==='master'&&options.mode==='dungeon';renderer.fogAt=-1;renderer.tracks.clear();renderer.renderPositions.clear();renderer.rayCache?.clear();renderer.lightTracks?.clear();renderer.fxSeen.clear();renderer.shakeLife=0;renderer.masterRoom=2;
   $('resultOverlay').hidden=true;$('pauseOverlay').hidden=true;$('quizOverlay').hidden=true;$('hud').hidden=$('controls').hidden=false;$('side').hidden=options.role!=='master';$('side').classList.toggle('open',options.role==='master');$('side').classList.toggle('master-panel',options.role==='master');$('panelTitle').textContent=options.role==='master'?'던전 설계':'장비';$('bossHud').hidden=$('bossIntro').hidden=true;bossSeen=new Set();bossIntroUntil=0;inventorySignature='';renderer.dashTrails?.clear();renderer.dashDust?.clear();
@@ -46,7 +46,7 @@ function interact(){const target=actionState(snapshot).interact;if(target?.kind=
 function holdButton(id,key){const b=$(id);b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);if(key==='attack'&&actionState(snapshot).interact){interact();e.preventDefault();return;}const activeKey=key==='special'&&actionState(snapshot).shield?'block':key;pressed[activeKey]=true;if(key==='attack'||key==='special')touchAttack=e.pointerType==='touch';if(activeKey!=='block'&&(key==='attack'||key==='special')&&snapshot?.me?.equipment.main?.type!=='bow')attackCommand(key==='special',arenaAim(snapshot,renderer.worldPoint(mouse.x,mouse.y),touchAttack));e.preventDefault();});b.addEventListener('pointerup',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('pointercancel',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});b.addEventListener('lostpointercapture',()=>{pressed[key]=false;if(id==='specialBtn')pressed.block=pressed.special=false;});}
 holdButton('dashBtn','sprint');holdButton('attackBtn','attack');holdButton('specialBtn','special');
 addEventListener('keydown',e=>{
-  if(!transport)return;if(e.target.closest('input,select,textarea')&&e.target.getClientRects().length&&getComputedStyle(e.target).visibility!=='hidden')return;
+  if(!transport)return;const target=e.target;if(target?.closest?.('input,select,textarea')&&target.getClientRects?.().length&&getComputedStyle(target).visibility!=='hidden')return;
   if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(!e.repeat){if(e.code==='Space'&&actionState(snapshot).interact)interact();if(e.code==='KeyV'){$('rangeEnabled').checked=!$('rangeEnabled').checked;applyGameSettings();}if(e.code==='KeyE')interact();if(e.code==='KeyM')renderer.overview=!renderer.overview;if(e.code==='Tab'||e.code==='KeyI'||e.code==='KeyB')toggleInventory();if(e.code==='Escape'){if(!$('quizOverlay').hidden)closeQuiz();else if(!$('side').hidden)toggleInventory();else pause(!transport.paused);}if(e.code==='KeyX')command({action:'swap'});if(e.code==='KeyC')command({action:'clone'});if(e.code==='Digit1'&&snapshot?.masterId==='local'){command({action:'possess',entity:selected});}if(e.code==='Digit2'&&snapshot?.masterId==='local')command({action:'possess',entity:null});if(['Digit3','Digit4','Digit5'].includes(e.code)&&snapshot?.masterId==='local')command({action:'bossSkill',skill:Number(e.code.slice(-1))-3});}
   keys.add(e.code);

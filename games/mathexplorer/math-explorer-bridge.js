@@ -134,7 +134,8 @@
   const G=()=>window.G||null;
   const mySid=()=>String(state.localSid||'');
   const hostSid=()=>String(state.hostSid || (state.startPayload?.roster?.[0]?.sid || ''));
-  const iAmHost=()=> !!state.isHost || (mySid() && mySid()===hostSid());
+  const serverMode=()=>!!state.startPayload?.serverAuthority;
+  const iAmHost=()=> !serverMode() && (!!state.isHost || (mySid() && mySid()===hostSid()));
   const safeNum=(v,d=0)=>{ const n=Number(v); return Number.isFinite(n)?n:d; };
   function getLocalAttackPulse(p){
     if(!p) return 0;
@@ -160,6 +161,7 @@
   // Some room relays do not preserve `sid` on custom packets, so we carry both
   // `from` and `sid` fields to make routing deterministic.
   function send(kind,payload){
+    if(serverMode()){if(!['chat','char_selected','input','server_sync','server_answer','server_pick','server_skip'].includes(kind))return;payload={...payload,matchId:state.startPayload.matchId};}
     const base = { kind, ts: now() };
     const sid = (mySid()||state.localSid||'');
     if (sid){ base.from = sid; base.sid = sid; }
@@ -328,7 +330,7 @@
   function forceOpenChoiceUiForPhase(){ try{ if(localChoiceFinished())return; const g=G(); if(!g) return; const before=isChoiceVisible(); state.__mxForceChoiceUi=true; try{ if(state.phase===PHASES.LEVEL_CHOICE && !before && typeof g.showLevelUp==='function') g.showLevelUp(); if(state.phase===PHASES.CHEST_CHOICE && !before){ if(state.__mxChestAbortedLocal) return; if(state.__mxChestMathSolved && typeof g.showItemScreen==='function') g.showItemScreen(); else if(typeof g.showMathScreen==='function') g.showMathScreen(g?.player?.x||0,g?.player?.y||0); else if(typeof g.showItemScreen==='function') g.showItemScreen(); } } finally { state.__mxForceChoiceUi=false; } if(isChoiceVisible()) state.__mxChoiceUiOpened=true; }catch(_){ state.__mxForceChoiceUi=false; } }
   function broadcastPhaseSync(phase, deadline, extra){ if(!iAmHost()) return; const participants = (phase===PHASES.LEVEL_CHOICE||phase===PHASES.CHEST_CHOICE) ? getExpectedChoiceParticipants() : []; if(phase!==state.phase || (deadline||0)!==state.phaseDeadline) state.phaseRevision=(state.phaseRevision||0)+1; sendPhase(phase,Object.assign({ revision:state.phaseRevision||0, deadline: deadline||0, expectedHumans: activeCount(), selectedBySid: state.selectedBySid||{}, phaseParticipants: participants }, extra||{})); }
   function beginCharSelect(){ if(!openCharSelect()){ setTimeout(beginCharSelect,120); return; } applyDifficulty(state.startPayload?.difficulty || state.init?.level || 1); state.selectedBySid={}; state.localCharChosen=false; state.localCharType=''; refreshCharSelectLocks(); const deadline=now()+10000; setPhase(PHASES.CHAR_SELECT,{ deadline }); if(iAmHost()) broadcastPhaseSync(PHASES.CHAR_SELECT, deadline); }
-  function maybeStartSequence(){ if(!embed || !state.init) return; ensureUi(); forceEmbedScreens(); if(!state.startPayload){ setOverlay('게임 시작 동기화 대기…'); pauseGame(true); return; } if(state.phase===PHASES.LOBBY) beginCharSelect(); }
+  function maybeStartSequence(){ if(!embed || !state.init) return; ensureUi(); forceEmbedScreens(); if(!state.startPayload){ setOverlay('게임 시작 동기화 대기…'); pauseGame(true); return; } if(serverMode()){if(state.phase===PHASES.LOBBY){state.phase=PHASES.CHAR_SELECT;openCharSelect();}send('server_sync',{});return;} if(state.phase===PHASES.LOBBY) beginCharSelect(); }
   function finalizeCharSelect(force){ if(!iAmHost()) return; if(!force && !hasUniqueSelections()){ mxDbg('char_duplicate_block', { selectedBySid: state.selectedBySid }); broadcastPhaseSync(PHASES.CHAR_SELECT, Math.max(now()+3000, safeNum(state.phaseDeadline,0)||0), { selectedBySid: state.selectedBySid||{} }); return; } if(!(hasEveryoneSelected() || force)) return; broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING,{deadline:0}); }
   function endChoicePhase(){ if(!iAmHost()) return; resetChoiceDone(); state.__mxChoiceUiOpened=false; state.__mxChestMathSolved=false; state.__mxChestAbortedLocal=false; state.lastChoiceEndAt=now(); broadcastPhaseSync(PHASES.PLAYING,0); setPhase(PHASES.PLAYING,{deadline:0}); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} }
   function maybeInjectTauntShieldCard(){
@@ -866,6 +868,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   function _ghostDrawCircle(x,y,r,fill,stroke){ try{ const c=window.ctx; if(!c) return; c.save(); c.fillStyle=fill||'rgba(255,80,80,.8)'; c.beginPath(); c.arc(x,y,Math.max(2,r||8),0,Math.PI*2); c.fill(); if(stroke){ c.strokeStyle=stroke; c.lineWidth=2; c.stroke(); } c.restore(); }catch(_){} }
   function makeGhostEnemy(e){ return { __mxGhost:true, __mxId:String(e?.id||''), x:safeNum(e?.x), y:safeNum(e?.y), hp:safeNum(e?.hp,1), maxHp:Math.max(1,safeNum(e?.maxHp,1)), size:Math.max(10,safeNum(e?.size||e?.radius,18)), isBoss:!!e?.isBoss, type:e?.type, color:e?.color, update(){ return this.hp>0; }, draw(){ try{ const c=window.ctx; if(!c) return; const r=this.isBoss?Math.max(this.size,24):this.size; c.save(); c.globalAlpha=0.95; c.fillStyle='rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(this.x,this.y+r*0.55,r*0.65,r*0.26,0,0,Math.PI*2); c.fill(); c.fillStyle=this.color|| (this.isBoss?'rgba(170,70,255,.9)':'rgba(210,75,75,.92)'); c.fillRect(this.x-r*0.45,this.y-r*0.15,r*0.9,r*0.95); c.fillRect(this.x-r*0.7,this.y-r*0.05,r*0.25,r*0.7); c.fillRect(this.x+r*0.45,this.y-r*0.05,r*0.25,r*0.7); c.fillRect(this.x-r*0.3,this.y+r*0.8,r*0.18,r*0.55); c.fillRect(this.x+r*0.12,this.y+r*0.8,r*0.18,r*0.55); c.fillStyle=this.isBoss?'#35104f':'#1f3d16'; c.fillRect(this.x-r*0.45,this.y-r*0.55,r*0.9,r*0.35); c.fillStyle='#fff'; c.fillRect(this.x-r*0.2,this.y-r*0.33,Math.max(2,r*0.12),Math.max(2,r*0.12)); c.fillRect(this.x+r*0.08,this.y-r*0.33,Math.max(2,r*0.12),Math.max(2,r*0.12)); if(this.maxHp>0){ const w=Math.max(18,r*2.1), h=4; c.fillStyle='rgba(0,0,0,.55)'; c.fillRect(this.x-w/2,this.y-r-10,w,h); c.fillStyle=this.isBoss?'#ffb000':'#ff5a5a'; c.fillRect(this.x-w/2,this.y-r-10,Math.max(0,Math.min(w,w*(this.hp/this.maxHp))),h);} c.restore(); }catch(_){ _ghostDrawCircle(this.x,this.y,this.isBoss?Math.max(this.size,24):this.size, this.isBoss?'rgba(255,120,40,.9)':'rgba(220,60,60,.85)', this.isBoss?'#ff0':null); } } }; }
   function applyGuestCombatDamage(g,gw){
+    if(serverMode())return;
     if(state.phase!==PHASES.PLAYING||g.paused||!g.player||g.player.__mxInvuln)return;
     const p=g.player,t=now();
     for(const e of gw.monsters||[]){
@@ -886,7 +889,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   function makeSyncedEnemy(e, stage){ try{ const x=safeNum(e?.x), y=safeNum(e?.y); let obj=null; const BossCtor=getGlobalCtor('Boss'); const EnemyCtor=getGlobalCtor('Enemy'); if(e&&e.isBoss && typeof BossCtor==='function'){ obj = new BossCtor(x,y, Math.max(1, safeNum(stage,1))); } else if(typeof EnemyCtor==='function'){ const forceType = (e&&typeof e.type==='number') ? e.type : null; obj = new EnemyCtor(x,y, Math.max(1, safeNum(stage,1)), forceType); } if(!obj) return makeGhostEnemy(e); obj.__mxGhost=true; obj.__mxId=String(e?.id||''); obj.__mxNet=true; obj.__mxSmooth=true; _mxSyncProps(obj,e); obj.isBoss=!!e?.isBoss; obj._mxTx = safeNum(e?.x, x); obj._mxTy = safeNum(e?.y, y); if(typeof obj.maxHp!=='number' || !Number.isFinite(obj.maxHp)) obj.maxHp=Math.max(1,safeNum(e?.maxHp, obj.hp||1)); if(typeof obj.hp!=='number' || !Number.isFinite(obj.hp)) obj.hp=safeNum(e?.hp, obj.maxHp||1); if('lastDmg' in obj && typeof e?.lastDmg==='number') obj.lastDmg=e.lastDmg; if('animPhase' in obj && typeof e?.animPhase==='number') obj.animPhase=e.animPhase; obj.update=function(){ this.animPhase=safeNum(this.animPhase,0)+0.12; const tx=safeNum(this._mxTx, this.x), ty=safeNum(this._mxTy, this.y); const dx=tx-safeNum(this.x), dy=ty-safeNum(this.y); const d=Math.hypot(dx,dy); if(d>90){ this.x=tx; this.y=ty; } else if(d>0.01){ const a=Math.min(1, 0.28 + Math.min(0.42, d/140)); this.x += dx*a; this.y += dy*a; } return this.hp>0; }; return obj; }catch(_){ return makeGhostEnemy(e); } }
   function makeSyncedProjectile(p, enemy){ try{ let obj=null; const ProjectileCtor=getGlobalCtor('Projectile'); if(typeof ProjectileCtor==='function' && !enemy){ const ang=Math.atan2(safeNum(p?.vy,0), safeNum(p?.vx,1)); const owner={ x:safeNum(p?.x), y:safeNum(p?.y), damage:safeNum(p?.damage,1), pierce:99, dealDamage(){} }; obj = new ProjectileCtor(safeNum(p?.x), safeNum(p?.y), ang, owner, !!p?.isArrow); obj.owner=owner; obj.hit = new Set(); obj.angle=ang; } else { obj = makeGhostProjectile(p, enemy); } obj.__mxGhost=true;obj.__mxEnemy=!!enemy; obj.__mxId=String(p?.id||''); _mxSyncProps(obj,p); if('vx' in obj || 'vy' in obj) obj.angle=Math.atan2(safeNum(obj.vy,0), safeNum(obj.vx,1)); if(obj.owner){ obj.owner.x=safeNum(p?.x,obj.owner.x); obj.owner.y=safeNum(p?.y,obj.owner.y); obj.owner.damage=safeNum(p?.damage,obj.owner.damage); } obj.update=function(){ return true; }; return obj; }catch(_){ return makeGhostProjectile(p, enemy); } }
   function buildGhostWorld(s){ const ents=s?.entities||{}; const stage=safeNum(s?.stage,1); return { monsters:_mxCacheSyncList('monsters', (Array.isArray(ents.monsters)?ents.monsters:[]), (e)=>makeSyncedEnemy(e, stage)), projectiles:_mxCacheSyncList('projectiles', (Array.isArray(ents.projectiles)?ents.projectiles:[]), (p)=>makeSyncedProjectile(p,false)), enemyProjectiles:_mxCacheSyncList('enemyProjectiles', (Array.isArray(ents.enemyProjectiles)?ents.enemyProjectiles:[]), (p)=>makeSyncedProjectile(p,true)), drops:(Array.isArray(ents.drops)?ents.drops:[]).map(makeGhostDrop), slashes:(Array.isArray(ents.slashes)?ents.slashes:[]).map(v=>Object.assign({__mxGhost:true},v)), obstacles:(Array.isArray(ents.obstacles)?ents.obstacles:[]).map(v=>Object.assign({},v)) }; }
-  function applyWorldSnapshotToGuest(s){ const g=G(); if(!g||!s) return; try{ const seq=safeNum(s.seq,0); if(seq && seq <= safeNum(state.lastWorldSeq,0)) return; if(seq) state.lastWorldSeq = seq; state.lastWorldAppliedAt = now(); const ph=String(s.phase||''); applyHostPlayerProgressToGuest(s); if(ph && Object.values(PHASES).includes(ph) && (s.phaseRevision||0)>=(state.phaseRevision||0) && (ph!==state.phase || (s.phaseDeadline||0)!==state.phaseDeadline)){ handlePhaseSync({phase:ph,deadline:s.phaseDeadline,revision:s.phaseRevision,phaseParticipants:s.phaseParticipants}); } /* NOTE: player movement primarily trusts dedicated mx_state packets.
+  function applyWorldSnapshotToGuest(s){ const g=G(); if(!g||!s) return; try{ const seq=safeNum(s.seq,0); if(seq && seq <= safeNum(state.lastWorldSeq,0)) return; if(seq) state.lastWorldSeq = seq; state.lastWorldAppliedAt = now(); const ph=String(s.phase||''); applyHostPlayerProgressToGuest(s); if(!serverMode() && ph && Object.values(PHASES).includes(ph) && (s.phaseRevision||0)>=(state.phaseRevision||0) && (ph!==state.phase || (s.phaseDeadline||0)!==state.phaseDeadline)){ handlePhaseSync({phase:ph,deadline:s.phaseDeadline,revision:s.phaseRevision,phaseParticipants:s.phaseParticipants}); } /* NOTE: player movement primarily trusts dedicated mx_state packets.
          However, if a peer's mx_state is briefly delayed, the body could disappear entirely even though
          attack events still arrive. Use world.players only as a stale-data fallback, never as the primary source. */
          try{
@@ -1013,7 +1016,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       }
     }catch(_){ }
   }
-  function applyHostPlayerProgressToGuest(s){ const g=G(); if(!g||!g.player||!s) return; try{ const hp=s.player||{}; const lp=g.player; const previousLevel=safeNum(lp.level,1);
+  function applyHostPlayerProgressToGuest(s){ const g=G(); if(!g||!g.player||!s) return; if(serverMode()){applyServerPlayer(s);return;} try{ const hp=s.player||{}; const lp=g.player; const previousLevel=safeNum(lp.level,1);
       // 개별 플레이어 HP/MaxHP는 호스트 값으로 덮어쓰지 않는다.
       // 이 경로가 살아 있으면 피격 대상이 꼬였을 때 엉뚱한 유저가 맞은 것처럼 보인다.
       // Team progress is host-authoritative. Keeping a locally-higher guest
@@ -1071,13 +1074,14 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       const nx=safeNum(ps?.x), ny=safeNum(ps?.y);
       const dtMs = Math.max(1, tNow - safeNum(prev.lastUpdateAt, tNow));
       const dt = Math.min(0.25, dtMs/1000);
-      const estVx = Number.isFinite(prev.x) ? (nx - safeNum(prev.x)) / dt : 0;
-      const estVy = Number.isFinite(prev.y) ? (ny - safeNum(prev.y)) / dt : 0;
+      const authoritative=serverMode()&&Number.isFinite(ps.vx)&&Number.isFinite(ps.vy);
+      const estVx = authoritative?ps.vx:(Number.isFinite(prev.x) ? (nx - safeNum(prev.x)) / dt : 0);
+      const estVy = authoritative?ps.vy:(Number.isFinite(prev.y) ? (ny - safeNum(prev.y)) / dt : 0);
       const rx=Number.isFinite(prev.rx)?prev.rx:nx, ry=Number.isFinite(prev.ry)?prev.ry:ny;
       state.remoteStates[sid] = Object.assign({}, prev, {
         sid, x:nx, y:ny, rx, ry,
-        vx: (safeNum(prev.vx, estVx) * 0.45) + (estVx * 0.55),
-        vy: (safeNum(prev.vy, estVy) * 0.45) + (estVy * 0.55),
+        vx: authoritative?estVx:(safeNum(prev.vx, estVx) * 0.45) + (estVx * 0.55),
+        vy: authoritative?estVy:(safeNum(prev.vy, estVy) * 0.45) + (estVy * 0.55),
         hp:safeNum(ps?.hp), maxHp:safeNum(ps?.maxHp), lvl:safeNum(ps?.lvl,1), exp:safeNum(ps?.exp,0), expNext:safeNum(ps?.expNext,1),
         selecting:!!ps?.selecting, name:String(ps?.name||prev?.name||''), charType:String(ps?.charType||''),
         damage:safeNum(ps?.damage, safeNum(prev?.damage,0)), range:safeNum(ps?.range, safeNum(prev?.range,0)), atkSpeed:safeNum(ps?.atkSpeed, safeNum(prev?.atkSpeed,0)),
@@ -1256,6 +1260,8 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     if(k==='mx_phase'||k==='phase'){ k='phase_sync'; }
     if(k==='mx_state'){ k='state'; }
     if(k==='mx_world'){ k='world'; }
+    if(serverMode()&&from==='server'){if(k==='server_phase'){serverPhase(m);return;}if(k==='server_choice'){serverChoice(m);return;}if(k==='world'){if(m.matchId!==state.startPayload.matchId||!Number.isSafeInteger(m.seq)||m.seq<=state.lastWorldSeq)return;state.worldSnap=m;applyWorldSnapshotToGuest(m);return;}}
+    if(serverMode()&&!['chat','peer_left','mx_event'].includes(k))return;
     // A delayed echo of our own phase must not undo a newer local transition.
     if(iAmHost() && from===mySid() && (k==='phase_sync'||k==='world'))return;
     if(k==='hello'){ send('hello_ack',{}); return; }
@@ -1413,6 +1419,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     }
   }
   function ensureLocalAttackSendWrap(){
+    if(serverMode())return;
     try{
       const g=G(), pl=g&&g.player;
       if(!pl || pl.__mxLocalAttackSendWrapped || typeof pl.attack!=='function') return;
@@ -1466,7 +1473,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   }
   window.__mxOnLevelPick = key => finishReward('level',key);
   window.__mxOnItemPick = key => finishReward('item',key);
-  const origSelect=g.selectChar?.bind(g); const origStart=g.start?.bind(g); const origUpdate=g.update?.bind(g); const origLoop=g.loop?.bind(g); const origShowLevel=g.showLevelUp?.bind(g); const origShowMath=g.showMathScreen?.bind(g); const origShowItem=g.showItemScreen?.bind(g); const origCloseMath=g.closeMath?.bind(g); const origSpawnBoss=g.spawnBoss?.bind(g); const origCheckBossSpawn=g.checkBossSpawn?.bind(g);
+  const origSelect=g.selectChar?.bind(g);state.nativeSelect=origSelect; const origStart=g.start?.bind(g); const origUpdate=g.update?.bind(g); const origLoop=g.loop?.bind(g); const origShowLevel=g.showLevelUp?.bind(g); const origShowMath=g.showMathScreen?.bind(g); const origShowItem=g.showItemScreen?.bind(g); const origCloseMath=g.closeMath?.bind(g); const origSpawnBoss=g.spawnBoss?.bind(g); const origCheckBossSpawn=g.checkBossSpawn?.bind(g);
     if(origStart){ g.start=function(){ const r=origStart(); if(state.phase!==PHASES.PLAYING) pauseGame(true); try{ applyCoopScaling(); }catch(_){ } return r; }; }
     if(typeof g.textParticle==='function' && !g.__mxCriticalTextWrapped){
       const originalTextParticle=g.textParticle.bind(g);
@@ -1504,7 +1511,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       g.__mxEffectsPropertyWrapped=true;
     }
     const origShowCharSelect=g.showCharSelect?.bind(g); if(origShowCharSelect && !g.__mxShowCharSelectWrapped){ g.__mxShowCharSelectWrapped=true; g.showCharSelect=function(){ const r=origShowCharSelect(); try{ const grid=document.getElementById('charSelectGrid'); const arr=Array.isArray(window.CHAR_DESIGNS)?window.CHAR_DESIGNS:[]; Array.from(grid?.children||[]).forEach((el,idx)=>{ if(el&&el.dataset) el.dataset.charType=String(arr[idx]?.type||''); }); refreshCharSelectLocks(); }catch(_){ } return r; }; }
-    if(origSelect){ g.selectChar=function(type){ const t=String(type||''); if(isCharTakenByOther(t)){ setOverlay('이미 다른 플레이어가 선택한 캐릭터입니다'); refreshCharSelectLocks(); return; } const sid=mySid()||'self'; state.localCharChosen=true; state.localCharType=t; state.selectedBySid[sid]=state.localCharType; refreshCharSelectLocks(); /* [FIX] 캐릭터 선택 시 스탯 초기화 제거 - 레벨업/아이템 선택 결과는 게임 종료까지 누적 유지 */ const r=origSelect(type); pauseGame(true); send('char_selected',{ character: state.localCharType }); if(iAmHost()) finalizeCharSelect(false); else setOverlay(`다른 플레이어 캐릭터 선택 대기 · ${Math.max(0,activeCount()-selectedCount())}명`); return r; }; }
+    if(origSelect){ g.selectChar=function(type){ const t=String(type||''); if(serverMode()){send('char_selected',{character:t});return;} if(isCharTakenByOther(t)){ setOverlay('이미 다른 플레이어가 선택한 캐릭터입니다'); refreshCharSelectLocks(); return; } const sid=mySid()||'self'; state.localCharChosen=true; state.localCharType=t; state.selectedBySid[sid]=state.localCharType; refreshCharSelectLocks(); /* [FIX] 캐릭터 선택 시 스탯 초기화 제거 - 레벨업/아이템 선택 결과는 게임 종료까지 누적 유지 */ const r=origSelect(type); pauseGame(true); send('char_selected',{ character: state.localCharType }); if(iAmHost()) finalizeCharSelect(false); else setOverlay(`다른 플레이어 캐릭터 선택 대기 · ${Math.max(0,activeCount()-selectedCount())}명`); return r; }; }
     if(origUpdate){ g.update=function(){ const pl=g&&g.player; const lock=isLocalChoiceLock(); const sx=lock&&pl?safeNum(pl.x):0, sy=lock&&pl?safeNum(pl.y):0; const savedPaused=g.paused; if(lock) g.paused=true; if(iAmHost()&&!g.paused){ try{ hostRetargetAndBuffEnemies(g); }catch(_){} } if(!iAmHost() && state.phase!==PHASES.PLAYING) g.paused=true; const r=origUpdate(); if(lock&&pl){ try{ pl.x=sx; pl.y=sy; if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; }catch(_){} } if(lock){ g.paused=savedPaused||true; }  return r; }; }
     if(!g.__mxAuthoritativeWrapped){
       g.__mxAuthoritativeWrapped = true;
@@ -1531,6 +1538,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
             // [FIX v25] 게스트 자신의 projectile 유지 (솔로 동일한 native 이펙트 보존).
             // enemyProjectiles만 빈 배열 유지 (적 투사체는 호스트 권한).
             g.enemyProjectiles = [];
+            if(serverMode()){g.projectiles=[];g.effects=(state.worldSnap?.entities?.effects||[]).map(e=>({...e}));}
             g.items = Array.isArray(gw.drops)?gw.drops.slice():[];
             // 자신의 슬래시(로컬, !__mxGhost) 유지 + 호스트 ghost 슬래시 병합 (__mxGhost:true 태그됨).
             const _ownSlashes = Array.isArray(g.slashes)?g.slashes.filter(s=>s&&!s.__mxGhost):[];
@@ -1688,6 +1696,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
   }
   function postLocalState(){
     if(state.ending)return;
+    if(serverMode()){sendServerInput();return;}
     const g=G(); const p=g&&g.player; if(!p || !mySid()) return;
     const curPulse=getLocalAttackPulse(p);
     if(!iAmHost() && !inChoicePhase() && curPulse && curPulse!==safeNum(state.lastAttackPulseSent,0)){
@@ -1730,8 +1739,34 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     if(!snap) return;
     sendWorld(snap);
   }
+  const mxPredictionHistory=[],mxInputHistory=new Map();
+  let mxPredictionRevision=-1,mxLastReconciledSeq=0;
+  function resetMxPrediction(revision){mxPredictionHistory.length=0;mxInputHistory.clear();mxPredictionRevision=revision;mxLastReconciledSeq=0;}
+  function recordMxPrediction(p,stamp){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;const last=mxPredictionHistory.at(-1);if(last&&stamp<=last.t)return;mxPredictionHistory.push({t:stamp,x:p.x,y:p.y});while(mxPredictionHistory.length>180||mxPredictionHistory.length>1&&stamp-mxPredictionHistory[0].t>2000)mxPredictionHistory.shift();}
+  function reconcileMxPrediction(p,ps,s,stamp,active){
+    if(!Number.isFinite(ps.x)||!Number.isFinite(ps.y)||s.seq<=mxLastReconciledSeq)return;
+    mxLastReconciledSeq=s.seq;
+    if(s.paused||s.phaseRevision!==mxPredictionRevision){p.x=ps.x;p.y=ps.y;resetMxPrediction(s.phaseRevision);mxLastReconciledSeq=s.seq;recordMxPrediction(p,stamp);return;}
+    const sent=mxInputHistory.get(ps.inputAck),h=mxPredictionHistory;
+    const rtt=Number.isFinite(sent)&&Number.isFinite(ps.inputAgeMs)?stamp-sent-ps.inputAgeMs:NaN;
+    // A lost/expired history is not proof of positional error while moving.
+    // Once idle and old controls have drained, converge to the server's pose.
+    let x=p.x,y=p.y,target=stamp;
+    if(Number.isFinite(rtt)&&rtt>=-20&&rtt<=1000&&h.length){target=stamp-Math.max(0,rtt);if(target<h[0].t-20)return;const a=h.findLast(v=>v.t<=target)||h[0],b=h.find(v=>v.t>target)||a,u=b.t>a.t?Math.max(0,Math.min(1,(target-a.t)/(b.t-a.t))):0;x=a.x+(b.x-a.x)*u;y=a.y+(b.y-a.y)*u;}
+    else if(active)return;
+    const dx=ps.x-x,dy=ps.y-y,d=Math.hypot(dx,dy);if(!Number.isFinite(d)||d<=12)return;
+    const scale=Math.min(.35,12/d),nx=Math.max(50,Math.min(2950,p.x+dx*scale)),ny=Math.max(50,Math.min(2950,p.y+dy*scale)),cx=nx-p.x,cy=ny-p.y;p.x=nx;p.y=ny;
+    for(const a of h)if(a.t>=target){a.x+=cx;a.y+=cy;}
+  }
+  function sendServerInput(force=false){const g=G(),p=g?.player;if(!p||state.phase!==PHASES.PLAYING||!mySid())return;const m=g.mouse,t=g.touch,active=!!(m.pressed||t.active),q=m.pressed?m:t,x=active?g.camera.x+q.x:p.x,y=active?g.camera.y+q.y:p.y,stamp=now();const old=state.serverInput;const changed=!old||old.active!==active||Math.hypot(x-old.x,y-old.y)>4;if(!force&&!changed&&stamp-(old?.at||0)<250)return;state.serverInput={x,y,active,at:stamp};const seq=state.inputSeq=(state.inputSeq||0)+1;mxInputHistory.set(seq,stamp);while(mxInputHistory.size>128)mxInputHistory.delete(mxInputHistory.keys().next().value);recordMxPrediction(p,stamp);send('input',{x,y,active,seq});}
+  function serverPhase(m){if(m.matchId!==state.startPayload.matchId||Number(m.revision)<Number(state.phaseRevision||0))return;const g=G();if(!g)return;wrapGameHooks();const previous=state.phase,rev=Number(m.revision);state.phase=m.phase;state.phaseRevision=rev;state.phaseDeadline=Number(m.deadline)||0;state.selectedBySid=m.selectedBySid||{};state.localCharType=state.selectedBySid[mySid()]||'';state.localCharChosen=!!state.localCharType;state.phaseParticipants=m.phaseParticipants||[];if(m.phase===PHASES.CHAR_SELECT){if(!state.gameBooted)openCharSelect();refreshCharSelectLocks();setOverlay(state.localCharChosen?'다른 플레이어 선택 대기':'캐릭터를 선택하세요');return;}if(state.localCharType&&!g.player){state.nativeSelect?.(state.localCharType);const p=g.player;if(p){p.takeDamage=()=>{};p.gainExp=()=>{};p.dealDamage=()=>{};p.attack=()=>{};const update=p.update.bind(p);p.update=function(){const hp=this.hp;update();this.hp=hp;recordMxPrediction(this,now());};}g.checkMathAnswer=()=>send('server_answer',{revision:state.phaseRevision,answer:document.getElementById('mathAnswer').value});g.closeMath=()=>send('server_skip',{revision:state.phaseRevision});}
+    document.getElementById('charScreen')?.classList.add('hidden');if(previous!==m.phase){hideChoiceScreens();state.serverChoiceKey='';}g.paused=m.phase!==PHASES.PLAYING;state.selecting=g.paused;if(previous!==m.phase||!state.serverChoiceKey)setOverlay(g.paused&&m.phase!==PHASES.GAME_OVER?'다른 플레이어 선택 대기':'');if(m.phase===PHASES.PLAYING)hideChoiceScreens();}
+  function serverChoice(m){if(m.matchId!==state.startPayload.matchId||m.revision!==state.phaseRevision)return;const key=JSON.stringify([m.revision,m.done,m.solved,m.wrong,m.cards,m.question]);if(key===state.serverChoiceKey)return;state.serverChoiceKey=key;hideChoiceScreens();if(m.done){setOverlay('다른 플레이어 선택 대기');return;}setOverlay('');if(!m.solved){document.getElementById('mathScreen')?.classList.remove('hidden');document.getElementById('mathProblem').textContent=String(m.question||'')+(m.wrong?' · 다시 계산해 보세요':'');const a=document.getElementById('mathAnswer');a.value='';a.focus();return;}const level=m.phase===PHASES.LEVEL_CHOICE,screen=level?'levelUpScreen':'itemScreen',box=document.getElementById(level?'upgrades':'items');if(!box)return;box.replaceChildren();for(const c of m.cards||[]){const card=document.createElement('div');card.className='upgradeCard';const icon=document.createElement('div');icon.style.fontSize='36px';icon.textContent=c.icon||'';const name=document.createElement('b');name.textContent=c.name;card.append(icon,name);card.onclick=()=>{send('server_pick',{revision:m.revision,id:c.id});card.style.opacity='.6';};box.append(card);}document.getElementById(screen)?.classList.remove('hidden');}
+  function applyServerPlayer(s){const g=G(),p=g?.player,ps=s.players?.[mySid()];if(!p||!ps)return;g.paused=!!s.paused||state.phase!==PHASES.PLAYING;const prev=p.level;reconcileMxPrediction(p,ps,s,now(),!!(g.mouse?.pressed||g.touch?.active));for(const k of ['hp','maxHp','level','exp','expNext','damage','range','atkSpeed','speed','crit','multishot','pierce','poison','poisonDmg','freeze','explode','lightning','meteorChance','meteorDmg','spinBlade','spinDmgMultiplier','shield','shieldHp','regen','itemLevels','skillLevels'])if(k in ps)p[k]=ps[k];if(p.level>prev)showSyncedLevelUpFx(g,p,p.level);g.score=s.score;g.stage=s.stage;g.nextBossScore=s.nextBossScore;g.bossCount=s.bossCount;state.tauntSid=s.tauntSid||'';for(const fx of s.fx||[])g.textParticle(fx.x,fx.y,fx.text,fx.color,fx.scale);for(const sid of Object.keys(state.remoteStates))if(!s.players[sid])delete state.remoteStates[sid];syncRemoteStatesFromWorldPlayers(s);for(const [sid,rs] of Object.entries(state.remoteStates))ensureRemoteTrack(rs,now());}
+  for(const event of ['mousedown','mouseup','touchstart','touchend','touchcancel','blur'])window.addEventListener(event,()=>{if(serverMode())queueMicrotask(()=>sendServerInput(true));},true);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&serverMode())queueMicrotask(()=>sendServerInput(true));});
   function onBridgeInit(d){ state.init=d; state.localSid=String(d.sessionId||d.mySessionId||d.mySid||''); state.expectedHumans=Math.max(1, Number(d.humanCount||d.expectedHumans||1)); state.hostSid=String(d.hostSessionId||''); state.isHost=!!d.isHost || (state.localSid && state.localSid===state.hostSid); markPeer(state.localSid||'self'); ensureUi(); send('hello',{}); setTimeout(()=>send('hello',{}),500); maybeStartSequence(); }
-  function onGameStart(payload){ state.startPayload=payload||{}; try{ post({ type:'mx_game_start_ack' }); }catch(_){ } installEmbedStartLock(); forceEmbedScreens(); state.expectedHumans=Math.max(1, Number(payload?.playerCount || state.expectedHumans || 1)); state.rosterSids=Array.isArray(payload?.roster)?payload.roster.map(r=>String(r?.sid||'')).filter(Boolean):[]; state.hostSid = state.hostSid || (state.rosterSids[0]||''); state.isHost = state.isHost || (mySid() && mySid()===state.hostSid); applyDifficulty(payload?.difficulty||1); maybeStartSequence(); }
+  function onGameStart(payload){ state.startPayload=payload||{}; if(serverMode()){state.hostSid='server';state.isHost=false;wrapGameHooks();} try{ post({ type:'mx_game_start_ack' }); }catch(_){ } installEmbedStartLock(); forceEmbedScreens(); state.expectedHumans=Math.max(1, Number(payload?.playerCount || state.expectedHumans || 1)); state.rosterSids=Array.isArray(payload?.roster)?payload.roster.map(r=>String(r?.sid||'')).filter(Boolean):[]; state.hostSid = state.hostSid || (state.rosterSids[0]||''); state.isHost = state.isHost || (mySid() && mySid()===state.hostSid); applyDifficulty(payload?.difficulty||1); maybeStartSequence(); }
   function stopAllAudio(){
     try{
       // HTMLAudioElement
@@ -1768,6 +1803,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     state.quitTimer=setTimeout(()=>post({type:'mx_quit',reason:reason||'game_over'}),2000);
   }
   function endMathGame(reason='game_over_all'){
+    if(serverMode())return;
     const stats=resultStats();if(iAmHost()&&!state.__mxTeamGameOverSent){state.__mxTeamGameOverSent=true;sendEvent('game_over_all',{stats});}
     showGameOverThenQuit(reason,stats);
   }
@@ -1789,7 +1825,7 @@ function simulateRemoteAttackOnHost(rs, meta={}){
     }
     if(d.type==='mx_set_difficulty') return applyDifficulty(d.difficulty||1);
     if(d.type==='mx_msg') return handleMxMsg(d.msg||{});
-    if(d.type==='mx_show_gameover') return showGameOverThenQuit(String(d.reason||'game_over'));
+    if(d.type==='mx_show_gameover') return showGameOverThenQuit(String(d.reason||'game_over'),d.stats);
     if(d.type==='audio_pref'){
       try{
         if(window.SoundManager){
@@ -1814,8 +1850,8 @@ function simulateRemoteAttackOnHost(rs, meta={}){
       if(!iAmHost() && embed) return;
       return oGE.call(this,v);
     }; } PlayerCtor.prototype.__mxBridgeGuardPatched=true; } }catch(_){} }
-  function raf(){ if(state.ending)return;try{ updateRemoteRenderTracks(); if(now()-safeNum(state.lastMaintenanceAt,0)>100){state.lastMaintenanceAt=now();forceEmbedScreens();patchGlobalCombatGuards();if(ensureGlobalsReady())wrapGameHooks();}
-const choiceId=isChoiceVisible(); if(choiceId==='itemScreen'){ try{ maybeInjectTauntShieldCard(); }catch(_){} } if(choiceId && state.phase!==PHASES.CHAR_SELECT){ if(!state.selecting || (state.choiceType!==choiceLabelById(choiceId))){ setSelecting(true, choiceLabelById(choiceId)); } } else if(state.selecting && state.phase!==PHASES.CHAR_SELECT && !choiceId){ try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit(); pauseGame(true); } else { setSelecting(false,''); } } const cutoff=now()-6000; for(const [sid,st] of Object.entries(state.remoteStates)){ if(!st||(st.ts||0)<cutoff) delete state.remoteStates[sid]; } if(!iAmHost() && state.phase===PHASES.PLAYING && state.worldGhost && (now()-safeNum(state.lastWorldAppliedAt,0)>1200)){ setOverlay('호스트 월드 동기화 지연…'); } else if(state.phase===PHASES.PLAYING && !state.selecting){ setOverlay(''); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} } try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit();   pauseGame(true); const blockChestReopen = (state.phase===PHASES.CHEST_CHOICE && state.__mxChestAbortedLocal); if(!isChoiceVisible() && !localChoiceFinished() && !blockChestReopen) { try{ forceOpenChoiceUiForPhase(); }catch(_){} } } if(state.selecting){ try{ const g=G(); const pl=g&&g.player; const lp=state.selectLockPos; if(pl&&lp){ pl.x=safeNum(lp.x); pl.y=safeNum(lp.y); if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; } }catch(_){} } try{ if(iAmHost() && state.phase===PHASES.PLAYING){ hostChestTouchFallback(); } }catch(_){} try{ if(iAmHost() && inChoicePhase() && safeNum(state.phaseDeadline,0)>0 && now()>=safeNum(state.phaseDeadline,0)+500){ const parts=getExpectedChoiceParticipants(); for(const sid of parts){ if(!Object.prototype.hasOwnProperty.call(state.choiceDoneBySid||{}, sid)) state.choiceDoneBySid[sid]=false; } maybeFinishSharedChoice(); if(inChoicePhase() && now()>=safeNum(state.phaseDeadline,0)+2000){ endChoicePhase(); } } }catch(_){} drawRemoteLabels(); }catch(_){ } requestAnimationFrame(raf); } requestAnimationFrame(raf);
+  function raf(){ if(state.ending)return;if(serverMode()){try{updateRemoteRenderTracks();if(state.phase===PHASES.CHAR_SELECT)refreshCharSelectLocks();if(state.phaseDeadline){const el=document.getElementById('mathTimer');if(el)el.textContent='남은 시간 '+Math.max(0,Math.ceil((state.phaseDeadline-now())/1000))+'초';}drawRemoteLabels();}catch(_){}requestAnimationFrame(raf);return;}try{ updateRemoteRenderTracks(); if(now()-safeNum(state.lastMaintenanceAt,0)>100){state.lastMaintenanceAt=now();forceEmbedScreens();patchGlobalCombatGuards();if(ensureGlobalsReady())wrapGameHooks();}
+const choiceId=isChoiceVisible(); if(choiceId==='itemScreen'){ try{ maybeInjectTauntShieldCard(); }catch(_){} } if(choiceId && state.phase!==PHASES.CHAR_SELECT){ if(!state.selecting || (state.choiceType!==choiceLabelById(choiceId))){ setSelecting(true, choiceLabelById(choiceId)); } } else if(state.selecting && state.phase!==PHASES.CHAR_SELECT && !choiceId){ try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit(); pauseGame(true); } else { setSelecting(false,''); } } const cutoff=now()-6000; for(const [sid,st] of Object.entries(state.remoteStates)){ if(!st||(st.ts||0)<cutoff) delete state.remoteStates[sid]; } if(!iAmHost() && state.phase===PHASES.PLAYING && state.worldGhost && (now()-safeNum(state.lastWorldAppliedAt,0)>1200)){ setOverlay(serverMode()?'게임 서버 연결 지연…':'호스트 월드 동기화 지연…'); } else if(state.phase===PHASES.PLAYING && !state.selecting){ setOverlay(''); try{ const g=G(); if(g){ g.paused=false; } }catch(_){} } try{ if(iAmHost() && !state.__mxTeamGameOverSent){ const g=G(); const localDead = !!(g&&g.player&&safeNum(g.player.hp,1)<=0); const remoteDead = Object.values(state.remoteStates||{}).some(rs=>rs && (now()-safeNum(rs.ts,0))<2500 && safeNum(rs.hp,1)<=0); if(localDead||remoteDead){ endMathGame(); try{ if(g){ g.paused=true; g.__mxEnded=true; } }catch(_){} } } }catch(_){} if(inChoicePhase()){ flushPendingLocalChoiceCommit();   pauseGame(true); const blockChestReopen = (state.phase===PHASES.CHEST_CHOICE && state.__mxChestAbortedLocal); if(!isChoiceVisible() && !localChoiceFinished() && !blockChestReopen) { try{ forceOpenChoiceUiForPhase(); }catch(_){} } } if(state.selecting){ try{ const g=G(); const pl=g&&g.player; const lp=state.selectLockPos; if(pl&&lp){ pl.x=safeNum(lp.x); pl.y=safeNum(lp.y); if('vx' in pl) pl.vx=0; if('vy' in pl) pl.vy=0; } }catch(_){} } try{ if(iAmHost() && state.phase===PHASES.PLAYING){ hostChestTouchFallback(); } }catch(_){} try{ if(iAmHost() && inChoicePhase() && safeNum(state.phaseDeadline,0)>0 && now()>=safeNum(state.phaseDeadline,0)+500){ const parts=getExpectedChoiceParticipants(); for(const sid of parts){ if(!Object.prototype.hasOwnProperty.call(state.choiceDoneBySid||{}, sid)) state.choiceDoneBySid[sid]=false; } maybeFinishSharedChoice(); if(inChoicePhase() && now()>=safeNum(state.phaseDeadline,0)+2000){ endChoicePhase(); } } }catch(_){} drawRemoteLabels(); }catch(_){ } requestAnimationFrame(raf); } requestAnimationFrame(raf);
   setInterval(()=>{ try{ if(mySid()) send('hello',{}); }catch(_){ } },4000);
   setInterval(()=>{ try{ postLocalState(); }catch(_){ } },65);
   setInterval(()=>{ try{ postWorldIfHost(); }catch(_){ } },100);

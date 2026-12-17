@@ -24,7 +24,14 @@ export class RoomTransport {
   this.normalized.set(v,out);return out;
  }
  receive(packet){
-  if(packet.type==='snapshot')this.raw=packet.state;else this.raw=applyStateDelta(this.raw,packet);if(!this.raw)return;
+  if(!packet||typeof packet!=="object")return;
+  const before=this.raw;
+  if(packet.type==='snapshot'){
+   if(!packet.state||typeof packet.state!=="object")return;
+   if(before&&Number.isFinite(before.tick)&&Number.isFinite(packet.state.tick)&&packet.state.tick<before.tick)return;
+   this.raw=packet.state;
+  }else if(packet.type==='delta')this.raw=applyStateDelta(before,packet);else return;
+  if(!this.raw||this.raw===before)return;
   const next=this.normalize(this.raw);this.latest=next;
   const now=performance.now()/1000;
   if(Number.isFinite(next.time)){
@@ -86,6 +93,14 @@ export class RoomTransport {
   const motionSignature=[input.mx||0,input.my||0,!!input.sprint,!!input.block].join('|');
   if(motionSignature!==this.motionSignature){this.motionSignature=motionSignature;this.inputHistory.push({at:performance.now()/1000,input:{...input}});if(this.inputHistory.length>64)this.inputHistory.shift();}
   this.pending=input;
+ }
+ // A hidden tab can stop requestAnimationFrame before its next network tick.
+ // Flush neutral input now and cancel unsent attack pulses instead of replaying them.
+ releaseInput(){
+  const active=i=>!!(i?.mx||i?.my||i?.attack||i?.special||i?.block||i?.sprint);
+  const needsSend=active(this.pending)||active(this.sentInput)||this.edge.attack||this.edge.special||this.sentPulse;
+  this.sendInput({});this.edge.attack=this.edge.special=false;this.sentPulse=false;
+  if(needsSend){this.sentInput={};this.sentSignature='{}';this.sent=this.clock;this.post('dw_input',{input:{}});}
  }
  sendCommand(command){const c={...command};if(c.target==='local')c.target=this.id;if(c.targetId==='local')c.targetId=this.id;this.post('dw_command',{command:c});}
  update(dt){

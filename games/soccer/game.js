@@ -27,7 +27,8 @@ function bridgeSend(type, payload={}){
   }
   // gameId 태그는 room.js가 일부 모바일 WebView의 source=null postMessage도
   // 현재 열려 있는 수학축구 iframe의 패킷으로 안전하게 식별하는 데 쓴다.
-  if(type==='sc_pos')payload={goalSerial:soccerCompatGoalResetApplied,...payload};
+  if(type==='sc_pos'){payload={goalSerial:soccerCompatGoalResetApplied,...payload};if(serverAuthority){let dx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0),dy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);if(IS_MOBILE&&(Math.abs(joyDX)>.12||Math.abs(joyDY)>.12)){dx=joyDX;dy=joyDY;}payload={dx,dy,sprint:!!keys.KeyE||(IS_MOBILE&&Math.hypot(dx,dy)>.88),charging:kickCharging,...payload};}}
+  if(type==='sc_pos'&&serverAuthority&&me&&Number.isSafeInteger(payload.stateSeq))rememberSoccerPrediction(payload.stateSeq,payload.goalSerial,me);
   try{ parent.postMessage({ type, gameId:'soccer', ...payload }, '*'); }catch(_){}
 }
 
@@ -170,11 +171,15 @@ ctx.imageSmoothingEnabled = false;
 const soccerPlayerSprites={A:new Array(6).fill(null),B:new Array(6).fill(null)};
 const SOCCER_SPRITE_CELL=384;
 // 팀별 6종 모두 동일한 384px × 20프레임 이미지 스프라이트를 사용한다.
-for(const team of ['A','B'])for(let i=0;i<6;i++){
-  const img=new Image();
-  img.src=`./assets/player-${team.toLowerCase()}${i+1}-v26-run8-crisp.png?v=20260803-v27`;
+function ensureSoccerSprite(team,i){
+  team=team==='B'?'B':'A';i=Math.max(0,Math.min(5,Math.floor(Number(i)||0)));
+  const existing=soccerPlayerSprites[team][i];if(existing)return existing;
+  const img=new Image();img.decoding='async';
   soccerPlayerSprites[team][i]=img;
+  img.src=`./assets/player-${team.toLowerCase()}${i+1}-v26-run8-crisp.png?v=20260803-v27`;
+  return img;
 }
+for(const team of ['A','B'])ensureSoccerSprite(team,0);
 function resize(){
   const wrap = document.getElementById('wrap');
   const vw=Math.max(1,wrap.clientWidth), vh=Math.max(1,wrap.clientHeight);
@@ -381,6 +386,7 @@ jumpBtnEl.addEventListener('touchstart', e=>{ e.preventDefault(); primeSfx(); tr
 tackleBtnEl.addEventListener('touchstart', e=>{ e.preventDefault(); primeSfx(); tryTackle(); }, { passive:false });
 
 /* ── 게임 상태 ── */
+let serverAuthority=false;
 let mySid='', myNick='Player', mySeat=-1, isHost=false, roster=[];
 // Backwards-compatible math-round relay. This intentionally uses the old
 // tg_state -> tg_players transport via room.js, so the deployed Worker does not
@@ -426,6 +432,29 @@ let initialKickoffResolved=false;
 // players accept new input immediately, even while the Worker retains old state.
 let lastPosSent=0, lastBallSent=0, localStateSeq=Date.now()*64;
 function nextStateSeq(){ return ++localStateSeq; }
+// Compare the server position to the acknowledged prediction, not today's pose.
+const soccerPredictionHistory=[];
+let soccerPredictionAck=0,soccerPredictionGoal=-1;
+function rememberSoccerPrediction(seq,goal,pose){
+  if(!Number.isFinite(pose.x)||!Number.isFinite(pose.y))return;
+  if(goal!==soccerPredictionGoal){soccerPredictionGoal=goal;soccerPredictionAck=0;soccerPredictionHistory.length=0;}
+  soccerPredictionHistory.push({seq,x:pose.x,y:pose.y});
+  if(soccerPredictionHistory.length>128)soccerPredictionHistory.shift();
+}
+function reconcileSoccerPrediction(p,pose,goal){
+  if(!p||Number(p.goalSerial)!==goal||soccerPredictionGoal!==goal)return;
+  const ack=Number(p.inputAck);if(!Number.isSafeInteger(ack)||ack<=soccerPredictionAck)return;
+  const i=soccerPredictionHistory.findIndex(h=>h.seq===ack);if(i<0)return;
+  soccerPredictionAck=ack;
+  const h=soccerPredictionHistory[i],dx=Number(p.x)-h.x,dy=Number(p.y)-h.y,dist=Math.hypot(dx,dy);
+  soccerPredictionHistory.splice(0,i+1);
+  if(!Number.isFinite(dist)||dist<=18)return;
+  const weight=dist>100?1:.30;
+  const x=clamp(pose.x+dx*weight,FX+PR,FX+FW-PR),y=clamp(pose.y+dy*weight,FY+PR,FY+FH-PR);
+  const cx=x-pose.x,cy=y-pose.y;pose.x=x;pose.y=y;
+  for(const sample of soccerPredictionHistory){sample.x+=cx;sample.y+=cy;}
+}
+
 let stunUntilMap = {};       // sid -> 스턴 해제 시각(ms)
 let particles = [];          // 골 세리머니/충격 파티클
 let rings = [];               // 킥/태클 충격파 링 {x,y,r,alpha,color}
@@ -542,6 +571,7 @@ function sendMathProgress(final=false,answeredAt=null,questionIndex=null,answer=
     payload.questionIndex=questionIndex;
     payload.answer=Number(answer);
   }
+  if(serverAuthority){bridgeSend("sc_math_submit",payload);return;}
   // Compatibility mode: send the locally validated cumulative score through
   // the generic relay. The host is the sole authority that totals both teams.
   soccerCompatLastSubmit={
@@ -939,7 +969,7 @@ function clearRoundActions(){
   }
 }
 
-function cancelSoccerInput(){for(const k of Object.keys(keys))keys[k]=false;joyTouchId=null;joyReset();kickCharging=false;kickChargeStart=0;tackleActiveUntil=0;}
+function cancelSoccerInput(){for(const k of Object.keys(keys))keys[k]=false;joyTouchId=null;joyReset();kickCharging=false;kickChargeStart=0;tackleActiveUntil=0;if(serverAuthority){pendingKickAt=pendingKickUntil=pendingHeaderAt=pendingHeaderUntil=pendingTackleAt=pendingTackleUntil=pendingClaimAt=pendingClaimUntil=0;localKickTrack=null;if(gameActive&&me)bridgeSend("sc_pos",{stateSeq:nextStateSeq(),dx:0,dy:0,sprint:false,charging:false});}}
 window.addEventListener('blur',cancelSoccerInput);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelSoccerInput();});
 function initGame(){
@@ -1006,8 +1036,9 @@ function applyRoster(list){
       p.nick = r.nick;
     }
     p.characterVariant = r.characterVariant;
+    ensureSoccerSprite(p.team,p.characterVariant);
     if (r.sid === mySid){
-      isHost = r.isHost; // 방장이 바뀌어도(중간 퇴장 등) 항상 최신값으로 갱신 → 공 권위가 끊기지 않음
+      isHost = !serverAuthority&&r.isHost; // 방장이 바뀌어도(중간 퇴장 등) 항상 최신값으로 갱신 → 공 권위가 끊기지 않음
     }
   }
 
@@ -1566,9 +1597,9 @@ function updateNetBall(){
     }else if(!track.confirmed){
       stepFreeBallState(netBall,dt/(1000/60));
       const predictionAge=now-Number(track.createdAt||now);
-      const rejectedByAuthority=predictionAge>BALL_PREDICTION_MIN_WAIT_MS&&
-        Number(track.authoritySnapshots||0)>=BALL_PREDICTION_REJECT_SNAPSHOTS;
-      const hardExpired=predictionAge>BALL_PREDICTION_HARD_MAX_MS;
+      const rejectedByAuthority=predictionAge>(serverAuthority?350:BALL_PREDICTION_MIN_WAIT_MS)&&
+        Number(track.authoritySnapshots||0)>=(serverAuthority?5:BALL_PREDICTION_REJECT_SNAPSHOTS);
+      const hardExpired=predictionAge>(serverAuthority?650:BALL_PREDICTION_HARD_MAX_MS);
       if(rejectedByAuthority||hardExpired){
         confirmBallAuthoritySmooth({
           x:netBall.netX,y:netBall.netY,z:netBall.netZ,
@@ -2249,7 +2280,10 @@ function netSends(){
     if(!headerActive&&me.headerAt)me.headerAt=0;
     if(!tackleEdgeActive&&me.tackleAt)me.tackleAt=0;
     const stateSeq=nextStateSeq();
+    let dx=(keys['ArrowRight']||keys['KeyD']?1:0)-(keys['ArrowLeft']||keys['KeyA']?1:0),dy=(keys['ArrowDown']||keys['KeyS']?1:0)-(keys['ArrowUp']||keys['KeyW']?1:0);
+    if(IS_MOBILE&&(Math.abs(joyDX)>.12||Math.abs(joyDY)>.12)){dx=joyDX;dy=joyDY;}
     bridgeSend('sc_pos', {
+      dx,dy,sprint:!!keys['KeyE']||(IS_MOBILE&&Math.hypot(dx,dy)>.88),charging:kickCharging,
       stateSeq,goalSerial:soccerCompatGoalResetApplied,
       x:me.x, y:me.y, vx:me.vx, vy:me.vy, dir:me.dir,
       dribble,dribbleBallX:shownBall.x,dribbleBallY:shownBall.y,
@@ -2668,7 +2702,7 @@ function drawPlayer(p,mine,sid){
   }
 
   const variant=spriteVariantOf(p);
-  const sprite=soccerPlayerSprites[p.team]?.[variant]||soccerPlayerSprites[p.team]?.[0]||soccerPlayerSprites.A[0];
+  const sprite=ensureSoccerSprite(p.team,variant);
   const spriteReady=!!(sprite&&sprite.complete&&sprite.naturalWidth>=SOCCER_SPRITE_CELL*20);
   if(spriteReady){
     // 0~7 좌우 다리를 완전히 교대한 달리기 8단계 / 8~9 헤딩 /
@@ -3177,6 +3211,7 @@ function applyAuthoritativeBallSnapshot(d){
     }
     // A self-owned snapshot without this kick's impact can still be in flight
     // from before the shot. It must not cancel prediction and report dribble again.
+    const verdict=serverAuthority&&localKickTrack?d.kickAcks?.[mySid]:null;const rejectedKick=Array.isArray(verdict)&&String(verdict[0])===String(localKickTrack?.id)&&verdict[1]===false;if(rejectedKick){localKickTrack=null;netBall.kickReconcile=null;netBall.samples=[];netBall.vx=netBall.netVX;netBall.vy=netBall.netVY;netBall.vz=netBall.netVZ;}
     const preKickOwner=!!(localKickTrack&&!localKickTrack.confirmed&&String(d.owner||'')===mySid&&!confirmsLocalKick);
     netBall.owner = preKickOwner?null:(d.owner ? String(d.owner) : null);
     const localOwnerConfirmed=netBall.owner===mySid;
@@ -3251,7 +3286,8 @@ window.addEventListener('message', e=>{
     mySid = String(d.sessionId||'');
     myNick = String(d.nick||'Player');
     mySeat = Number(d.seat ?? -1);
-    isHost = d.isHost==null ? mySeat===0 : !!d.isHost;
+    serverAuthority=!!d.serverAuthority&&!window.SoloAI?.active;
+    isHost = !serverAuthority&&(d.isHost==null ? mySeat===0 : !!d.isHost);
 
     const incoming = (window.SoloAI?.active?SoloAI.roster(d.players||[],mySid):(d.players||[])).map(p=>({
       sid: String(p.sid||p.sessionId||''),
@@ -3282,7 +3318,8 @@ window.addEventListener('message', e=>{
     flushPendingSoccerSnapshot();
     // Do not depend on new Worker soccer-round packets. The room host starts the
     // compatible round authority over the legacy generic relay.
-    if(isHost) setTimeout(()=>{ if(!soccerCompatRound) soccerCompatStartRound('initial'); },80);
+    if(serverAuthority){bridgeSend("sc_sync",{});armSoccerRoundSyncWatchdog();}
+    else if(isHost) setTimeout(()=>{ if(!soccerCompatRound) soccerCompatStartRound('initial'); },80);
     return;
   }
 
@@ -3292,6 +3329,7 @@ window.addEventListener('message', e=>{
   // 전용 보조 채널이라 타이밍이 늦거나 빠질 수 있으니, 항상 이걸 1차 소스로
   // 삼는다.
   if (d.type === 'bridge_host'){
+    if(serverAuthority)return;
     const prevHost = isHost;
     isHost = !!d.isHost;
     const newHost=String(d.hostSessionId||soccerCompatHostSid||'');
@@ -3312,13 +3350,18 @@ window.addEventListener('message', e=>{
   }
 
   if (d.type === 'sc_compat_players'){
-    soccerCompatHandlePlayers(d.players||{});
+    if(!serverAuthority)soccerCompatHandlePlayers(d.players||{});
     return;
   }
 
 
 
+  if(serverAuthority&&d.type==='sc_round_state'){if(Number(d.goalSerial)>soccerCompatGoalResetApplied){soccerCompatGoalResetApplied=Number(d.goalSerial);score.A=Number(d.scoreA)||0;score.B=Number(d.scoreB)||0;}queueOrApplySoccerSnapshot(d);return;}
+  if(serverAuthority&&d.type==='sc_round_progress'){if(String(d.roundId)===String(mathKickoff.roundId))setLiveRoundScores(d.scoreA,d.scoreB);return;}
+  if(serverAuthority&&d.type==='sc_math_ack'){handleMathAck(d);return;}
+  if(serverAuthority&&d.type==='sc_score_sync'){score.A=Math.max(score.A,Number(d.scoreA)||0);score.B=Math.max(score.B,Number(d.scoreB)||0);return;}
   if (d.type === 'sc_players'){
+    if(serverAuthority&&me&&gameActive&&!isRoundLocked()&&d.players?.[mySid])reconcileSoccerPrediction(d.players[mySid],me,soccerCompatGoalResetApplied); 
     const hasUrgentAction=Object.values(d.players||{}).some(s=>s&&(s.kickAt||s.headerAt||s.tackleAt||s.claimAt));
     applyRemotePlayers(d.players);
     // 게스트 액션이 도착했는데 다음 requestAnimationFrame까지 기다리면 네트워크
@@ -3340,9 +3383,9 @@ window.addEventListener('message', e=>{
     const newB=Math.max(Number(score.B||0),Number(d.scoreB ?? score.B));
     const changed=(newA!==score.A)||(newB!==score.B);
     score.A=newA;score.B=newB;
-    if(changed){
+    if(changed||(serverAuthority&&Number(d.goalSerial)>soccerCompatGoalResetApplied)){
       soccerCompatGoalResetSerial=Math.max(soccerCompatGoalResetSerial,soccerCompatGoalResetApplied)+1;
-      applyCompatGoalReset({goalResetSerial:soccerCompatGoalResetSerial,goalTeam:d.team,scoreA:newA,scoreB:newB});
+      applyCompatGoalReset({goalResetSerial:serverAuthority?Number(d.goalSerial):soccerCompatGoalResetSerial,goalTeam:d.team,scoreA:newA,scoreB:newB});
       if(isHost)soccerCompatBroadcast();
     }
     return;

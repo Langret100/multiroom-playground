@@ -192,7 +192,7 @@ function adopt(incoming,hostTime){
 }
 function applyBridgeInit(d){
  if(!embedded||!d||d.type!=='bridge_init'||d.gameId!=='bloomshot')return false;
- bridge.battleMode=d.battleMode==='team'?'team':'solo';bridge.sid=String(d.sessionId);bridge.hostSid=String(d.hostSessionId||d.players?.find(p=>p.isHost)?.sessionId||'');bridge.isHost=!!d.isHost;bridge.ready=true;roster=d.players||[];
+ bridge.battleMode=d.battleMode==='team'?'team':'solo';bridge.sid=String(d.sessionId);bridge.hostSid=String(d.hostSessionId||d.players?.find(p=>p.isHost)?.sessionId||'');bridge.serverAuthority=!!d.serverAuthority&&!window.SoloAI?.active;bridge.isHost=!bridge.serverAuthority&&!!d.isHost;bridge.canManage=!!d.isHost;bridge.ready=true;roster=d.players||[];
  if(window.SoloAI?.active){bridge.isHost=true;bridge.hostSid=bridge.sid;if(!state){state=E.create([{sessionId:bridge.sid,nick:d.nick||'나',seat:0,team:roster.find(p=>String(p.sessionId||p.sid)===bridge.sid)?.team||new URLSearchParams(location.search).get('team')||'blue'}],(Math.random()*4294967296)>>>0,Date.now(),{mode:bridge.battleMode,roomTeams:true});reported=false;renderUI();}return true;}
  send('bs_sync');
  return true;
@@ -207,7 +207,7 @@ window.addEventListener('message',e=>{
  if(!bridge.ready)return;
  if(d.type==='bridge_roster'&&d.gameId==='bloomshot'){roster=d.players||[];if(bridge.isHost&&state&&E.roster(state,roster,Date.now()))publish();return;}
  if(d.type==='bridge_host'){
-  const before=bridge.isHost;bridge.hostSid=String(d.hostSessionId||'');bridge.isHost=!!d.isHost;
+  const before=bridge.isHost;bridge.hostSid=String(d.hostSessionId||'');bridge.canManage=!!d.isHost;bridge.isHost=!bridge.serverAuthority&&!!d.isHost;
   if(!before&&bridge.isHost&&state){E.shiftClock(state,-offset);offset=0;E.roster(state,roster,Date.now());sequence=Math.max(sequence,mine()?.lastSeq||0);publish();}send('bs_sync');return;
  }
  if(d.type==='bs_sync'&&bridge.isHost){if(!state){state=E.create(roster.length?roster:[{sessionId:bridge.sid,nick:'정령',seat:0}],Date.now()>>>0,Date.now(),{mode:bridge.battleMode,roomTeams:embedded});sequence=0;pending=null;offset=0;lastEvent=0;publishedEvent=-1;publishedPhase=null;}publish();return;}
@@ -283,13 +283,13 @@ function renderUI(){
  if(!embedded&&state.mode==='team'&&!teamEligible&&bridge.isHost)act('mode',{value:'solo'});
  $('modeSolo').classList.toggle('selected',state.mode!=='team');$('modeTeam').classList.toggle('selected',state.mode==='team');$('modeSolo').disabled=embedded||!bridge.isHost||state.phase!=='setup';$('modeTeam').disabled=embedded||!bridge.isHost||state.phase!=='setup'||!teamEligible;
  $('modeHint').textContent=!teamEligible?'참가자가 홀수라 팀전을 선택할 수 없습니다.':state.mode==='team'?'룸에서 선택한 BLUE / RED 팀으로 진행합니다':'방장이 전투 방식을 고릅니다';
- $('start').disabled=!bridge.isHost||!state||!allReady||(state.mode==='team'&&!teamEligible);$('start').textContent=bridge.isHost?(allReady?'READY TO BATTLE ▶':`캐릭터 선택 ${readyCount}/${selectable.length}`):'방장의 시작을 기다리는 중';
+ $('start').disabled=!(bridge.isHost||bridge.canManage)||!state||!allReady||(state.mode==='team'&&!teamEligible);$('start').textContent=(bridge.isHost||bridge.canManage)?(allReady?'READY TO BATTLE ▶':`캐릭터 선택 ${readyCount}/${selectable.length}`):'방장의 시작을 기다리는 중';
  document.body.classList.toggle('team-battle',state.mode==='team'&&state.phase!=='setup');
  const modeText=state.mode==='team'?'팀전':'개인전';$('setupHint').textContent=state.players.some(p=>p.cpu)?`1인 CPU 연습 · ${window.SoloAI?.difficulty==='high'?'상':window.SoloAI?.difficulty==='mid'?'중':'하'} · ${modeText} · 캐릭터 선택 ${readyCount}/${selectable.length} 완료 후 출발`:`${state.players.length}명 온라인 ${modeText} · 캐릭터 선택 ${readyCount}/${selectable.length} 완료 시 방장이 시작할 수 있습니다.`;
  const startingSpans=document.querySelectorAll('.starting span');if(startingSpans.length>=3){startingSpans[0].hidden=!!(p?.characterReady&&p.character===C.length-1);startingSpans[1].hidden=false;startingSpans[2].hidden=false;}
  if(p){const setupKey=p.randomSelected?-99:p.character;if(setupCharacter!==setupKey){setupCharacter=setupKey;selectionProfile(p);if(!p.randomSelected){$('angle').min=c.angle[0];$('angle').max=c.angle[1];$('angle').value=Math.max(c.angle[0],Math.min(c.angle[1],Number($('angle').value)));}}}
- [...$('characters').children].forEach((b,i)=>{const chosen=!!p?.characterReady&&(p?.randomSelected?i===C.length-1:p?.character===i);b.classList.toggle('selected',chosen);b.disabled=state.phase!=='setup';});[...$('maps').children].forEach((b,i)=>{b.classList.toggle('selected',state.map===i);b.disabled=!bridge.isHost;});
- $('status').textContent=window.SoloAI?.active?'LOCAL · CPU':!embedded?'CPU · 쉬움':bridge.isHost?'ONLINE · HOST':Date.now()-received>4000?'재연결 대기':'ONLINE · CONNECTED';
+ [...$('characters').children].forEach((b,i)=>{const chosen=!!p?.characterReady&&(p?.randomSelected?i===C.length-1:p?.character===i);b.classList.toggle('selected',chosen);b.disabled=state.phase!=='setup';});[...$('maps').children].forEach((b,i)=>{b.classList.toggle('selected',state.map===i);b.disabled=!(bridge.isHost||bridge.canManage);});
+ $('status').textContent=window.SoloAI?.active?'LOCAL · CPU':!embedded?'CPU · 쉬움':bridge.isHost?'ONLINE · HOST':Date.now()-received>4000?'재연결 대기':bridge.serverAuthority?'ONLINE · SERVER':'ONLINE · CONNECTED';
  $('turnBadge').textContent=state.phase==='setup'?'READY ROOM':state.phase==='over'?'BATTLE COMPLETE':state.phase==='flight'?`${active.nick} · 탄 추적 중`:state.phase==='settle'?'낙하 판정 중':state.phase==='jump'?`${active.nick} · 점프`:`${state.round}R  ${active.nick}  ${Math.max(0,Math.ceil((state.deadline-now)/1000))}초`;
  const remain=Math.max(0,Math.ceil((state.deadline-now)/1000));
  if(state.turnSerial!==lastCountdownTurn){lastCountdownTurn=state.turnSerial;lastCountdownValue=99;}

@@ -49,6 +49,7 @@ function setupBgm(audioElId, btnId){
 
 (function(){
   const { makeClient, nowHHMM, safeText, setStatus } = window.Net;
+  const htmlText=(v,n)=>safeText(v,n).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const els = {
     roomsBody: document.querySelector("#roomsBody"),
     onlineKpi: document.querySelector("#onlineKpi"),
@@ -93,10 +94,6 @@ function setupBgm(audioElId, btnId){
   let roomsById = new Map();
   let lastUsers = [];
 
-  // Throttled presence refresh (avoid redundant requests)
-  let _presenceTimer = null;
-  let _lastPresenceReq = 0;
-
   function appendChat(m){
     const line = document.createElement("div");
     line.className = "chatLine";
@@ -115,49 +112,32 @@ function setupBgm(audioElId, btnId){
       if (join) msg = `${join[1]}님이 접속하셨습니다.`;
       else if (leave) return;
       line.classList.add("sys");
-      line.innerHTML = `<span class="t">[${time}]</span> <span class="sysMsg">${safeText(msg, 200)}</span>`;
+      line.innerHTML = `<span class="t">[${htmlText(time,32)}]</span> <span class="sysMsg">${htmlText(msg, 200)}</span>`;
     } else {
-      const nick = safeText(rawNick, 24);
-      const text = safeText(rawText, 200);
-      line.innerHTML = `<span class="t">[${time}]</span> <b class="n">${nick}</b>: <span class="m">${text}</span>`;
+      const nick = htmlText(rawNick, 24);
+      const text = htmlText(rawText, 200);
+      line.innerHTML = `<span class="t">[${htmlText(time,32)}]</span> <b class="n">${nick}</b>: <span class="m">${text}</span>`;
     }
 
     els.chatLog.appendChild(line);
+    while(els.chatLog.childElementCount>200)els.chatLog.firstElementChild.remove();
     els.chatLog.scrollTop = els.chatLog.scrollHeight;
   }
 
+  let usersSignature=null;
   function renderUsers(users){
-    lastUsers = Array.isArray(users) ? users : [];
-    els.usersWrap.innerHTML = "";
-    for (const u of lastUsers){
-      const d = document.createElement("div");
-      d.className = "userItem";
-      const nick = u.nick || u.id?.slice(0,6) || "Player";
-      const roomId = u.roomId || "";
-      if (roomId && roomsById.has(roomId)){
-        const r = roomsById.get(roomId);
-        const title = safeText(r.title || "방", 18);
-        const mode = safeText(modeLabel(r.mode), 10);
-        d.textContent = `${nick} (${title} · ${mode})`;
-      } else {
-        d.textContent = roomId ? `${nick} (방: ${roomId})` : nick;
-      }
-      els.usersWrap.appendChild(d);
-    }
-  }
-
-  
-  function requestPresenceThrottled(reason){
-    if (!lobbyRoom) return;
-    const now = Date.now();
-    // min interval 800ms
-    if (now - _lastPresenceReq < 800){
-      if (_presenceTimer) return;
-      _presenceTimer = setTimeout(()=>{ _presenceTimer=null; requestPresenceThrottled('debounced'); }, 850);
-      return;
-    }
-    _lastPresenceReq = now;
-    try{ lobbyRoom.send("presence", { reason: reason || "ui" }); }catch(_){}
+    lastUsers=Array.isArray(users)?users.filter(u=>u&&typeof u==='object'):[];
+    const labels=lastUsers.map(u=>{
+      const nick=u.nick||String(u.userId||u.id||'').slice(0,6)||'Player';
+      const roomId=u.roomId||'',r=roomsById.get(roomId);
+      return r?`${nick} (${safeText(r.title||'방',18)} · ${safeText(modeLabel(r.mode),10)})`:roomId?`${nick} (방: ${roomId})`:nick;
+    });
+    const signature=JSON.stringify(labels);
+    if(signature===usersSignature)return;
+    usersSignature=signature;
+    const fragment=document.createDocumentFragment();
+    for(const label of labels){const d=document.createElement('div');d.className='userItem';d.textContent=label;fragment.appendChild(d);}
+    els.usersWrap.replaceChildren(fragment);
   }
 
 function statusDot(room){
@@ -216,7 +196,7 @@ function statusDot(room){
       const fr = _embedFrame || document.getElementById('embedRoomFrame');
       _embedOverlay = ov; _embedFrame = fr;
       if (!ov || !fr){
-        location.href = `./room.html?roomId=${encodeURIComponent(roomId)}&v=20261012-dungeon-render-v12`;
+        location.href = `./room.html?roomId=${encodeURIComponent(roomId)}&v=20261216-authority-budgetqa29`;
         return;
       }
 
@@ -233,9 +213,9 @@ function statusDot(room){
       ov.classList.remove('hidden');
       ov.setAttribute('aria-hidden', 'false');
       // Keep URL param explicit so room.js/auth.js can behave differently in embed mode.
-      fr.src = `./room.html?roomId=${encodeURIComponent(roomId)}&embedded=1&v=20261012-dungeon-render-v12`;
+      fr.src = `./room.html?roomId=${encodeURIComponent(roomId)}&embedded=1&v=20261216-authority-budgetqa29`;
     }catch(_){
-      location.href = `./room.html?roomId=${encodeURIComponent(roomId)}&v=20261012-dungeon-render-v12`;
+      location.href = `./room.html?roomId=${encodeURIComponent(roomId)}&v=20261216-authority-budgetqa29`;
     }
   }
 
@@ -300,8 +280,12 @@ function statusDot(room){
     }
   });
 
+  let roomsSignature=null;
   function renderRooms(list){
-    const rooms = (list || []).map(normalizeRoom).filter(r=>!!r.roomId);
+    const rooms = (Array.isArray(list)?list:[]).filter(r=>r&&typeof r==='object').map(normalizeRoom).filter(r=>!!r.roomId);
+    const signature=JSON.stringify(rooms);
+    if(signature===roomsSignature)return;
+    roomsSignature=signature;
 
     // Update room map for presence rendering (nick -> room title/game)
     roomsById.clear();
@@ -314,7 +298,7 @@ function statusDot(room){
       return;
     }
 
-    els.roomsBody.innerHTML = "";
+    const fragment=document.createDocumentFragment();
     for (const r of rooms){
       const tr = document.createElement("tr");
       tr.className = "roomRow";
@@ -322,8 +306,8 @@ function statusDot(room){
       tr.dataset.roomid = r.roomId;
 
       const dot = (r.status === "playing") ? "danger" : ((r.clients >= r.maxClients) ? "warn" : "ok");
-      const title = safeText(r.title || "방", 30);
-      const mode = safeText(r.randomGame?'?':modeLabel(r.mode), 16);
+      const title = htmlText(r.title || "방", 30);
+      const mode = htmlText(r.randomGame?'?':modeLabel(r.mode), 16);
       const isPlaying = (r.status === "playing");
       if (isPlaying) tr.classList.add("playing");
       const isFull = (r.clients >= r.maxClients);
@@ -358,7 +342,7 @@ function statusDot(room){
         sessionStorage.setItem("pendingRoomId", r.roomId);
         try{ window.__fsNavigating = true; }catch(_){ }
         if (isFullscreenActive()) openEmbeddedRoom(r.roomId);
-        else location.href = `./room.html?roomId=${encodeURIComponent(r.roomId)}&v=20261012-dungeon-render-v12`;
+        else location.href = `./room.html?roomId=${encodeURIComponent(r.roomId)}&v=20261216-authority-budgetqa29`;
       };
 
       if (!(isPlaying || isFull)) {
@@ -366,14 +350,17 @@ function statusDot(room){
         tr.addEventListener("click", join);
         tr.addEventListener("keydown", (e)=>{ if (e.key === "Enter") join(); });
       }
-      els.roomsBody.appendChild(tr);
+      fragment.appendChild(tr);
     }
+    els.roomsBody.replaceChildren(fragment);
   }
 
   let roomsRefreshPending=false,lastRoomsRefreshAt=0;
   async function refreshRooms(){
     // Manual refresh only (to reduce server usage). Primary updates come via LobbyDO push.
     if (!client||roomsRefreshPending) return;
+    if(lobbyRoom?._recovering)return;
+    if(lobbyRoom?.ws?.readyState===1){lastRoomsRefreshAt=Date.now();lobbyRoom.send("list_rooms",{});return;}
     roomsRefreshPending=true;lastRoomsRefreshAt=Date.now();
     try{
       const pushVersion=roomsPushVersion,requestSeq=++roomsFetchSeq;
@@ -384,7 +371,7 @@ function statusDot(room){
     }catch(err){
       console.warn("rooms fetch failed", err);
       setStatus("방 목록을 불러올 수 없습니다. 서버가 켜져있는지 확인해 주세요.", "error");
-      if(!roomsById.size)els.roomsBody.innerHTML = `<tr><td colspan="5" class="muted">방 목록을 불러올 수 없습니다.</td></tr>`;
+      if(!roomsById.size){roomsSignature=null;els.roomsBody.innerHTML = `<tr><td colspan="5" class="muted">방 목록을 불러올 수 없습니다.</td></tr>`;}
     }finally{roomsRefreshPending=false;}
   }
 
@@ -450,14 +437,16 @@ function statusDot(room){
     card?.classList.add('holdOpen');
   }
 
+  let gameCardsBuilt=false;
   function buildGameCards(){
-    if(!els.gameCardGrid) return;
+    if(!els.gameCardGrid||gameCardsBuilt) return;
+    gameCardsBuilt=true;
     els.gameCardGrid.innerHTML='';
     const games=(window.GAME_REGISTRY||[]);
     games.forEach((g,idx)=>{
       const card=document.createElement('button'); card.type='button'; card.className='createGameCard'+(g.disabled?' disabled':'');
       card.dataset.game=g.id; card.setAttribute('role','radio'); card.setAttribute('aria-checked','false'); card.disabled=!!g.disabled;
-      card.innerHTML=`<span class="gameCardArt"><img src="./${g.cardImage||''}" alt="" loading="eager"/></span><span class="gameCardText"><b>${safeText(g.name,30)}</b><small>${safeText(g.category||'',30)}</small></span><span class="gameCardCheck" aria-hidden="true">✓</span>${g.disabled?`<span class="gameCardDisabled">${safeText(g.disabledLabel||'준비중',20)}</span>`:''}`;
+      card.innerHTML=`<span class="gameCardArt"><img src="./${g.cardImage||''}" alt="" loading="lazy" decoding="async"/></span><span class="gameCardText"><b>${safeText(g.name,30)}</b><small>${safeText(g.category||'',30)}</small></span><span class="gameCardCheck" aria-hidden="true">✓</span>${g.disabled?`<span class="gameCardDisabled">${safeText(g.disabledLabel||'준비중',20)}</span>`:''}`;
       let holdTimer=null, longPressed=false;
       const cancel=()=>{ if(holdTimer){clearTimeout(holdTimer);holdTimer=null;} };
       card.addEventListener('pointerdown',()=>{ longPressed=false; cancel(); holdTimer=setTimeout(()=>{longPressed=true; showGameHoldInfo(g,card);},520); });
@@ -471,6 +460,7 @@ function statusDot(room){
 
   function openModal(){
     els.modal.classList.add("show");
+    buildGameCards();
     const def = defaultRoomTitle();
     // Always start with a sensible default; user can overwrite.
     els.roomTitle.value = def;
@@ -486,8 +476,9 @@ function statusDot(room){
     els.modal.classList.remove("show");
   }
 
+  let creatingRoom=false;
   async function createRoom(){
-    if (!client) return;
+    if (!client||creatingRoom) return;
     let rawTitle = (els.roomTitle.value || "").toString().trim();
     const defTitle = (els.roomTitle.dataset && els.roomTitle.dataset.defaultTitle) ? els.roomTitle.dataset.defaultTitle : defaultRoomTitle();
     if (!rawTitle || rawTitle === "새 방") rawTitle = defTitle;
@@ -509,15 +500,17 @@ function statusDot(room){
     const minCap = (mode === "mathexplorer") ? 1 : 2;
     const maxClients = randomGame ? cap : Math.max(minCap, Math.min(cap, parseInt(els.maxClients.value||String(cap),10)||cap));
 
+    creatingRoom=true;els.createConfirm.disabled=true;els.createConfirm.classList.add("launching");
     try{
       const room = await client.create("game_room", { title, mode, modeType, maxClients, randomGame, hostNick: myNick, nick: myNick });
       sessionStorage.setItem("pendingRoomId", room.id);
+      closeModal();
       try{ window.__fsNavigating = true; }catch(_){ }
       if (isFullscreenActive()) openEmbeddedRoom(room.id);
-      else location.href = `./room.html?roomId=${encodeURIComponent(room.id)}&v=20261012-dungeon-render-v12`;
+      else location.href = `./room.html?roomId=${encodeURIComponent(room.id)}&v=20261216-authority-budgetqa29`;
     }catch(err){
       setStatus("방 생성 실패: 서버 연결을 확인하세요.", "error");
-    }
+    }finally{creatingRoom=false;els.createConfirm.disabled=!!window.gameById?.(els.gameMode.value)?.disabled;els.createConfirm.classList.remove("launching");}
   }
 
   function wireUI(){
@@ -525,7 +518,6 @@ function statusDot(room){
     for (const g of (window.GAME_REGISTRY || [])){
       const opt = document.createElement("option"); opt.value=g.id; opt.textContent=g.name; opt.disabled=!!g.disabled; els.gameMode.appendChild(opt);
     }
-    buildGameCards();
     try{ els.gameMode.addEventListener('change',()=>selectGameCard(els.gameMode.value,false)); }catch(_){ }
     try{ els.roomTitle?.addEventListener('input',()=>{ if(els.roomTitleCount) els.roomTitleCount.textContent=`${els.roomTitle.value.length}/${els.roomTitle.maxLength}`; }); }catch(_){ }
 
@@ -559,11 +551,7 @@ function statusDot(room){
     els.modalClose.addEventListener("click", closeModal);
     els.createCancel.addEventListener("click", closeModal);
     els.createConfirm.addEventListener("click", async ()=>{
-      if(els.createConfirm.disabled) return;
-      els.createConfirm.classList.add("launching");
-      await new Promise(r=>setTimeout(r,150));
-      closeModal();
-      els.createConfirm.classList.remove("launching");
+      if(els.createConfirm.disabled||creatingRoom) return;
       await createRoom();
     });
 
@@ -571,7 +559,7 @@ function statusDot(room){
       if (!lobbyRoom) return;
       const text = safeText(els.chatInput.value, 200);
       if (!text.trim()) return;
-      lobbyRoom.send("chat", { text });
+      if(lobbyRoom.send("chat", { text })===false)return;
       els.chatInput.value = "";
     };
     els.chatSend.addEventListener("click", sendChat);
@@ -595,6 +583,10 @@ function statusDot(room){
       client = makeClient();
       lobbyRoom = await client.joinOrCreate("lobby_room", { nick: myNick });
 
+      lobbyRoom.onMessage("connectionStatus",m=>{
+        if(m.state==='connected'){setStatus('', 'info');return;}
+        setStatus(m.state==='reconnecting'?'로비 연결이 끊겼습니다. 복구 중…':'로비 연결이 종료되었습니다. 새로고침해 주세요.','error');
+      });
       lobbyRoom.onMessage("chat", (m)=>{ appendChat(m); });
       lobbyRoom.onMessage("system", (m)=>{ 
         appendChat(m);
@@ -602,7 +594,7 @@ function statusDot(room){
       });
       lobbyRoom.onMessage("rooms", (m)=>{
         // Primary room list updates come from LobbyDO push (reduces server usage).
-        roomsPushVersion++;
+        roomsPushVersion++;lastRoomsRefreshAt=Date.now();
         renderRooms((m && m.list) ? m.list : []);
       });
       lobbyRoom.onMessage("presence", (m) => {
@@ -611,12 +603,11 @@ function statusDot(room){
       });
 
       // Initial room and presence snapshots are delivered by the hello handshake.
-      document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refreshRooms();requestPresenceThrottled("visible");}});
-      window.addEventListener("online",()=>refreshRooms());
-      // Low-frequency maintenance for abandoned pending rooms; normal updates are pushed.
-      // 60s instead of 15s, and no duplicate fetch if the page was just refreshed.
-      const maintenance=setInterval(()=>{if(document.visibilityState==="visible"&&Date.now()-lastRoomsRefreshAt>=60000)refreshRooms();},60000);
-      window.addEventListener("pagehide",(e)=>{if(e.persisted)return;clearInterval(maintenance);clearTimeout(_presenceTimer);try{lobbyRoom?.leave();}catch(_){}});
+      const lobbyVisible=()=>document.visibilityState==="visible"&&(!_embedOverlay||_embedOverlay.classList.contains("hidden"));
+      document.addEventListener("visibilitychange",()=>{if(lobbyVisible()&&Date.now()-lastRoomsRefreshAt>=60000)refreshRooms();});
+      window.addEventListener("online",()=>{if(lobbyVisible())refreshRooms();});
+      // Server push + pending-room alarm own the directory. No per-browser polling.
+      window.addEventListener('pagehide',e=>{if(!e.persisted)try{lobbyRoom?.leave();}catch(_){}});
       setStatus("", "info");
     }catch(err){
       setStatus("서버에 연결할 수 없습니다. 로컬 테스트는 http 서버로 열고, 서버를 먼저 실행하세요.", "error");

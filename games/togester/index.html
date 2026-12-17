@@ -670,7 +670,7 @@
             if (!EMBED) return;
             // gameId 태그가 있어야 e.source가 null인 모바일 WebView에서도
             // 부모가 현재 투게스터 iframe의 패킷임을 안전하게 판별할 수 있다.
-            try { window.parent && window.parent.postMessage({ type, gameId:'togester', ...payload }, '*'); } catch(e){}
+            try { window.parent && window.parent.postMessage({ type, gameId:'togester', ...(serverAuthority?{level:currentLevel}:{}), ...payload }, '*'); } catch(e){}
         }
 
         // 서버에 현재 발판 상태를 재요청 (초기 로딩 타이밍 메시지 유실 방지)
@@ -682,9 +682,10 @@
         // 멀티(임베드)에서는 호스트만 상자 물리를 authoritative 하게 시뮬레이션한다.
         // practice(게스트모드) 여부와 무관하게, non-host는 서버/호스트 스냅샷을 따른다.
         function isAuthoritativeBoxSim(){
-            return !EMBED || !!isHost;
+            return !serverAuthority && (!EMBED || !!isHost);
         }
         function usesRemoteAuthoritativeBoxes(){
+            if(serverAuthority)return true;
             if (!EMBED || isHost) return false;
             const now = performance.now();
             // 퍼즐 스냅샷을 최근에 받았을 때만 호스트 권위를 신뢰.
@@ -696,11 +697,11 @@
         // 게스트가 박스를 계속 밀 때 매 렌더 프레임마다 impulse를 보내면
         // 네트워크 지연/버퍼링에 따라 힘이 들쭉날쭉해질 수 있다.
         // 짧은 고정 간격의 push lease만 보내고, 호스트가 그 lease 동안 동일 힘을 유지한다.
-        const BOX_PUSH_SEND_INTERVAL_MS = 110;
+        const BOX_PUSH_SEND_INTERVAL_MS = 70;
         const BOX_PUSH_LEASE_MS = 170;
         const boxPushSendState = new Map();
         function sendRemoteBoxPush(box, vx){
-            if (!EMBED || isHost || !box) return false;
+            if (!EMBED || (!serverAuthority&&isHost) || !box) return false;
             const id = String(box.id || '');
             if (!id) return false;
             const now = performance.now();
@@ -712,7 +713,7 @@
             return true;
         }
         function isAuthoritativePuzzleSim(){
-            return !EMBED || !!isHost;
+            return !serverAuthority && (!EMBED || !!isHost);
         }
 
         // ==================== 게임 상태 ====================
@@ -721,6 +722,7 @@
         let playerId = null;
         let roomId = null;
         let isHost = false;
+        let serverAuthority=false, serverPuzzleSeq=0, serverItemSeq=0, applyingItemUse=false;
         let embeddedInitialized = false;
         let isGuestMode = false;
         let currentLevel = 1;
@@ -1549,17 +1551,19 @@
         // ==================== 임베드 모드(Colyseus 브릿지) ====================
         function startEmbedded(init){
             isGuestMode = !!init.practice || EMBED_PRACTICE;
+            serverAuthority=!!init.serverAuthority&&!isGuestMode;
             // room.js 의 bridge_init 에서 isHost 가 초기 타이밍상 false 로 들어올 수 있다.
             // seat 0 은 서버에서 호스트로 배정되므로, 임베드 초기화 시 안전한 폴백을 둔다.
-            isHost = init.practice ? true : (typeof init.isHost === 'boolean' ? init.isHost : init.seat === 0);
+            isHost = !serverAuthority && (init.practice ? true : (typeof init.isHost === 'boolean' ? init.isHost : init.seat === 0));
             hostSessionId = String((Array.isArray(init.players) ? ((p=>p&&(p.sid||p.sessionId))(init.players.find(p=>p && (p.isHost || Number(p.seat)===0)))) : '') || init.hostSessionId || '');
+            if(serverAuthority)hostSessionId='server';
             roomId = String(init.roomCode || 'ROOM');
             playerId = String(init.sessionId || ('p_' + Date.now()));
             localPlayer.name = String(init.nick || '햄찌').slice(0, 16);
             const seat = typeof init.seat === 'number' ? init.seat : 0;
             localPlayer.color = HAMSTER_COLORS[seat % HAMSTER_COLORS.length];
             localPlayer.variant = seat % 4;
-            currentLevel = 1;
+            currentLevel = Math.max(1,Number(init.level)||1);
             try{ tgEnded = false; }catch(e){}
             startGame();
             // 첫 상태 전송
@@ -1888,6 +1892,7 @@
             levelClearLock = false;
             roundTimedOut = false;
             roundDeadlineAt = performance.now() + roundTimeLimitSec * 1000;
+            serverPuzzleSeq=0;serverItemSeq=0;boxPushSendState.clear();
             updateRoundTimerUI();
             
             // 게임 오브젝트 초기화
@@ -2346,6 +2351,7 @@ cameraX = 0;
         function itemEvent(action, data={}){
             const evt = `${mySessionId || 'solo'}:${Date.now()}:${++itemDropSeq}`;
             const payload = { action, level: currentLevel, evt, ...data };
+            if(serverAuthority){itemCompatRequest=payload;bridgeSendState(true);bridgeSend('tg_item',{...payload,dir:localPlayer.facing||1});return;}
             if(!EMBED || isGuestMode){ applyItemEvent(payload,true); return; }
             if(isHost){ itemCompatProcessRequest(payload,mySessionId); return; }
             // Guests publish a request in their ordinary player state. The host sees
@@ -2451,7 +2457,7 @@ cameraX = 0;
         }
 
         function handlePrimaryAction(){
-            if(localPlayer.isDead || (EMBED && !isGuestMode && !isHost && itemCompatRequest))return;
+            if(localPlayer.isDead || (EMBED && !isGuestMode && (serverAuthority||!isHost) && itemCompatRequest))return;
             if(heldItem)return useHeldItem();
             const near = nearestPickup();
             if (near){
@@ -2462,7 +2468,7 @@ cameraX = 0;
                     // Only a non-host embedded client hides the item optimistically.
                     // The host must keep it in worldItems until itemCompatProcessRequest()
                     // validates the pickup; removing it first makes the host reject its own pickup.
-                    if(EMBED && !isGuestMode && !isHost){
+                    if(EMBED && !isGuestMode && (serverAuthority||!isHost)){
                         worldItems=worldItems.filter(x=>String(x.id)!==pickId);
                         updateItemButton();
                     }
@@ -2475,7 +2481,7 @@ cameraX = 0;
         }
 
         function dropHeldItem(toss=true){
-            if (!heldItem || (EMBED && !isGuestMode && !isHost && itemCompatRequest)) return;
+            if (!heldItem || (EMBED && !isGuestMode && (serverAuthority||!isHost) && itemCompatRequest)) return;
             const it = { id:heldItem.id, type:heldItem.type, x:localPlayer.x+10+(localPlayer.facing||1)*24,
                 y:localPlayer.y+5, vx:toss?(localPlayer.facing||1)*2.5:0, vy:toss?-2:0, landed:false };
             heldItem = null;
@@ -2592,12 +2598,13 @@ cameraX = 0;
         }
 
         function useHeldItem(){
-            if (!heldItem || localPlayer.isDead || (EMBED && !isGuestMode && !isHost && itemCompatRequest)) return;
+            if (!heldItem || localPlayer.isDead || (EMBED && !isGuestMode && (serverAuthority||!isHost) && itemCompatRequest)) return;
             const now=performance.now(); if(now-lastItemUseAt<260)return; lastItemUseAt=now;
             const type=heldItem.type, dir=localPlayer.facing||1, sx=localPlayer.x+20, sy=localPlayer.y+18;
             const target=closestRemote(type);
             let effect={kind:type,x:sx,y:sy,tx:sx+dir*(ITEM_REACH[type]||72),ty:sy,color:ITEM_DEFS[type].color};
             const impacts=[];
+            applyingItemUse=serverAuthority;
             if(type==='jetpack'){
                 localPlayer.vy=Math.min(localPlayer.vy,-10.5); localPlayer.vx+=dir*1.5; localPlayer.onGround=false;
                 effect.ty=sy+90;
@@ -2669,6 +2676,7 @@ cameraX = 0;
             // Commit the use/charge state independently from presentation. A broken SFX/VFX
             // must never turn an item into an unlimited-use gameplay effect.
             const usedItemId=heldItem.id;
+            applyingItemUse=false;
             itemEvent('use',{id:usedItemId,itemType:type,effect,impacts});
             heldItem.charges--;
             if(heldItem.charges<=0) heldItem=null;
@@ -2715,6 +2723,7 @@ cameraX = 0;
         }
 
         function updateWorldItems(){
+            if(serverAuthority){itemEffects=itemEffects.filter(e=>performance.now()-e.start<e.life);updateItemButton();return;}
             randomSupplyItem();
             const solids=solidPlatforms();
             for(const it of worldItems){
@@ -2929,7 +2938,7 @@ cameraX = 0;
 
             // Multiplayer: broadcast the floor (quota is purely local lock)
             if (EMBED && !isGuestMode){
-                try{ bridgeSend('tg_floor', { id: pl.id, owner: pl.owner, x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: pl.color }); }catch(_){ }
+                try{ if(serverAuthority)bridgeSendState(true);bridgeSend('tg_floor', { id: pl.id, owner: pl.owner, x: pl.x, y: pl.y, width: pl.width, height: pl.height, color: pl.color }); }catch(_){ }
             }
         }
 
@@ -3102,12 +3111,22 @@ cameraX = 0;
             });
 
             document.addEventListener('keyup', (e) => {
-                if (!shouldHandleKeys()) return;
+                // Key-up must release gameplay state even after focus moved to chat or a quiz.
                 const code = e.code || '';
                 if (code === 'ArrowLeft' && moveDirection === -1) moveDirection = 0;
                 if (code === 'ArrowRight' && moveDirection === 1) moveDirection = 0;
-                if (code === 'KeyZ') { jumpKeyDown = false; handleJumpRelease(); }
+                if (code === 'KeyZ' && jumpKeyDown) { jumpKeyDown = false; handleJumpRelease(); }
             });
+            const releaseHeldControls=()=>{
+                const hadJump=jumpKeyDown||jumpTouchDown;
+                const changed=!!(moveDirection||hadJump||mobileJoystick.active||Object.keys(touches).length);
+                moveDirection=0;jumpKeyDown=jumpTouchDown=false;touches={};releaseJoystick();
+                if(hadJump)handleJumpRelease();
+                if(changed&&serverAuthority&&localPlayer)bridgeSendState(true);
+            };
+            window.addEventListener('blur',releaseHeldControls);
+            document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseHeldControls();});
+            document.addEventListener('focusin',e=>{const el=e.target;if(el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.isContentEditable))releaseHeldControls();});
         }
 
         function updateMoveDirection() {
@@ -3256,7 +3275,7 @@ cameraX = 0;
             if (localPlayer.onGround) { localPlayer.jumpUsed = false; localPlayer.jumpHolding = false; }
             
             // 박스 물리 (멀티에서는 호스트 권한 시뮬레이션 + 스냅샷 동기화)
-            const hostAuthBoxes = !!(EMBED && isHost);
+            const hostAuthBoxes = !!(EMBED && isHost && !serverAuthority);
             const remoteAuthBoxes = usesRemoteAuthoritativeBoxes();
             if (!remoteAuthBoxes) for (let box of gameObjects.boxes) {
                 box.prevX = box.x;
@@ -3424,7 +3443,7 @@ cameraX = 0;
             // 각 팀원이 한 번씩 깃발에 닿아야 클리어. 먼저 간 플레이어가 돌아와 역할을 바꿀 수 있다.
             const activeTeam = Object.values(players || {}).filter(p => !p || !p.level || Number(p.level) === Number(currentLevel));
             const teamAllReached = !!localPlayer.goalReached && (1 + activeTeam.length >= expectedTeamSize) && activeTeam.every(p => !!p.goalReached);
-            if (teamAllReached) {
+            if (teamAllReached && !serverAuthority) {
                 if (!levelClearLock) {
                     levelClearLock = true;
                     if (!document.getElementById('winScreen').classList.contains('show')) {
@@ -3447,6 +3466,7 @@ cameraX = 0;
         }
         
         function updateDoors() {
+            if (serverAuthority) return;
             gameObjects.doors.forEach((door, idx) => {
                 const linked = gameObjects.buttons.filter(b => b.doorId === idx);
                 const wasOpen = door.open;
@@ -3618,6 +3638,7 @@ cameraX = 0;
         // NOTE: 각 플레이어는 자신의 상태만 서버로 전송하므로,
         //       밀림은 'push impulse' 이벤트를 상대에게 전달해 적용합니다.
         function bridgeSendPush(toSid, dx, dy, maxImpulse=32){
+            if(applyingItemUse)return;
             if (!EMBED || isGuestMode) return;
             const sid = String(toSid || "");
             if (!sid || sid === mySessionId) return;
@@ -3631,7 +3652,7 @@ cameraX = 0;
             const vx = clamp(Number(dx) || 0, -lim, lim);
             const vy = clamp(Number(dy) || 0, -lim, lim);
             if (!vx && !vy) return;
-            bridgeSend("tg_push", { to: sid, dx: vx, dy: vy });
+            bridgeSend("tg_push", { to: sid, dx: vx, dy: vy, level:currentLevel });
         }
 
         function resolvePlayerPlayerCollision(player, rect, remoteSid){
@@ -3776,6 +3797,7 @@ cameraX = 0;
         }
 
         function updateLifts() {
+            if (serverAuthority) return;
             if (!gameObjects || !gameObjects.lifts) return;
             gameObjects.lifts.forEach((lift, idx) => {
                 const linked = (gameObjects.buttons || []).filter(b => b.liftId === idx);
@@ -3794,6 +3816,7 @@ cameraX = 0;
         }
 
         function updateBridges() {
+            if (serverAuthority) return;
             if (!gameObjects || !gameObjects.bridges) return;
             gameObjects.bridges.forEach((br, idx) => {
                 const linked = (gameObjects.buttons || []).filter(b => b.bridgeId === idx);
@@ -4562,11 +4585,13 @@ cameraX = 0;
         }
 
         // ==================== 게임 루프 ====================
-        function gameLoop() {
+        let tgPhysicsAt=0,tgPhysicsAcc=0;
+        function gameLoop(stamp=performance.now()) {
             if (!gameRunning) return;
             updateRoundTimerUI();
-            if (!roundTimedOut && getRoundTimeLeftSec() <= 0){ onRoundTimeout(); return; }
-            updatePhysics();
+            if (!serverAuthority && !roundTimedOut && getRoundTimeLeftSec() <= 0){ onRoundTimeout(); return; }
+            if(!tgPhysicsAt)tgPhysicsAt=stamp-1000/60;tgPhysicsAcc+=Math.min(100,Math.max(0,stamp-tgPhysicsAt));tgPhysicsAt=stamp;
+            while(tgPhysicsAcc>=1000/60){updatePhysics();tgPhysicsAcc-=1000/60;}
             render();
             drawOverlays();
             rafId = requestAnimationFrame(gameLoop);
@@ -4579,7 +4604,7 @@ cameraX = 0;
         let tgEnded = false; // embed 멀티에서 결과 전송 중복 방지
 
         function bridgeSendOver(success, reason){
-            if (!EMBED || isGuestMode) return;
+            if (!EMBED || isGuestMode || serverAuthority) return;
             if (tgEnded) return;
             tgEnded = true;
             bridgeSend("tg_over", { success: !!success, reason: reason || (success ? "clear" : "fail") });
@@ -4613,7 +4638,7 @@ cameraX = 0;
         function getInterpolatedRemote(sid, fallback){
             const hist = remoteHistory[sid];
             const now = performance.now();
-            const renderT = now - NET_INTERP_DELAY_MS;
+            const renderT = now - (serverAuthority?60:NET_INTERP_DELAY_MS);
             if (!hist || hist.length === 0) return fallback || { x: 0, y: 0 };
 
             // 너무 오래된 히스토리 정리
@@ -4649,9 +4674,9 @@ cameraX = 0;
 
             // 최신 스냅샷 이후면 짧게 예측 (끊김 완화)
             const last = hist[hist.length - 1];
-            const dtMs = Math.max(0, Math.min(200, renderT - last.t));
+            const dtMs = Math.max(0, Math.min(serverAuthority?100:200, renderT - last.t));
             const frames = dtMs / 16.6667;
-            const g = 0.4;
+            const g = last.onGround||last.isDead ? 0 : GRAVITY;
             return {
                 x: last.x + (last.vx || 0) * frames,
                 y: last.y + (last.vy || 0) * frames + 0.5 * g * frames * frames,
@@ -4686,9 +4711,9 @@ cameraX = 0;
             const next = {};
             if (!map) map = {};
             for (const [sid, p] of Object.entries(map)){
-                if(isHost && sid !== mySessionId && p?.itemRequest) itemCompatProcessRequest(p.itemRequest,sid);
-                if(!isHost && (hostSessionId ? String(sid)===String(hostSessionId) : p?.itemCompat?.authority)) itemCompatApplyHostState(p);
-                if (sid === mySessionId) continue;
+                if(!serverAuthority && isHost && sid !== mySessionId && p?.itemRequest) itemCompatProcessRequest(p.itemRequest,sid);
+                if(!serverAuthority && !isHost && (hostSessionId ? String(sid)===String(hostSessionId) : p?.itemCompat?.authority)) itemCompatApplyHostState(p);
+                if (sid === mySessionId || (serverAuthority&&Number(p?.level)!==currentLevel)) continue;
                 next[sid] = p;
                 // 스냅샷 기록 (보간/예측)
                 recordRemoteSnapshot(sid, p);
@@ -4887,9 +4912,10 @@ cameraX = 0;
         function bridgeSendState(force=false){
             if (!EMBED || isGuestMode) return;
             const now = performance.now();
-            if (!force && bridgeSendState._t && (now - bridgeSendState._t) < 50) return; // ~40Hz target before room/worker throttles
+            if (!force && bridgeSendState._t && (now - bridgeSendState._t) < 50) return; // continuous position: 20Hz; important changes bypass interval
             bridgeSendState._t = now;
             bridgeSend("tg_state", {
+                force:!!force,
                 state: {
                     x: localPlayer.x, y: localPlayer.y,
                     vx: localPlayer.vx, vy: localPlayer.vy,
@@ -4905,8 +4931,8 @@ cameraX = 0;
                     pushing: (performance.now() < (localPlayer.pushAnimUntil || 0)),
                     stunned: (performance.now() < (localPlayer.stunUntil || 0)),
                     heldItem: heldItem ? { type:heldItem.type, charges:heldItem.charges } : null,
-                    itemRequest: itemCompatRequest ? { ...itemCompatRequest } : null,
-                    itemCompat: isHost ? {
+                    itemRequest: !serverAuthority && itemCompatRequest ? { ...itemCompatRequest } : null,
+                    itemCompat: !serverAuthority && isHost ? {
                         authority:true, level:currentLevel, version:itemCompatHostVersion,
                         event:itemCompatHostEvent ? { ...itemCompatHostEvent } : null,
                         events:itemCompatHostEvents.map(e=>({...e})),
@@ -4951,7 +4977,7 @@ cameraX = 0;
                 mySeat = typeof d.seat === "number" ? d.seat : 0;
                 expectedTeamSize = Math.max(1, Number(d.expectedHumans || d.humanCount) || (Array.isArray(d.players) ? d.players.length : 1));
                 if (embeddedInitialized) {
-                    if (d.hostSessionId) hostSessionId=String(d.hostSessionId);
+                    if (serverAuthority) {isHost=false;hostSessionId='server';} else if (d.hostSessionId) hostSessionId=String(d.hostSessionId);
                     if (d.players && !Array.isArray(d.players)) applyRemotePlayers(d.players);
                     return;
                 }
@@ -4963,7 +4989,7 @@ cameraX = 0;
                     sessionId: mySessionId,
                     roomCode: d.roomCode || "ROOM",
                     practice: !!d.practice,
-                    players:d.players, hostSessionId:d.hostSessionId
+                    players:d.players, hostSessionId:d.hostSessionId,serverAuthority:!!d.serverAuthority,level:d.level
                 });
                 if (d.players && !Array.isArray(d.players)) applyRemotePlayers(d.players);
                 if (d.level) {
@@ -4974,10 +5000,12 @@ cameraX = 0;
             }
 
             if (d.type === "bridge_host"){
+                if(serverAuthority){isHost=false;hostSessionId='server';return;}
                 const prevHost = !!isHost;
                 isHost = !!d.isHost;
                 hostSessionId = String(d.hostSessionId || hostSessionId || '');
                 // 호스트 승격/변경 직후 authoritative 퍼즐 스냅샷 송신이 바로 시작되도록 즉시 동기화 요청/전송
+                if (serverAuthority) return;
                 if (isHost && !prevHost){
                     itemCompatTakeAuthority();
                     try{ ensureBoxIds(); }catch(_){ }
@@ -4999,6 +5027,7 @@ cameraX = 0;
                 const lv = parseInt(d.level, 10);
                 if (lv && lv !== currentLevel){
                     currentLevel = lv;
+                    if(serverAuthority){players={};remoteHistory={};smoothedPlayers={};}
                     loadLevel(currentLevel);
                 }
                 return;
@@ -5020,7 +5049,18 @@ cameraX = 0;
                 return;
             }
 
+            if(d.type==='tg_item'&&serverAuthority){
+                if(Number(d.level)!==currentLevel||Number(d.seq)<=serverItemSeq)return;
+                serverItemSeq=Number(d.seq)||serverItemSeq;
+                const ev=d.event;
+                if(ev&&ev.evt&&ev.accepted!==false)applyItemEvent(ev,String(ev.from)===String(mySessionId));
+                if(ev&&itemCompatRequest?.evt===ev.evt){pendingItemPickupIds.clear();itemCompatRequest=null;}
+                if(!itemCompatRequest){const inv=d.inventory?.[mySessionId];heldItem=inv?{...inv}:null;}
+                if(Array.isArray(d.world))worldItems=d.world.filter(it=>it?.id&&ITEM_DEFS[it.type]&&!pendingItemPickupIds.has(String(it.id))).map(it=>({...it}));
+                updateItemButton();return;
+            }
             if (d.type === "tg_puzzle"){
+                if(serverAuthority){if(Number(d.level)!==currentLevel||Number(d.seq)<=serverPuzzleSeq)return;serverPuzzleSeq=Number(d.seq)||serverPuzzleSeq;if(Number.isFinite(d.remainingMs))roundDeadlineAt=performance.now()+d.remainingMs;}
                 if (!isAuthoritativePuzzleSim()) applyPuzzleSnapshot(d);
                 return;
             }
@@ -5134,19 +5174,20 @@ cameraX = 0;
             }
 
             if (d.type === "tg_reset"){
+                if(serverAuthority)return;
                 showDeathEffect(()=> resetMap(false));
                 return;
             }
         });
 
 // 페이지 로드시 저장된 이름 복원
-        const savedName = localStorage.getItem('playerName');
+        let savedName=null;try{savedName=localStorage.getItem('playerName');}catch(_){}
         if (savedName) {
             document.getElementById('playerName').value = savedName;
         }
         
         document.getElementById('playerName').addEventListener('change', (e) => {
-            localStorage.setItem('playerName', e.target.value);
+            try{localStorage.setItem('playerName', e.target.value);}catch(_){}
         });
     </script>
 
