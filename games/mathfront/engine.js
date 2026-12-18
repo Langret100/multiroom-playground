@@ -166,28 +166,18 @@ class MathfrontEngine {
   stepGrenades(dt, t) {
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const p = this.grenades[i]; p.fuse -= dt;
-      const n = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy, p.vz) * dt / .12)), s = dt / n;
-      for (let j = 0; j < n; j++) {
-        p.vy -= 14 * s;
-        for (const axis of ['x', 'y', 'z']) {
-          const v = 'v' + axis, old = p[axis]; p[axis] += p[v] * s;
-          const hit = this.g.collides(p.x, p.z, {y: p.y + .13 + 1.68 - .05, eyeHeight: 1.68, crouch: false}) && this.g.colliders.some(b => !b.boundary && Math.abs(p.x - b.x) < b.sx / 2 + .13 && Math.abs(p.y - b.y) < b.sy / 2 + .13 && Math.abs(p.z - b.z) < b.sz / 2 + .13);
-          const floor = this.g.supportFloor(p.x, p.z, p.y + .15, .1);
-          if (axis === 'y' && p.y < floor + .13) { p.y = floor + .13; p.vy = Math.abs(p.vy) * .42; p.vx *= .74; p.vz *= .74; }
-          else if (hit || Math.abs(p.x) > 43.4 || Math.abs(p.z) > 57.4) { p[axis] = old; p[v] *= -.46; }
-        }
-      }
+      this.g.stepGrenade(p, dt);
       if (p.fuse <= 0) { this.blast(p, t); this.grenades.splice(i, 1); }
     }
   }
   stepBots(dt, t) {
     const ctx = this._botCtx || (this._botCtx = {
-      rand: () => this.rand(), actors: this.actors, flags: null, noise: this.noise, healthPacks: this.g.healthPacks, now: 0,
+      rand: () => this.rand(), actors: this.actors, flags: null, noise: null, healthPacks: this.g.healthPacks, now: 0,
       lineBlocked: (a, b) => this.lineBlocked(a, b), weaponOf: () => WEAPONS[0],
       fire: (id, b, dir, from) => { const sp = BOT_WEAPON.speed; this.shots.push({x: from.x, y: from.y, z: from.z, vx: dir.x * sp, vy: dir.y * sp, vz: dir.z * sp, owner: id, team: b.team, life: BOT_WEAPON.range / sp, travel: 0, w: BOT_WEAPON, weapon: 0, bot: true}); this.noise.push({x: b.x, z: b.z, team: b.team, t: this._botCtx.now}); this.emit({kind: 'fire', from: id, x: from.x, y: from.y, z: from.z, vx: dir.x * sp, vy: dir.y * sp, vz: dir.z * sp, weaponId: 0, life: BOT_WEAPON.range / sp}); },
       throwGrenade: (id, b, type, yaw, pitch) => { if (this._botCtx.now - b.lastGrenade > 9000) this.throwGrenade(b, type, yaw, pitch, this._botCtx.now); }
     });
-    ctx.now = t; ctx.flags = this.flags;
+    ctx.now = t; ctx.flags = this.flags; ctx.noise = this.noise;
     for (const [id, b] of this.actors) {
       if (!b.ai) continue;
       if (!b.alive) { if (t - b.deathAt >= BOT_RESPAWN_MS) { const owned = Object.keys(this.flags).filter(f => this.flags[f] === b.team); this.spawn(b, owned[Math.floor(this.rand() * owned.length)] || 'base', t); } continue; }

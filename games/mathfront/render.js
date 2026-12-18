@@ -75,17 +75,16 @@ function textureCanvas(kind) {
 
 // ------------------------------------------------------------------ shaders
 const SHADOW_FN = `
-uniform sampler2D uShadow; uniform mat4 uShadowM;
+uniform sampler2D uShadow; uniform mat4 uShadowM; uniform float uSoft;
+float tap(vec2 p, float d){ return step(d, dot(texture2D(uShadow, p).rg, vec2(1.0, 1.0/255.0))); }
 float shadowAt(vec3 wp, vec3 n){
   vec4 s = uShadowM * vec4(wp + n * 0.16, 1.0);
   if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) return 1.0;
-  float d = s.z - 0.0012, sum = 0.0;
-  const float o = 0.00042;
-  sum += step(d, dot(texture2D(uShadow, s.xy + vec2(-o, -o)).rg, vec2(1.0, 1.0/255.0)));
-  sum += step(d, dot(texture2D(uShadow, s.xy + vec2( o, -o)).rg, vec2(1.0, 1.0/255.0)));
-  sum += step(d, dot(texture2D(uShadow, s.xy + vec2(-o,  o)).rg, vec2(1.0, 1.0/255.0)));
-  sum += step(d, dot(texture2D(uShadow, s.xy + vec2( o,  o)).rg, vec2(1.0, 1.0/255.0)));
-  return sum * 0.25;
+  float d = s.z - 0.0012; const float o = 0.00042;
+  if (uSoft < 0.5) return tap(s.xy, d);
+  float a = tap(s.xy + vec2(-o, -o), d), b = tap(s.xy + vec2(o, o), d);
+  if (a == b) return a;
+  return (a + b + tap(s.xy + vec2(o, -o), d) + tap(s.xy + vec2(-o, o), d)) * 0.25;
 }`;
 const LIGHT_FN = `
 uniform vec3 uSun, uSunCol, uSkyCol, uGroundCol, uFogCol, uCam; uniform float uFog;
@@ -221,7 +220,7 @@ const BONE = {};
 ['pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR', 'thighL', 'calfL', 'footL', 'ballL', 'thighR', 'calfR', 'footR', 'ballR'].forEach((n, i) => { BONE[n] = i; });
 function parseAsset(buf) {
   const jsonLen = new DataView(buf).getUint32(4, true), m = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))), base = 8 + jsonLen;
-  const mesh = (q, skinned) => ({count: q.indexCount, verts: q.vertexCount, q: q.q, pos: new Int16Array(buf, base + q.pos, q.vertexCount * 4), nrm: new Int8Array(buf, base + q.nrm, q.vertexCount * 4), col: new Uint8Array(buf, base + q.col, q.vertexCount * 4), jnt: skinned ? new Uint8Array(buf, base + q.jnt, q.vertexCount * 4) : null, wgt: skinned ? new Uint8Array(buf, base + q.wgt, q.vertexCount * 4) : null, idx: new Uint16Array(buf, base + q.idx, q.indexCount)});
+  const mesh = (q, skinned) => ({count: q.indexCount, verts: q.vertexCount, q: q.q, pos: new Int16Array(buf, base + q.pos, q.vertexCount * 4), nrm: new Int8Array(buf, base + q.nrm, q.vertexCount * 4), col: new Uint8Array(buf, base + q.col, q.vertexCount * 4), jnt: skinned ? new Uint8Array(buf, base + q.jnt, q.vertexCount * 4) : null, wgt: skinned ? new Uint8Array(buf, base + q.wgt, q.vertexCount * 4) : null, idx: new Uint16Array(buf, base + q.idx, q.indexCount), low: skinned ? new Uint16Array(buf, base + q.low, q.lowCount) : null});
   const J = m.bones.length, clips = {}, weapons = {};
   for (const [k, c] of Object.entries(m.clips)) clips[k] = {frames: c.frames, fps: c.fps, duration: c.duration, rot: new Int16Array(buf, base + c.rot, c.frames * J * 4), trans: new Float32Array(buf, base + c.trans, c.frames * 3)};
   for (const [k, w] of Object.entries(m.weapons)) weapons[k] = {front: w.front, back: w.back, top: w.top, grip: w.grip, mesh: mesh(w.mesh, false)};
@@ -281,7 +280,7 @@ function createRenderer(canvas) {
   };
   const sun = (() => { const v = [-.42, .78, .46], l = Math.hypot(...v); return v.map(c => c / l); })();
   const LIGHT = {uSun: sun, uSunCol: [1.02, .95, .84], uSkyCol: [.52, .58, .66], uGroundCol: [.40, .40, .41], uFogCol: [.74, .81, .88], uFog: .0065};
-  const R = {gl, M, canvas, stats: {draws: 0, tris: 0}};
+  const R = {gl, M, canvas, stats: {draws: 0}, lite: false}; // lite: cheaper shadow edges and earlier low-detail bodies, set by game.js on a slow machine
   const VP = M.ident(), V = M.ident(), Pm = M.ident(), invVP = M.ident(), tmp = M.ident(), tmp2 = M.ident(), shadowM = M.ident();
   const cam = {x: 0, y: 1.7, z: 0, right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1]};
   let time = 0;
@@ -290,11 +289,10 @@ function createRenderer(canvas) {
   function setLight(p, withShadow) {
     for (const [k, v] of Object.entries(LIGHT)) if (p.u[k]) Array.isArray(v) ? gl.uniform3fv(p.u[k], v) : gl.uniform1f(p.u[k], v);
     if (p.u.uCam) gl.uniform3f(p.u.uCam, cam.x, cam.y, cam.z);
-    if (withShadow && p.u.uShadow) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(p.u.uShadow, 1); gl.uniformMatrix4fv(p.u.uShadowM, false, shadowM); gl.activeTexture(gl.TEXTURE0); }
+    if (withShadow && p.u.uShadow) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadowTex); gl.uniform1i(p.u.uShadow, 1); gl.uniform1f(p.u.uSoft, R.lite ? 0 : 1); gl.uniformMatrix4fv(p.u.uShadowM, false, shadowM); gl.activeTexture(gl.TEXTURE0); }
   }
   function attrib(p, name, buf, size, type, norm, stride, off) { const loc = p.a[name]; if (loc == null || loc < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, stride, off); }
-  let enabledAttribs = 0;
-  function useProgram(p) { gl.useProgram(p.p); for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i); }
+  function useProgram(p) { boundProp = null; gl.useProgram(p.p); for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i); }
 
   // ---------------- textures
   const textures = [];
@@ -307,7 +305,7 @@ function createRenderer(canvas) {
   }
 
   // ---------------- static world
-  const batches = [];
+  const batches = []; // one index range per material, all in one vertex buffer
   const SHADOW_SIZE = 2048;
   const shadowTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, shadowTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SHADOW_SIZE, SHADOW_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -328,6 +326,14 @@ function createRenderer(canvas) {
     attrib(p, 'aPos', b.vb, 3, gl.FLOAT, false, 28, 0); attrib(p, 'aNrm', b.vb, 3, gl.BYTE, true, 28, 12); attrib(p, 'aCol', b.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16); attrib(p, 'aUv', b.vb, 2, gl.FLOAT, false, 28, 20);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
   }
+  function drawWorld(p, list) {
+    let buf = null;
+    for (const b of list) {
+      if (b.buf !== buf) { buf = b.buf; bindWorldAttribs(p, buf); }
+      if (p === P.world) gl.bindTexture(gl.TEXTURE_2D, textures[b.mat] || textures[0]);
+      gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, b.first); R.stats.draws++;
+    }
+  }
   R.buildWorld = function (geo) {
     const MAT = C.MAT, byMat = new Map(), UV = {[MAT.STONE]: .3, [MAT.OFFICE]: 1 / 6.4, [MAT.FLATS]: 1 / 6.4, [MAT.SHOP]: .25, [MAT.BRICK]: .4}, uvOf = m => UV[m] || .5, get = (mat, far) => { const m = mat + (far ? .5 : 0); if (!byMat.has(m)) byMat.set(m, [new MeshBuilder()]); const list = byMat.get(m); let mb = list[list.length - 1]; if (mb.pos.length / 3 > 60000) list.push(mb = new MeshBuilder()); return mb; };
     // Ground: tiled asphalt plane extending past the walls.
@@ -338,7 +344,17 @@ function createRenderer(canvas) {
       const o = Object.assign({}, d); if (o.sy < .06 && o.y < .05) o.y = Math.max(o.y, .012);
       if (o.type === 'cyl') addCylinder(get(o.mat), o, 8); else addBox(get(o.mat, o.far), o, {uvScale: uvOf(o.mat), unitUv: o.mat === MAT.BLUE || o.mat === MAT.RED || o.mat === MAT.DARK});
     }
-    for (const [mat, list] of byMat) for (const mb of list) batches.push(Object.assign(upload(mb), {mat: Math.floor(mat), far: mat % 1 > 0}));
+    let all = new MeshBuilder(), part = [];
+    const flush = () => { const buf = upload(all); for (const b of part) { b.buf = buf; batches.push(b); } all = new MeshBuilder(); part = []; };
+    for (const [mat, list] of byMat) for (const mb of list) {
+      if (all.pos.length / 3 + mb.pos.length / 3 > 65000) flush();
+      const base = all.pos.length / 3; part.push({mat: Math.floor(mat), far: mat % 1 > 0, first: all.idx.length * 2, count: mb.idx.length});
+      for (const i of mb.idx) all.idx.push(i + base);
+      for (const k of ['pos', 'nrm', 'col', 'uv']) for (const v of mb[k]) all[k].push(v);
+    }
+    flush();
+    // Buildings first, then the skyline and the ground: what they hide is skipped before shading.
+    const rank = b => b.mat === MAT.ASPHALT ? 2 : b.far ? 1 : 0; batches.sort((a, b) => rank(a) - rank(b));
     // Bake the sun shadow map once.
     const lp = [sun[0] * 120, sun[1] * 120, sun[2] * 120], f = sun.map(c => -c);
     let r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]; const rl = Math.hypot(...r); r = r.map(c => c / rl);
@@ -353,14 +369,13 @@ function createRenderer(canvas) {
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SHADOW_SIZE, SHADOW_SIZE); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
     gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE); gl.clearColor(1, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     useProgram(P.depth); gl.uniformMatrix4fv(P.depth.u.uVP, false, LVP);
-    for (const b of batches) { if (b.mat === MAT.ASPHALT || b.far) continue; bindWorldAttribs(P.depth, b); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); }
+    drawWorld(P.depth, batches.filter(b => b.mat !== MAT.ASPHALT && !b.far));
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb);
   };
 
   // ---------------- props (unit box, cloth, etc.)
-  function propMesh(mb) { const m = upload(mb); return m; }
-  const unitBox = (() => { const mb = new MeshBuilder(); addBox(mb, {x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1}, {unitUv: true}); for (let i = 0; i < mb.col.length; i += 4) mb.col[i] = mb.col[i + 1] = mb.col[i + 2] = 255; return propMesh(mb); })();
-  const cloth = (() => { const mb = new MeshBuilder(), w = [255, 255, 255, 255]; for (let i = 0; i < 6; i++) { const x0 = i / 6 * 1.6, x1 = (i + 1) / 6 * 1.6; mb.quad([x0, 0, 0], [x1, 0, 0], [x1, 1, 0], [x0, 1, 0], [0, 0, 1], [w, w, w, w], [0, 0, 1, 0, 1, 1, 0, 1]); } return propMesh(mb); })();
+  const unitBox = (() => { const mb = new MeshBuilder(); addBox(mb, {x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1}, {unitUv: true}); for (let i = 0; i < mb.col.length; i += 4) mb.col[i] = mb.col[i + 1] = mb.col[i + 2] = 255; return upload(mb); })();
+  const cloth = (() => { const mb = new MeshBuilder(), w = [255, 255, 255, 255]; for (let i = 0; i < 6; i++) { const x0 = i / 6 * 1.6, x1 = (i + 1) / 6 * 1.6; mb.quad([x0, 0, 0], [x1, 0, 0], [x1, 1, 0], [x0, 1, 0], [0, 0, 1], [w, w, w, w], [0, 0, 1, 0, 1, 1, 0, 1]); } return upload(mb); })();
 
   // ---------------- characters
   const VM_RIFLE_LEN = .62; // first-person size: grip to muzzle of the rifle in view space
@@ -371,16 +386,17 @@ function createRenderer(canvas) {
     for (let i = 0; i < m.verts; i++) { const o = i * stride; for (let c = 0; c < 4; c++) { i16[o / 2 + c] = m.pos[i * 4 + c]; i8[o + 8 + c] = m.nrm[i * 4 + c]; u8[o + 12 + c] = m.col[i * 4 + c]; if (skinned) { u8[o + 16 + c] = m.jnt[i * 4 + c]; u8[o + 20 + c] = m.wgt[i * 4 + c]; } } }
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
-    return {vb, ib, count: m.count, q: m.q, stride};
+    let low = null; if (m.low) { low = {ib: gl.createBuffer(), count: m.low.length}; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, low.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.low, gl.STATIC_DRAW); }
+    return {vb, ib, count: m.count, low, q: m.q, stride};
   };
   R.loadCharacters = function (buf) {
     S = parseAsset(buf); const J = S.J;
     S.gpu = S.bodies.map(b => interleave(b.mesh, true));
     vmScale = VM_RIFLE_LEN / S.weapons.rifle.front;
     for (const w of Object.values(S.weapons)) { w.gpu = interleave(w.mesh, false); w.vm = {top: Math.min(.12, Math.max(.015, w.top * vmScale)), muzzle: Math.max(.2, w.front * vmScale)}; }
-    S.subtree = root => { const m = new Float32Array(J); m[root] = 1; for (let j = root + 1; j < J; j++) if (S.parents[j] >= 0 && m[S.parents[j]]) m[j] = 1; return m; };
-    S.upper = S.subtree(BONE.spine1); S.chestSet = S.subtree(BONE.chest); S.neckSet = S.subtree(BONE.neck);
-    S.sets = Array.from({length: J}, (_, j) => S.subtree(j));
+    // Bones moved by each joint (itself and everything below it).
+    S.sets = Array.from({length: J}, (_, root) => { const m = []; for (let j = root; j < J; j++) if (j === root || m.includes(S.parents[j])) m.push(j); return m; });
+    S.masks = S.sets.map(set => { const m = new Float32Array(J); for (const j of set) m[j] = 1; return m; });
     // Hand orientation for a gun pointing at +z, and the gun placement inside the right hand.
     const M3 = a => { const m = M.ident(); m.set(a.slice(0, 3), 0); m.set(a.slice(4, 7), 4); m.set(a.slice(8, 11), 8); return m; };
     S.qHandR = Q.fromM(M3(S.handR)); S.qHandL = Q.mul([], Q.axis(0, 0, 1, -.95), Q.fromM(M3(S.handL)));
@@ -406,7 +422,7 @@ function createRenderer(canvas) {
   // Rotate a group of bones in model space by q around pivot.
   function turn(W, set, q, pivot) {
     if (Math.abs(q[3]) > .999999) return; M.trs(tmp2, t3, q, one3); const p = Q.rot(q, pivot); tmp2[12] = pivot[0] - p[0]; tmp2[13] = pivot[1] - p[1]; tmp2[14] = pivot[2] - p[2];
-    for (let j = 0; j < S.J; j++) if (set[j]) { const m = W.subarray(j * 16, j * 16 + 16); M.mul(tmp, tmp2, m); m.set(tmp); }
+    for (const j of set) { const m = W.subarray(j * 16, j * 16 + 16); M.mul(tmp, tmp2, m); m.set(tmp); }
   }
   // Two-bone arm: hand goes to target, elbow bends towards pole, hand takes rotation qh.
   function armTo(W, up, fore, hand, target, pole, qh) {
@@ -428,7 +444,7 @@ function createRenderer(canvas) {
       t: Math.random() * 3, phase: Math.random(), act: '', actT: 0, fade: 1, fadeLen: .2, speed: 0, wMove: 0, wAim: 0, wHold: 1, wSprint: 0, wHit: 0, landT: 9, landPow: 0, legYaw: 0, back: false, pitch: 0, lean: 0, deadT: -1};
   };
   const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
-  const FADE = {ground: .2, crouch: .2, air: .16, slide: .16, climb: .1, vault: .1, wall: .18, roll: .1, dead: .14};
+  const FADE = {ground: .2, crouch: .2, air: .16, slide: .16, climb: .1, wall: .18, roll: .1, dead: .14};
   R.animate = function (ch, dt, s) {
     // s: {speed, moveAngle, act, actP, crouch, air, vy, dead, aiming, sprint, hit, pitch, weapon, wallSide}
     const C1 = S.clips, J = S.J, body = S.bodies[ch.body], P1 = ch.pose, P2 = ch.work;
@@ -442,7 +458,7 @@ function createRenderer(canvas) {
     ch.speed = ease(ch.speed, s.speed, 14, dt);
     const moving = s.speed > .35; ch.wMove = ease(ch.wMove, moving ? 1 : 0, 11, dt);
     // Legs follow the direction of travel (running backwards plays the gait in reverse); the torso keeps aiming.
-    let ang = moving && act !== 'climb' && act !== 'vault' ? s.moveAngle : 0; if (Math.abs(ang) > 2.0) ch.back = true; else if (Math.abs(ang) < 1.7) ch.back = false;
+    let ang = moving && act !== 'climb' ? s.moveAngle : 0; if (Math.abs(ang) > 2.0) ch.back = true; else if (Math.abs(ang) < 1.7) ch.back = false;
     if (ch.back) ang = ang > 0 ? ang - Math.PI : ang + Math.PI; ang = Math.max(-1.35, Math.min(1.35, ang)); if (act === 'wall' || act === 'dead' || act === 'roll') ang = act === 'wall' ? Math.max(-.5, Math.min(.5, ang)) : 0;
     ch.legYaw = ease(ch.legYaw, ang, 10, dt);
     const dir = ch.back ? -1 : 1, v = ch.speed;
@@ -468,13 +484,13 @@ function createRenderer(canvas) {
       const fall = Math.max(0, Math.min(1, (ch.actT - .22) / .3)); sampleClip(J, C1.fall, ch.t, P2); blendPose(P1, P2, fall * .85);
       if (v > 4.4) { sampleClip(J, C1.tuck, ch.t, P2); blendPose(P1, P2, .55 * Math.sin(Math.min(1, ch.actT / .55) * Math.PI)); }
     } else if (act === 'slide') sampleClip(J, C1.slide, ch.t, P1);
-    else if (act === 'climb' || act === 'vault') sampleClip(J, C1.climb, (s.actP != null ? s.actP : Math.min(1, ch.actT / .5)) * C1.climb.duration, P1, false);
+    else if (act === 'climb') sampleClip(J, C1.climb, (s.actP != null ? s.actP : Math.min(1, ch.actT / .5)) * C1.climb.duration, P1, false);
     else if (act === 'roll') sampleClip(J, C1.roll, .12 + (s.actP != null ? s.actP : Math.min(1, ch.actT / .7)) * (C1.roll.duration - .3), P1, false);
     else if (act === 'dead') sampleClip(J, C1.death, ch.actT, P1, false);
     ch.landT += dt;
     if (ch.landT < .5 && act === 'ground') { const w = Math.sin(Math.min(1, ch.landT / .12) * Math.PI / 2) * Math.max(0, 1 - Math.max(0, ch.landT - .12) / .38); sampleClip(J, C1.land, .06 + ch.landT, P2, false); blendPose(P1, P2, w * (.35 + ch.landPow * .55) * (1 - Math.min(1, v / 9))); }
     ch.wHit = Math.max(0, ch.wHit - dt * 3.4); if (s.hit) ch.wHit = 1;
-    if (ch.wHit > .01 && act !== 'dead') { sampleClip(J, C1.hit, (1 - ch.wHit) * C1.hit.duration, P2, false); blendPose(P1, P2, ch.wHit * .55, S.upper); }
+    if (ch.wHit > .01 && act !== 'dead') { sampleClip(J, C1.hit, (1 - ch.wHit) * C1.hit.duration, P2, false); blendPose(P1, P2, ch.wHit * .55, S.masks[BONE.spine1]); }
     if (ch.fade < 1) { const e = ch.fade * ch.fade * (3 - 2 * ch.fade); blendPose(P1, ch.from, 1 - e); }
     const W = fk(P1, ch.W, body);
 
@@ -485,13 +501,13 @@ function createRenderer(canvas) {
     turn(W, all, Q.axis(0, 1, 0, ch.legYaw), [0, 0, 0]);
     if (Math.abs(ch.lean) > .002) turn(W, all, Q.axis(0, 0, 1, -ch.lean), [0, .1, 0]);
     const live = s.dead ? 0 : 1, twist = -ch.legYaw * live;
-    turn(W, S.upper, Q.axis(0, 1, 0, twist * .5), posOf(W, BONE.spine1));
-    if (Math.abs(ch.lean) > .002) turn(W, S.upper, Q.axis(0, 0, 1, ch.lean * .55), posOf(W, BONE.spine1));
-    turn(W, S.chestSet, Q.mul([], Q.axis(0, 1, 0, twist * .5), Q.axis(1, 0, 0, -ch.pitch * .35 * ch.wHold)), posOf(W, BONE.chest));
+    turn(W, S.sets[BONE.spine1], Q.axis(0, 1, 0, twist * .5), posOf(W, BONE.spine1));
+    if (Math.abs(ch.lean) > .002) turn(W, S.sets[BONE.spine1], Q.axis(0, 0, 1, ch.lean * .55), posOf(W, BONE.spine1));
+    turn(W, S.sets[BONE.chest], Q.mul([], Q.axis(0, 1, 0, twist * .5), Q.axis(1, 0, 0, -ch.pitch * .35 * ch.wHold)), posOf(W, BONE.chest));
     // Keep the head level and looking down the sights whatever the spine does.
     if (live && ch.wHold > .02) {
       const hm = W.subarray(BONE.neck * 16, BONE.neck * 16 + 16), f = unit3([hm[8], hm[9], hm[10]]), pz = -(ch.pitch * .9), want = unit3([0, -Math.sin(pz), Math.cos(pz)]);
-      const q = Q.lerp([0, 0, 0, 1], Q.arc(f, want), .75 * ch.wHold); turn(W, S.neckSet, q, posOf(W, BONE.neck));
+      const q = Q.lerp([0, 0, 0, 1], Q.arc(f, want), .75 * ch.wHold); turn(W, S.sets[BONE.neck], q, posOf(W, BONE.neck));
     }
 
     // --- gun and arms: the gun is placed from the chest, then both hands are solved onto it
@@ -532,14 +548,24 @@ function createRenderer(canvas) {
   };
   R.project = function (x, y, z) { const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; if (w <= .01) return null; return [(VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / w, (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / w]; };
 
+  // Is a sphere inside the current view?
+  R.sees = function (x, y, z, r) {
+    const w = VP[3] * x + VP[7] * y + VP[11] * z + VP[15]; if (w < -r) return false;
+    const cx = VP[0] * x + VP[4] * y + VP[8] * z + VP[12], cy = VP[1] * x + VP[5] * y + VP[9] * z + VP[13], kx = Pm[0] + 1, ky = Pm[5] + 1;
+    return Math.abs(cx) < w + r * kx && Math.abs(cy) < w + r * ky;
+  };
+  let boundProp = null;
   const model = M.ident(), mtmp = M.ident();
   function drawProp(mesh, m, tint, opt = {}) {
     gl.uniformMatrix4fv(P.prop.u.uModel, false, m); gl.uniform3fv(P.prop.u.uTint, tint); gl.uniform1f(P.prop.u.uEmit, opt.emit || 0); gl.uniform1f(P.prop.u.uWave, opt.wave || 0); gl.uniform1f(P.prop.u.uQ, 1);
-    attrib(P.prop, 'aPos', mesh.vb, 3, gl.FLOAT, false, 28, 0); attrib(P.prop, 'aNrm', mesh.vb, 3, gl.BYTE, true, 28, 12); attrib(P.prop, 'aCol', mesh.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib); gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
+    if (boundProp !== mesh) { boundProp = mesh; attrib(P.prop, 'aPos', mesh.vb, 3, gl.FLOAT, false, 28, 0); attrib(P.prop, 'aNrm', mesh.vb, 3, gl.BYTE, true, 28, 12); attrib(P.prop, 'aCol', mesh.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib); }
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
-  function drawWeaponMesh(prog, w, m) {
-    const g = w.gpu; gl.uniformMatrix4fv(prog.u.uModel, false, m); gl.uniform1f(prog.u.uQ, g.q);
+  const WHITE = [1, 1, 1];
+  function useProps(vp) { useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, vp); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1); }
+  function drawWeaponMesh(w, m) {
+    const prog = P.prop; gl.uniform3fv(prog.u.uTint, WHITE); gl.uniform1f(prog.u.uEmit, 0); gl.uniform1f(prog.u.uWave, 0);
+    const g = w.gpu; boundProp = null; gl.uniformMatrix4fv(prog.u.uModel, false, m); gl.uniform1f(prog.u.uQ, g.q);
     attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 16, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 16, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 16, 12);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
@@ -550,7 +576,7 @@ function createRenderer(canvas) {
   function bindSkin(prog, g) {
     attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 24, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 24, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 24, 12);
     attrib(prog, 'aJnt', g.vb, 4, gl.UNSIGNED_BYTE, false, 24, 16); attrib(prog, 'aWgt', g.vb, 4, gl.UNSIGNED_BYTE, true, 24, 20);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.uniform1f(prog.u.uQ, g.q);
+    gl.uniform1f(prog.u.uQ, g.q);
   }
 
   // ---------------- particles / fx
@@ -571,7 +597,7 @@ function createRenderer(canvas) {
     fxVert(a[0] - s[0], a[1] - s[1], a[2] - s[2], 2, 0, c); fxVert(a[0] + s[0], a[1] + s[1], a[2] + s[2], 3, 0, c); fxVert(b[0] + s[0], b[1] + s[1], b[2] + s[2], 3, 1, c); fxVert(b[0] - s[0], b[1] - s[1], b[2] - s[2], 2, 1, c);
   };
   R.ground = function (x, y, z, size, c) { fxVert(x - size, y, z - size, 0, 0, c); fxVert(x + size, y, z - size, 1, 0, c); fxVert(x + size, y, z + size, 1, 1, c); fxVert(x - size, y, z + size, 0, 1, c); };
-  function flushFx(additiveFrom) {
+  function flushFx() {
     if (!fxN) return;
     useProgram(P.fx); gl.uniformMatrix4fv(P.fx.u.uVP, false, VP);
     gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, fxN * 9));
@@ -593,7 +619,7 @@ function createRenderer(canvas) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     // world
     useProgram(P.world); gl.uniformMatrix4fv(P.world.u.uVP, false, VP); setLight(P.world, true); gl.uniform1i(P.world.u.uTex, 0); gl.activeTexture(gl.TEXTURE0);
-    for (const b of batches) { gl.bindTexture(gl.TEXTURE_2D, textures[b.mat] || textures[0]); bindWorldAttribs(P.world, b); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++; }
+    drawWorld(P.world, batches);
     gl.disable(gl.CULL_FACE);
     // characters
     if (S) {
@@ -606,21 +632,22 @@ function createRenderer(canvas) {
         gl.uniform3fv(P.skin.u.uTeamA, team[0]); gl.uniform3fv(P.skin.u.uTeamB, team[1]); gl.uniform3fv(P.skin.u.uTint, c.flash ? [1.8, 1.4, 1.4] : [1, 1, 1]);
         charModel(model, c.x, c.y, c.z, c.yaw);
         gl.uniformMatrix4fv(P.skin.u.uModel, false, model); gl.uniform4fv(P.skin.u.uBones, c.ch.bones);
-        gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
+        const m = Math.hypot(c.x - cam.x, c.z - cam.z) / Pm[5] > (R.lite ? 6 : 13) ? g.low : g; // 13: about 18 m without a scope, 70 px tall at FHD
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
       }
-      useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, VP); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1);
+      useProps(VP);
       for (const c of scene.characters) {
         if (!c.visible || c.ch.deadT > 1.2) continue;
         const w = S.weapons[c.weapon] || S.weapons.rifle; charModel(model, c.x, c.y, c.z, c.yaw);
-        M.mul(mtmp, model, c.ch.gun); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0);
-        drawWeaponMesh(P.prop, w, mtmp);
+        M.mul(mtmp, model, c.ch.gun); drawWeaponMesh(w, mtmp);
       }
-    } else { useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, VP); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1); }
+    } else useProps(VP);
     // props
     for (const p of scene.props) {
+      if (!R.sees(p.x, p.y, p.z, p.sy > 2 ? p.sy : 1.8)) continue;
       if (p.kind === 'box') { M.model(model, p.x, p.y, p.z, p.yaw || 0, p.sx, p.sy, p.sz); drawProp(unitBox, model, p.color, {emit: p.emit}); }
       else if (p.kind === 'cloth') { M.model(model, p.x, p.y, p.z, p.yaw || 0, 1, 1, 1); drawProp(cloth, model, p.color, {wave: .09}); }
-      else if (p.kind === 'weapon' && S) { const w = S.weapons[p.weapon]; if (!w) continue; M.model(model, p.x, p.y, p.z, p.yaw || 0); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); drawWeaponMesh(P.prop, w, model); }
+      else if (p.kind === 'weapon' && S) { const w = S.weapons[p.weapon]; if (!w) continue; M.model(model, p.x, p.y, p.z, p.yaw || 0); drawWeaponMesh(w, model); }
     }
     // sky (only where nothing was drawn)
     useProgram(P.sky); gl.uniformMatrix4fv(P.sky.u.uInvVP, false, invVP); gl.uniform3fv(P.sky.u.uSun, sun); gl.uniform3fv(P.sky.u.uFogCol, LIGHT.uFogCol);
@@ -640,12 +667,12 @@ function createRenderer(canvas) {
       if (vm.pitch) M.mul(local, local, M.aroundPoint(M.ident(), [1, 0, 0], vm.pitch, [0, 0, 0]));
       if (vm.roll) M.mul(local, local, M.aroundPoint(M.ident(), [0, 0, 1], vm.roll, [0, 0, 0]));
       const sc = M.ident(); sc[0] = sc[5] = sc[10] = vmScale;
-      const m1 = M.mul(M.ident(), camW, local), m2 = M.mul(M.ident(), m1, sc), vmModel = m2;
+      const m1 = M.mul(M.ident(), camW, local), vmModel = M.mul(M.ident(), m1, sc);
       const vpm = M.mul(M.ident(), vP, V);
       // First person shows the weapon only (no arms).
-      useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, vpm); setLight(P.prop, true); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0); gl.uniform1f(P.prop.u.uUseShadow, 1);
+      useProps(vpm);
       const w = S.weapons[vm.weapon] || S.weapons.rifle;
-      drawWeaponMesh(P.prop, w, vmModel);
+      drawWeaponMesh(w, vmModel);
       // muzzle flash in viewmodel space
       if (vm.flash > 0) {
         const vi = R.vmInfo(vm.weapon), mz = [0, vi.top * .45, -vi.muzzle - .03];

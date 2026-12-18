@@ -181,14 +181,13 @@ function buildLayout() {
 
 function createGeometry() {
   const layout = buildLayout();
-  const destroyedMap = new Set();
   const colliders = [], boxes = [];
-  for (const b of layout.solids) { b.did = ''; boxes.push(b); colliders.push(b); }
+  for (const b of layout.solids) { boxes.push(b); colliders.push(b); }
   const terrain = layout.terrain;
-  for (const t of terrain) if (t.stair) { const s = {x: t.x, y: t.h / 2, z: t.z, sx: t.sx, sy: t.h, sz: t.sz, mat: t.mat ?? MAT.STONE, solid: true, did: '', stepCollider: true}; boxes.push(s); colliders.push(s); }
+  for (const t of terrain) if (t.stair) { const s = {x: t.x, y: t.h / 2, z: t.z, sx: t.sx, sy: t.h, sz: t.sz, mat: t.mat ?? MAT.STONE, solid: true, stepCollider: true}; boxes.push(s); colliders.push(s); }
   // Invisible boundary planes stop anything leaving the playable area.
-  for (const x of [-44, 44]) colliders.push({x, y: 0, z: 0, sx: 1, sy: 2000, sz: 118, boundary: true, did: ''});
-  for (const z of [-58, 58]) colliders.push({x: 0, y: 0, z, sx: 90, sy: 2000, sz: 1, boundary: true, did: ''});
+  for (const x of [-44, 44]) colliders.push({x, y: 0, z: 0, sx: 1, sy: 2000, sz: 118, boundary: true});
+  for (const z of [-58, 58]) colliders.push({x: 0, y: 0, z, sx: 90, sy: 2000, sz: 1, boundary: true});
 
   // Uniform-grid broadphase (cell 4 m) shared by every collision query.
   const CELL = 4;
@@ -212,7 +211,6 @@ function createGeometry() {
     return out;
   }
   const scratch = [], scratch2 = [];
-  const isDestroyed = o => !!(o && o.did && destroyedMap.has(o.did));
 
   function terrainHeight(x, z, maxHeight = Infinity) {
     let h = 0;
@@ -222,7 +220,7 @@ function createGeometry() {
   const overlaps = (x, z, b, r = .38) => x + r > b.x - b.sx / 2 && x - r < b.x + b.sx / 2 && z + r > b.z - b.sz / 2 && z - r < b.z + b.sz / 2;
   function collides(x, z, entity) {
     const feet = entity.y - (entity.eyeHeight || 1.68), top = feet + (entity.crouch ? 1.33 : 1.92);
-    for (const b of query(colliderGrid, x - .5, z - .5, x + .5, z + .5, scratch, true)) if (!isDestroyed(b) && overlaps(x, z, b, b.stepCollider ? .18 : .38) && top > b.y - b.sy / 2 + .03 && feet < b.y + b.sy / 2 - .03) return true;
+    for (const b of query(colliderGrid, x - .5, z - .5, x + .5, z + .5, scratch, true)) if (overlaps(x, z, b, b.stepCollider ? .18 : .38) && top > b.y - b.sy / 2 + .03 && feet < b.y + b.sy / 2 - .03) return true;
     return false;
   }
   // Highest walkable surface under a circle (terrain tops and box tops below maxHeight).
@@ -263,7 +261,6 @@ function createGeometry() {
   function shotWallHit(q, x, y, z) {
     let best = {type: 'none', t: 1.01};
     for (const o of query(colliderGrid, q.x - .1, q.z - .1, x + .1, z + .1, scratch, true)) {
-      if (isDestroyed(o)) continue;
       const pad = .045, t = segmentAabb(q.x, q.y, q.z, x, y, z, o.x - o.sx / 2 - pad, o.y - o.sy / 2 - pad, o.z - o.sz / 2 - pad, o.x + o.sx / 2 + pad, o.y + o.sy / 2 + pad, o.z + o.sz / 2 + pad);
       if (t != null && t < best.t) best = {type: 'wall', obj: o, t};
     }
@@ -274,15 +271,31 @@ function createGeometry() {
     }
     return best;
   }
-  function applyMapDestroy() { return 0; }
+
+  // Grenade flight, shared by the server and the client preview so both bounce identically.
+  function stepGrenade(p, dt, onBounce) {
+    const n = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy, p.vz) * dt / .12)), s = dt / n;
+    for (let j = 0; j < n; j++) {
+      p.vy -= 14 * s;
+      for (const axis of ['x', 'y', 'z']) {
+        const v = 'v' + axis, old = p[axis]; p[axis] += p[v] * s;
+        if (axis === 'y') { const floor = supportFloor(p.x, p.z, p.y + .15, .1); if (p.y < floor + .13) { if (onBounce && p.vy < -2) onBounce(p); p.y = floor + .13; p.vy = Math.abs(p.vy) * .42; p.vx *= .74; p.vz *= .74; continue; } }
+        let hit = Math.abs(p.x) > 43.4 || Math.abs(p.z) > 57.4;
+        if (!hit) for (const b of query(colliderGrid, p.x - .13, p.z - .13, p.x + .13, p.z + .13, scratch, false)) if (overlaps(p.x, p.z, b, .13) && Math.abs(p.y - b.y) < b.sy / 2 + .1) { hit = true; break; }
+        if (hit) { p[axis] = old; p[v] *= -.46; }
+      }
+    }
+  }
 
   // ---- navigation grid (2 m)
+  function walkable(x, z, m) {
+    for (const o of query(colliderGrid, x - .7, z - .7, x + .7, z + .7, scratch, false)) if (o.y - o.sy / 2 < 1.92 && Math.abs(x - o.x) < o.sx / 2 + m && Math.abs(z - o.z) < o.sz / 2 + m) return false;
+    return true;
+  }
   const NAV = 2, navGrid = new Map(), navKey = (x, z) => x * 1000 + z;
   for (let x = -21; x <= 21; x++) for (let z = -28; z <= 28; z++) {
     const wx = x * NAV, wz = z * NAV;
-    let blocked = false;
-    for (const o of query(colliderGrid, wx - .7, wz - .7, wx + .7, wz + .7, scratch, false)) if (o.y - o.sy / 2 < 1.92 && Math.abs(wx - o.x) < o.sx / 2 + .65 && Math.abs(wz - o.z) < o.sz / 2 + .65) { blocked = true; break; }
-    if (!blocked) navGrid.set(navKey(x, z), {x: wx, z: wz, ix: x, iz: z});
+    if (walkable(wx, wz, .65)) navGrid.set(navKey(x, z), {x: wx, z: wz, ix: x, iz: z});
   }
   function nearestNav(x, z) {
     const ix = Math.round(x / NAV), iz = Math.round(z / NAV);
@@ -307,29 +320,24 @@ function createGeometry() {
   function navRoute(x, z, gx, gz, lane = 0, avoid = null) {
     const s = nearestNav(x, z), g = nearestNav(gx, gz);
     if (!s || !g) return [];
-    const open = [s], cost = new Map([[navKey(s.ix, s.iz), 0]]), parent = new Map(), closed = new Set(), hopTo = new Map();
-    let visits = 0;
-    while (open.length && visits++ < 3000) {
-      let bi = 0, bf = Infinity;
-      for (let i = 0; i < open.length; i++) { const n = open[i], f = cost.get(navKey(n.ix, n.iz)) + Math.hypot(n.x - g.x, n.z - g.z); if (f < bf) { bf = f; bi = i; } }
-      const n = open[bi]; open[bi] = open[open.length - 1]; open.pop();
-      const k = navKey(n.ix, n.iz);
-      if (n === g) break;
-      if (closed.has(k)) continue; closed.add(k);
+    const heap = [], cost = new Map(), parent = new Map(), closed = new Set(), hopTo = new Map();
+    const push = (n, f) => { let i = heap.length; heap.push(null); while (i) { const p = (i - 1) >> 1; if (heap[p].f <= f) break; heap[i] = heap[p]; i = p; } heap[i] = {n, f}; };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++; if (heap[c].f >= last.f) break; heap[i] = heap[c]; i = c; } heap[i] = last; } return top.n; };
+    const relax = (n, m, c, hop) => { const mk = navKey(m.ix, m.iz); if (closed.has(mk) || c >= (cost.get(mk) ?? Infinity)) return; cost.set(mk, c); parent.set(mk, n); if (hop) hopTo.set(mk, hop); else hopTo.delete(mk); push(m, c + Math.hypot(m.x - g.x, m.z - g.z)); };
+    cost.set(navKey(s.ix, s.iz), 0); push(s, 0);
+    while (heap.length) {
+      const n = pop(), k = navKey(n.ix, n.iz); if (n === g) break;
+      if (closed.has(k)) continue; closed.add(k); const base = cost.get(k);
       for (const [dx, dz] of DIRS) {
         const m = navGrid.get(navKey(n.ix + dx, n.iz + dz)); if (!m) continue;
-        const mk = navKey(m.ix, m.iz); if (closed.has(mk)) continue;
         if (dx && dz && (!navGrid.has(navKey(n.ix + dx, n.iz)) || !navGrid.has(navKey(n.ix, n.iz + dz)))) continue;
-        let c = cost.get(k) + Math.hypot(dx, dz) * NAV + Math.abs(m.x - lane) * .1;
+        let c = base + Math.hypot(dx, dz) * NAV + Math.abs(m.x - lane) * .1;
         if (avoid) for (const a of avoid) { const d = Math.hypot(m.x - a.x, m.z - a.z); if (d < 9) c += (9 - d) * 1.4; }
-        if (c < (cost.get(mk) ?? Infinity)) { cost.set(mk, c); parent.set(mk, n); hopTo.delete(mk); open.push(m); }
+        relax(n, m, c);
       }
-      for (const v of vaults.get(k) || []) {
-        const mk = navKey(v.to.ix, v.to.iz), c = cost.get(k) + v.hop.len + .8 + v.hop.top * 1.2 + Math.abs(v.to.x - lane) * .1; if (closed.has(mk)) continue;
-        if (c < (cost.get(mk) ?? Infinity)) { cost.set(mk, c); parent.set(mk, n); hopTo.set(mk, v.hop); open.push(v.to); }
-      }
+      for (const v of vaults.get(k) || []) relax(n, v.to, base + v.hop.len + .8 + v.hop.top * 1.2 + Math.abs(v.to.x - lane) * .1, v.hop);
     }
-    if (!parent.has(navKey(g.ix, g.iz))) return s === g ? [] : [];
+    if (!parent.has(navKey(g.ix, g.iz))) return [];
     const route = [];
     for (let n = g; n && n !== s; n = parent.get(navKey(n.ix, n.iz))) route.push({x: n.x, z: n.z, hop: hopTo.get(navKey(n.ix, n.iz))});
     route.reverse();
@@ -346,11 +354,7 @@ function createGeometry() {
   }
   function walkLine(ax, az, bx, bz) {
     const d = Math.hypot(bx - ax, bz - az), steps = Math.ceil(d / .8);
-    for (let i = 1; i <= steps; i++) { const t = i / steps; if (!nearestWalkable(ax + (bx - ax) * t, az + (bz - az) * t)) return false; }
-    return true;
-  }
-  function nearestWalkable(x, z) {
-    for (const o of query(colliderGrid, x - .7, z - .7, x + .7, z + .7, scratch, false)) if (o.y - o.sy / 2 < 1.92 && Math.abs(x - o.x) < o.sx / 2 + .55 && Math.abs(z - o.z) < o.sz / 2 + .55) return false;
+    for (let i = 1; i <= steps; i++) { const t = i / steps; if (!walkable(ax + (bx - ax) * t, az + (bz - az) * t, .55)) return false; }
     return true;
   }
   function botTryMove(b, ai, vx, vz, spd, dt) {
@@ -381,8 +385,8 @@ function createGeometry() {
     return base;
   }
 
-  return {boxes, decor: layout.decor, terrain, colliders, crateProps, healthPacks, lowCover, destroyedMap, FLAG_POS, navGrid,
-    terrainHeight, supportFloor, ceilingAbove, ledge, wallBeside, vaults, segmentAabb, shotWallHit, navRoute, nearestNav, walkLine, botTryMove, collides, overlaps, chooseSpawnPoint, applyMapDestroy, isDestroyed};
+  return {boxes, decor: layout.decor, terrain, colliders, crateProps, healthPacks, lowCover, FLAG_POS, navGrid,
+    terrainHeight, supportFloor, ceilingAbove, ledge, wallBeside, vaults, segmentAabb, shotWallHit, navRoute, nearestNav, botTryMove, collides, stepGrenade, chooseSpawnPoint};
 }
 
 // ------------------------------------------------------------------ bots
@@ -448,8 +452,10 @@ function stepBot(g, id, b, ai, ctx, dt) {
     for (const f of ['A', 'B', 'C']) if (ctx.flags[f] === b.team) { const d = Math.hypot(FP[f].x - b.x, FP[f].z - b.z); if (d < bestD) { bestD = d; heal = FP[f]; } }
     if (heal) goal = heal;
   }
-  const goalKey = ai.retreat ? 'heal' + goal.x + ',' + goal.z : ai.targetFlag;
-  if ((ai.routeFlag !== goalKey || !ai.route || (!ai.route.length && Math.hypot(b.x - goal.x, b.z - goal.z) > 2.5)) && now >= ai.nextRouteAt) {
+  let lost = !enemy && !ai.retreat ? ai.lastKnown : null;
+  if (lost) { const d = Math.hypot(lost.x - b.x, lost.z - b.z); if (d < 3) lost = ai.lastKnown = null; else if (d < 10) goal = lost; else lost = null; }
+  const goalKey = ai.retreat ? 'heal' + goal.x + ',' + goal.z : lost ? 'lk' : ai.targetFlag;
+  if ((!enemy || ai.retreat) && (ai.routeFlag !== goalKey || !ai.route || (!ai.route.length && Math.hypot(b.x - goal.x, b.z - goal.z) > 2.5)) && now >= ai.nextRouteAt) {
     const avoid = [];
     for (const [oid, o] of ctx.actors) if (o.alive && o.team !== b.team && ai.retreat) avoid.push(o);
     ai.route = g.navRoute(b.x, b.z, goal.x, goal.z, ai.lane, avoid.length ? avoid : null);
@@ -494,11 +500,7 @@ function stepBot(g, id, b, ai, ctx, dt) {
     }
   } else if (ai.lastKnown) {
     faceX = ai.lastKnown.x; faceZ = ai.lastKnown.z;
-    if (!ai.retreat && Math.hypot(ai.lastKnown.x - b.x, ai.lastKnown.z - b.z) < 22) {
-      // Investigate the last known position with a pre-aimed approach.
-      if (!ai.route || ai.routeFlag !== 'lk') { ai.route = g.navRoute(b.x, b.z, ai.lastKnown.x, ai.lastKnown.z, ai.lane); ai.routeFlag = 'lk'; }
-      speed = 3.4;
-    }
+    if (lost) speed = 3.4; // approach pre-aimed
     if (ctx.throwGrenade && now > ai.nadeAt && ai.lastKnown && now - ai.lastKnown.t < 2500) {
       const d = Math.hypot(ai.lastKnown.x - b.x, ai.lastKnown.z - b.z);
       if (d > 8 && d < 20 && ctx.rand() < dt * .6) { ai.nadeAt = now + 14000 + ctx.rand() * 8000; const yaw = angleTo(b, ai.lastKnown.x, ai.lastKnown.z); ctx.throwGrenade(id, b, 0, yaw, Math.min(.6, .12 + d * .018)); }
@@ -578,7 +580,6 @@ function stepBot(g, id, b, ai, ctx, dt) {
     }
   } else if (!enemy) { ai.burst = 0; }
   b.vx = b.tvx; b.vz = b.tvz;
-  b.speed = Math.min(1, Math.hypot(b.tvx, b.tvz) / 5);
 }
 
 const api = {MAT, WEAPONS, BOT_WEAPON, FLAG_POS, SPAWN_Z, MAP_X, MAP_Z, segmentAabb, createGeometry, createBrain, stepBot};

@@ -12,7 +12,10 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#15130f;color:var(--ink);font:14px/1.35 var(--f);user-select:none;-webkit-user-select:none;touch-action:none}
 button,select,input{font-family:var(--f)}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
-canvas#tags{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#tags{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#tags div{position:absolute;left:0;top:0;width:0;height:0;display:none;will-change:transform;font:700 12px/14px system-ui;color:#9fd0ff}#tags .red{color:#ffb0a0}
+#tags b{position:absolute;left:-80px;width:160px;top:-11px;text-align:center;white-space:nowrap}
+#tags i{position:absolute;left:-18px;top:3px;width:36px;height:3px;background:rgba(0,0,0,.5)}#tags u{display:block;height:3px;background:#7dff9a}
 .hidden{display:none!important}
 .shadow{text-shadow:0 1px 2px rgba(0,0,0,.8)}
 .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
@@ -158,7 +161,7 @@ body.touch #perf{top:auto;bottom:12px}
 </head>
 <body>
 <canvas id="c"></canvas>
-<canvas id="tags"></canvas>
+<div id="tags"></div>
 <div id="hud" class="hidden">
   <canvas id="radar" width="360" height="360"></canvas>
   <div id="top" class="shadow">
@@ -202,9 +205,9 @@ body.touch #perf{top:auto;bottom:12px}
     <button type="button" class="go" id="go" disabled>불러오는 중…</button>
   </div>
 </div>
-<script src="core.js?v=20261219-city1"></script>
-<script src="engine.js?v=20261219-city1"></script>
-<script src="render.js?v=20261219-city1"></script>
-<script src="game.js?v=20261219-city1"></script>
+<script src="core.js?v=20261219-city2"></script>
+<script src="engine.js?v=20261219-city2"></script>
+<script src="render.js?v=20261219-city2"></script>
+<script src="game.js?v=20261219-city2"></script>
 </body>
 </html>

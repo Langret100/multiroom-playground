@@ -10,7 +10,7 @@ const embedded = window.parent !== window;
 const networkExpected = query.get('embed') === '1' && query.get('practice') !== '1';
 const autoPractice = query.get('practice') === '1';
 const perfOn = query.get('perf') === '1';
-const canvas = $('c'), tagsCv = $('tags'), tagsCtx = tagsCv.getContext('2d');
+const canvas = $('c'), tagsEl = $('tags');
 const overlay = $('overlay'), goBtn = $('go'), errorEl = $('error');
 const TAU = Math.PI * 2, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const now = () => performance.now();
@@ -296,7 +296,7 @@ function spread(w, t) {
 }
 function fire(t) {
   const w = W[me.weaponId];
-  if (!me.alive || t < me.nextFire || me.equipT < .9 || quizBlocks()) return;
+  if (!me.alive || t < me.nextFire || me.equipT < .9) return;
   if (me.reloadUntil || me.par) return; // hands are busy on the ledge
   me.rollT = 0;
   if (me.ammo <= 0) { me.nextFire = t + 250; play('pin', {rate: 2.5, vol: .35}); startReload(); return; }
@@ -335,7 +335,6 @@ function fire(t) {
   if (w.scope) { me.ads = false; me.rescopeAt = t + w.delay * .8; }
   if (!me.ammo) setTimeout(() => { if (!me.ammo) startReload(true); }, 120);
 }
-function quizBlocks() { return false; }
 
 // ------------------------------------------------------------------ movement
 function accelerate(dx, dz, wish, acc, dt) {
@@ -579,6 +578,9 @@ $('deathQuiz').onclick = requestRespawnQuiz;
 // ------------------------------------------------------------------ HUD
 const hud = {hpN: $('hpN'), hpI: $('hpI'), hp: $('hp'), ammoN: $('ammoN'), ammoM: $('ammoM'), wName: $('wName'), nade: $('nade'), reloadI: $('reloadI'), clock: $('clock'), sB: $('sBlue'), sR: $('sRed'), notice: $('notice'), prompt: $('prompt'), cross: $('cross'), hit: $('hit'), flash: $('flash'), hurt: $('hurt'), feed: $('feed'), dmg: $('dmg'), deathT: $('deathT'), perf: $('perf')};
 const xl = hud.cross.querySelector('.l'), xr = hud.cross.querySelector('.r'), xt = hud.cross.querySelector('.t'), xb = hud.cross.querySelector('.b'), xd = hud.cross.querySelector('.d');
+const els = {}, el = id => els[id] || (els[id] = $(id)), shown = new WeakMap();
+// Write a style/class/text only when it differs from what is already on the page.
+function put(node, key, value) { let m = shown.get(node); if (!m) shown.set(node, m = {}); if (m[key] === value) return; m[key] = value; if (key === 'text') node.textContent = value; else if (key[0] === '.') node.classList.toggle(key.slice(1), value); else node.style[key] = value; }
 let lastHud = '';
 function updateTop() {
   const sb = st.scores.blue, sr = st.scores.red;
@@ -621,25 +623,27 @@ function renderBoard() {
   rows.sort((a, b) => (a.team === b.team ? 0 : a.team === 'blue' ? -1 : 1) || ((st.kd.get(b.sid)?.k || 0) - (st.kd.get(a.sid)?.k || 0)));
   $('boardB').innerHTML = rows.map(r => { const kd = st.kd.get(r.sid) || {k: 0, d: 0}; return `<tr class="${r.team}${r.sid === st.mySid ? ' me' : ''}${r.alive ? '' : ' dead'}"><td>${String(r.nick).replace(/[<>&]/g, '')}</td><td>${kd.k}</td><td>${kd.d}</td><td>${r.alive ? '' : '사망'}</td></tr>`; }).join('');
 }
-function hudFrame(t, dt) {
+const isScoped = () => !!(W[me.weaponId].scope && me.ads && me.adsT > .8);
+const reloadPart = t => me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) : 0;
+function hudFrame(t) {
   const w = W[me.weaponId];
   const sig = me.hp + '|' + me.ammo + '|' + me.weaponId + '|' + me.nadeType + '|' + Math.ceil(Math.max(0, me.nadeReady - t) / 1000);
   if (sig !== lastHud) { lastHud = sig; hud.hpN.textContent = Math.max(0, Math.ceil(me.hp)); hud.hpI.style.width = Math.max(0, me.hp) + '%'; hud.hp.classList.toggle('low', me.hp <= 30); updateAmmo(); }
-  hud.reloadI.style.width = me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) * 100 + '%' : '0';
+  put(hud.reloadI, 'width', me.reloadUntil ? (reloadPart(t) * 100).toFixed(1) + '%' : '0');
   const remain = st.mode === 'solo' ? Math.max(0, st.engine.start + Lib.MATCH_MS - st.clock) : Math.max(0, st.endsAt - t), s = Math.ceil(remain / 1000), label = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   if (hud.clock.textContent !== label) {
     hud.clock.textContent = label; hud.clock.classList.toggle('warn', s <= 30);
     if ((s === 60 || s === 30) && st.timeCall !== s) { st.timeCall = s; toast(s + '초 남음 · ' + (st.scores.blue === st.scores.red ? '동점' : (st.scores.blue > st.scores.red) === (me.team === 'blue') ? '앞서는 중' : '뒤지는 중'), s === 30 ? '#ff8a7a' : '#fff'); }
   }
-  $('ammo').classList.toggle('low', me.ammo <= Math.ceil(w.mag * .25));
-  $('shield').classList.toggle('on', me.alive && me.protectUntil > t);
+  put(el('ammo'), '.low', me.ammo <= Math.ceil(w.mag * .25)); put(el('shield'), '.on', me.alive && me.protectUntil > t);
   // Dynamic crosshair: gap follows the real bullet spread.
   const px = Math.tan(spread(w, t)) / Math.tan(me.fov / 2) * innerHeight / 2, gap = 4 + px * .9;
-  const scopeView = !!(w.scope && me.ads && me.adsT > .8); document.body.classList.toggle('scoped', scopeView);
+  put(document.body, '.scoped', isScoped());
   // Sniper at the hip: dot only. Aiming down iron sights: the sights are the crosshair, keep a dot.
   const sniperHip = !!(w.scope && !me.ads), sights = !w.scope && me.adsT > .6, linesOff = sniperHip || sights;
-  for (const [el, x, y] of [[xl, -gap - 9, 0], [xr, gap, 0], [xt, 0, -gap - 9], [xb, 0, gap]]) { el.style.transform = `translate(${x}px,${y}px)`; el.style.display = linesOff ? 'none' : ''; }
-  xd.style.display = linesOff || w.pellets ? '' : 'none';
+  const g1 = gap.toFixed(1), g2 = (-gap - 9).toFixed(1);
+  for (const [node, x, y] of [[xl, g2, 0], [xr, g1, 0], [xt, 0, g2], [xb, 0, g1]]) { put(node, 'transform', `translate(${x}px,${y}px)`); put(node, 'display', linesOff ? 'none' : ''); }
+  put(xd, 'display', linesOff || w.pellets ? '' : 'none');
   // prompts
   let prompt = '';
   if (me.alive) {
@@ -648,11 +652,10 @@ function hudFrame(t, dt) {
     if (me.reloadUntil) prompt = '재장전 중';
     else if (me.ammo === 0) prompt = touch.active ? '장전 버튼으로 재장전' : 'R 재장전';
   }
-  if (hud.prompt.textContent !== prompt) { hud.prompt.textContent = prompt; hud.prompt.style.opacity = prompt ? 1 : 0; }
-  hud.flash.style.opacity = clamp(me.flash, 0, 1);
-  hud.hurt.style.opacity = clamp(me.hurtT * 2, 0, 1) * .9 + (me.hp < 30 && me.alive ? .35 : 0);
+  put(hud.prompt, 'text', prompt); put(hud.prompt, 'opacity', prompt ? 1 : 0);
+  put(hud.flash, 'opacity', clamp(me.flash, 0, 1)); put(hud.hurt, 'opacity', clamp(me.hurtT * 2, 0, 1) * .9 + (me.hp < 30 && me.alive ? .35 : 0));
   for (const el of hud.dmg.children) { const rel = wrap(+el.dataset.yaw - me.yaw); el.style.transform = `rotate(${-rel}rad)`; }
-  if (!me.alive) { const r = Math.max(0, Math.ceil((me.respawnAt - t) / 1000)); const txt = r > 0 ? r + '초 후 부활 · 1~4 위치 선택 · F 문제로 즉시 부활' : '부활 중…'; if (hud.deathT.textContent !== txt) hud.deathT.textContent = txt; }
+  if (!me.alive) { const r = Math.max(0, Math.ceil((me.respawnAt - t) / 1000)); const txt = r > 0 ? r + '초 후 부활 · 1~4 위치 선택 · F 문제로 즉시 부활' : '부활 중…'; put(hud.deathT, 'text', txt); }
 }
 const radar = $('radar'), rctx = radar.getContext('2d');
 const radarBase = (() => {
@@ -726,7 +729,7 @@ function showResult(r) {
 // ------------------------------------------------------------------ match setup
 const BOT_NAMES = ['알파', '브라보', '찰리', '델타', '에코', '폭스', '골프', '호텔'];
 function resetMatch() {
-  actors.clear(); st.kd.clear(); st.spotted.clear(); tracers.length = particles.length = nades.length = rockets.length = smokes.length = 0;
+  actors.clear(); tagsEl.replaceChildren(); st.kd.clear(); st.spotted.clear(); tracers.length = particles.length = nades.length = rockets.length = smokes.length = 0;
   Object.assign(st, {flags: {A: 'neutral', B: 'neutral', C: 'neutral'}, scores: {blue: 0, red: 0}, over: false, matchPoint: null, timeCall: 0, stateSeq: 0, shotSeq: 0, crates: [], heals: []});
   me.lifeSeq = -1; me.alive = false; quiz = null;
 }
@@ -780,7 +783,7 @@ window.addEventListener('message', e => {
 
 // ------------------------------------------------------------------ assets
 let assetsReady = false;
-fetch('assets/runner.bin?v=20261219-city1').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
+fetch('assets/runner.bin?v=20261219-city2').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
   R.loadCharacters(buf); assetsReady = true;
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
@@ -852,10 +855,11 @@ function updateActors(dt, t) {
     if (a.alive) sampleActor(a, t);
     if (!a.ch) a.ch = R.createCharacter(actors.size > 1 ? [...actors.keys()].indexOf(a.sid) : 0);
     const speed = Math.hypot(a.vx, a.vz), feet = a.y - a.eyeHeight;
-    const air = a.alive && feet - G.supportFloor(a.x, a.z, feet + .3) > .35;
+    a.floor = G.supportFloor(a.x, a.z, feet + .3); const air = a.alive && feet - a.floor > .35;
     a.vyS = (a.vyS || 0) + ((a.alive && a.feetWas != null ? (feet - a.feetWas) / Math.max(dt, .004) : 0) - (a.vyS || 0)) * Math.min(1, dt * 18); a.feetWas = feet;
     const act = a.act === 1 ? 'slide' : a.act === 2 ? 'climb' : a.act === 3 || a.act === 4 ? 'wall' : a.act === 5 ? 'roll' : null;
-    R.animate(a.ch, dt, {act, wallSide: a.act === 4 ? -1 : 1, vy: a.vyS, sprint: speed > 5, weapon: W[a.weaponId]?.key || 'rifle', speed, moveAngle: wrap(Math.atan2(-a.vx, -a.vz) - a.yaw), crouch: a.crouch, air, dead: !a.alive, aiming: t - a.lastFire < 1500 || speed < .3, hit: a.hitT > 0, pitch: a.pitch});
+    a.seen = R.sees(a.x, a.y - .7, a.z, 3); a.poseDt = (a.poseDt || 0) + dt; a.poseSkip = a.seen ? 0 : ((a.poseSkip || 0) + 1) % 4;
+    if (!a.poseSkip) { R.animate(a.ch, a.poseDt, {act, wallSide: a.act === 4 ? -1 : 1, vy: a.vyS, sprint: speed > 5, weapon: W[a.weaponId]?.key || 'rifle', speed, moveAngle: wrap(Math.atan2(-a.vx, -a.vz) - a.yaw), crouch: a.crouch, air, dead: !a.alive, aiming: t - a.lastFire < 1500 || speed < .3, hit: a.hitT > 0, pitch: a.pitch}); a.poseDt = 0; }
     a.hitT = Math.max(0, a.hitT - dt); a.muzzle = Math.max(0, a.muzzle - dt);
     if (a.alive) a.deadFor = 0; else a.deadFor = (a.deadFor || 0) + dt;
     // Enemy footsteps: running enemies are audible, walking ones are not.
@@ -867,22 +871,11 @@ function updateActors(dt, t) {
     }
   }
 }
-function stepNade(p, dt) {
-  const n = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy, p.vz) * dt / .12)), s = dt / n;
-  for (let j = 0; j < n; j++) {
-    p.vy -= 14 * s;
-    for (const axis of ['x', 'y', 'z']) {
-      const v = 'v' + axis, old = p[axis]; p[axis] += p[v] * s;
-      const floor = G.supportFloor(p.x, p.z, p.y + .15, .1);
-      if (axis === 'y' && p.y < floor + .13) { p.y = floor + .13; if (p.vy < -2) play('bounce', {x: p.x, z: p.z, vol: .5, range: 30}); p.vy = Math.abs(p.vy) * .42; p.vx *= .74; p.vz *= .74; }
-      else if (axis !== 'y' && (Math.abs(p.x) > 43.4 || Math.abs(p.z) > 57.4 || G.colliders.some(b => !b.boundary && Math.abs(p.x - b.x) < b.sx / 2 + .13 && Math.abs(p.y - b.y) < b.sy / 2 + .13 && Math.abs(p.z - b.z) < b.sz / 2 + .13))) { p[axis] = old; p[v] *= -.46; }
-    }
-  }
-}
+const nadeBounce = p => play('bounce', {x: p.x, z: p.z, vol: .5, range: 30});
 function updateFx(dt) {
   for (let i = tracers.length - 1; i >= 0; i--) { const tr = tracers[i]; tr.t += dt; if (tr.t * tr.speed > tr.dist + 4) tracers.splice(i, 1); }
   for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.t += dt; if (p.t >= p.life) { particles.splice(i, 1); continue; } p.vy -= (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < .02 && p.g > 0) { p.y = .02; p.vy *= -.3; p.vx *= .5; p.vz *= .5; } }
-  for (let i = nades.length - 1; i >= 0; i--) { const p = nades[i]; p.t += dt; if (p.t > 2.6) { nades.splice(i, 1); continue; } stepNade(p, dt); }
+  for (let i = nades.length - 1; i >= 0; i--) { const p = nades[i]; p.t += dt; if (p.t > 2.6) { nades.splice(i, 1); continue; } G.stepGrenade(p, dt, nadeBounce); }
   for (let i = rockets.length - 1; i >= 0; i--) {
     const r = rockets[i]; r.life -= dt; const nx = r.x + r.vx * dt, ny = r.y + r.vy * dt, nz = r.z + r.vz * dt;
     if (r.life <= 0 || G.shotWallHit(r, nx, ny, nz).type === 'wall' || ny < .05) { rockets.splice(i, 1); continue; }
@@ -906,8 +899,7 @@ function drawFx(R) {
   // remote muzzle flashes + blob shadows
   for (const a of actors.values()) {
     if (a.deadFor > 5) continue;
-    const fl = G.supportFloor(a.x, a.z, a.y - a.eyeHeight + .3);
-    R.ground(a.x, fl + .03, a.z, .55, [0, 0, 0, .32]);
+    R.ground(a.x, a.floor + .03, a.z, .55, [0, 0, 0, .32]);
     if (a.muzzle > 0 && a.alive) { const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw); R.billboard(a.x + fx * .75 + fz * -.12, a.y - .32, a.z + fz * .75 - fx * -.12, .16, [1, .7, .3, 0]); }
   }
   // capture zones
@@ -935,19 +927,15 @@ function sceneProps(t) {
   for (const r of rockets) props.push({kind: 'box', x: r.x, y: r.y, z: r.z, sx: .12, sy: .12, sz: .12, color: [.3, .35, .25]});
   return props;
 }
-function drawTags(t) {
-  const dpr = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
-  if (tagsCv.width !== w || tagsCv.height !== h) { tagsCv.width = w; tagsCv.height = h; }
-  tagsCtx.clearRect(0, 0, w, h); if (!st.live) return;
-  tagsCtx.font = `700 ${12 * dpr}px system-ui`; tagsCtx.textAlign = 'center';
+function drawTags() {
   for (const a of actors.values()) {
-    if (!a.alive || a.team !== me.team) continue;
-    const p = R.project(a.x, a.y + .45, a.z); if (!p || Math.abs(p[0]) > 1 || Math.abs(p[1]) > 1) continue;
-    const d = Math.hypot(a.x - me.x, a.z - me.z), x = (p[0] + 1) / 2 * w, y = (1 - p[1]) / 2 * h;
-    tagsCtx.globalAlpha = d > 40 ? .55 : .9; tagsCtx.fillStyle = a.team === 'blue' ? '#9fd0ff' : '#ffb0a0';
-    tagsCtx.fillText(a.nick, x, y); tagsCtx.fillStyle = 'rgba(0,0,0,.5)'; tagsCtx.fillRect(x - 18 * dpr, y + 3 * dpr, 36 * dpr, 3 * dpr); tagsCtx.fillStyle = '#7dff9a'; tagsCtx.fillRect(x - 18 * dpr, y + 3 * dpr, 36 * dpr * a.hp / 100, 3 * dpr);
+    if (a.team !== me.team) continue;
+    if (!a.tag) { const el = document.createElement('div'), name = document.createElement('b'), hp = document.createElement('i'); el.className = a.team; name.textContent = a.nick; hp.append(document.createElement('u')); el.append(name, hp); tagsEl.append(el); a.tag = el; a.tagHp = hp.firstChild; }
+    const p = st.live && a.alive ? R.project(a.x, a.y + .45, a.z) : null, on = !!p && Math.abs(p[0]) <= 1 && Math.abs(p[1]) <= 1;
+    put(a.tag, 'display', on ? 'block' : 'none'); if (!on) continue;
+    put(a.tag, 'transform', `translate(${((p[0] + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - p[1]) / 2 * innerHeight).toFixed(1)}px)`);
+    put(a.tag, 'opacity', Math.hypot(a.x - me.x, a.z - me.z) > 40 ? .55 : .9); put(a.tagHp, 'width', Math.max(0, a.hp) + '%');
   }
-  tagsCtx.globalAlpha = 1;
 }
 
 // ------------------------------------------------------------------ main loop
@@ -958,7 +946,7 @@ function resize() {
   const cap = 1920 * 1200, k = Math.min(1, Math.sqrt(cap / (w * h)));
   R.resize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
 }
-let last = now(), frames = 0, fpsT = 0, fps = 0, radarT = 0, raf = 0;
+let last = now(), frames = 0, fpsT = 0, fps = 0, slow = 0, radarT = 0, raf = 0;
 function loop(t) {
   if (disposed) return;
   raf = requestAnimationFrame(loop);
@@ -985,10 +973,10 @@ function loop(t) {
     const a = t * .00004;
     R.setCamera({x: Math.sin(a) * 30, y: 17, z: Math.cos(a) * 38, yaw: a, pitch: -.38, roll: 0, fov: 1.2});
   } else R.setCamera({x: me.x + (Math.random() - .5) * shake * .1, y: camY + (Math.random() - .5) * shake * .1, z: me.z, yaw: me.yaw - me.punchY * .5, pitch: camPitch, roll, fov: me.fov});
-  const scoped = w.scope && me.ads && me.adsT > .8;
+  const scoped = isScoped();
   const chars = [];
-  for (const a of actors.values()) if (a.ch && a.deadFor < 5) chars.push({ch: a.ch, x: a.x, y: a.y - a.eyeHeight - (a.deadFor > 3.5 ? (a.deadFor - 3.5) * .6 : 0), z: a.z, yaw: a.yaw, team: a.team, visible: true, weapon: W[a.weaponId]?.key || 'rifle', flash: a.hitT > 0});
-  const reloadP = me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) : 0, dip = Math.sin(reloadP * Math.PI);
+  for (const a of actors.values()) if (a.ch && a.deadFor < 5) chars.push({ch: a.ch, x: a.x, y: a.y - a.eyeHeight - (a.deadFor > 3.5 ? (a.deadFor - 3.5) * .6 : 0), z: a.z, yaw: a.yaw, team: a.team, visible: R.sees(a.x, a.y - .7, a.z, 2.5), weapon: W[a.weaponId]?.key || 'rifle', flash: a.hitT > 0});
+  const reloadP = reloadPart(t), dip = Math.sin(reloadP * Math.PI);
   const ads = me.adsT * (w.scope ? 0 : 1), sp = Math.min(1, Math.hypot(me.vx, me.vz) / 5);
   // CS-style viewmodel: at the hip the gun sits close in the lower-right corner with the stock
   // running off-screen. Aiming brings it to the middle with the top of the sights just under the
@@ -1000,10 +988,14 @@ function loop(t) {
     y: hipY + (adsY - hipY) * e - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free - dip * .12 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .05 - me.parT * .16,
     z: hipZ + (adsZ - hipZ) * e + me.kick * .035, yaw: .05 * (1 - e) + me.sprintT * .7, pitch: me.kick * .05 * free - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35 - me.parT * .5, roll: dip * .35 + me.sprintT * .25 + me.parT * .3 - me.roll * .6, flash: me.muzzle > 0 ? 1 : 0};
   R.render({dt, characters: chars, props: sceneProps(t), fx: drawFx, viewmodel: vm});
-  if (st.live) { hudFrame(t, dt); if (t - radarT > 66) { radarT = t; drawRadar(t); } }
-  drawTags(t);
+  if (st.live) { hudFrame(t); if (t - radarT > 66) { radarT = t; drawRadar(t); } }
+  drawTags();
   frames++; fpsT += real;
-  if (fpsT >= .5) { fps = frames / fpsT; frames = 0; fpsT = 0; if (perfOn) { hud.perf.style.display = 'block'; hud.perf.textContent = `FPS ${fps.toFixed(0)}\nRES ${canvas.width}x${canvas.height}\nDRAW ${R.stats.draws}\nPOS ${me.x.toFixed(1)},${me.y.toFixed(2)},${me.z.toFixed(1)}`; } }
+  if (fpsT >= .5) {
+    fps = frames / fpsT; frames = 0; fpsT = 0;
+    // Below 60 for two seconds in a match: switch to the cheaper shading for good. Resolution never changes.
+    slow = live && fps < 56 ? slow + 1 : 0; if (slow >= 4) R.lite = true;
+    if (perfOn) { hud.perf.style.display = 'block'; hud.perf.textContent = `FPS ${fps.toFixed(0)}\nRES ${canvas.width}x${canvas.height}\nDRAW ${R.stats.draws}${R.lite ? ' LITE' : ''}\nPOS ${me.x.toFixed(1)},${me.y.toFixed(2)},${me.z.toFixed(1)}`; } }
 }
 raf = requestAnimationFrame(loop);
 document.addEventListener('visibilitychange', () => { if (document.hidden && st.mode === 'solo' && st.live && !st.over) showPause(); });

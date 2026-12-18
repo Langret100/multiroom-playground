@@ -58,7 +58,7 @@ const bodies = [buildBody(A, 6200), buildBody(F, 6200)];
 const CLIPS = [
   [A, 'Pistol_Idle_Loop', 'idle', 15], [A, 'Walk_Loop', 'walk', 20], [A, 'Jog_Fwd_Loop', 'run', 30], [A, 'Sprint_Loop', 'sprint', 30], [A, 'Crouch_Idle_Loop', 'crouch', 10], [A, 'Crouch_Fwd_Loop', 'sneak', 20],
   [A, 'Jump_Start', 'jump', 30, .25, .9], [A, 'Jump_Loop', 'fall', 10], [A, 'Jump_Land', 'land', 30, 0, .55], [A, 'Roll', 'roll', 30], [A, 'Hit_Chest', 'hit', 30], [A, 'Death01', 'death', 24],
-  [B, 'ClimbUp_1m', 'climb', 30], [B, 'Slide_Loop', 'slide', 10], [B, 'NinjaJump_Idle_Loop', 'tuck', 10], [B, 'Idle_Rail_Loop', 'rail', 10]
+  [B, 'ClimbUp_1m', 'climb', 30], [B, 'Slide_Loop', 'slide', 10], [B, 'NinjaJump_Idle_Loop', 'tuck', 10]
 ];
 const quat = m => { const t = m[0] + m[5] + m[10]; let q; if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(m[6]-m[9])/s, (m[8]-m[2])/s, (m[1]-m[4])/s, s/4]; } else if (m[0] > m[5] && m[0] > m[10]) { const s = Math.sqrt(1 + m[0] - m[5] - m[10]) * 2; q = [s/4, (m[4]+m[1])/s, (m[8]+m[2])/s, (m[6]-m[9])/s]; } else if (m[5] > m[10]) { const s = Math.sqrt(1 + m[5] - m[0] - m[10]) * 2; q = [(m[4]+m[1])/s, s/4, (m[9]+m[6])/s, (m[8]-m[2])/s]; } else { const s = Math.sqrt(1 + m[10] - m[0] - m[5]) * 2; q = [(m[8]+m[2])/s, (m[9]+m[6])/s, s/4, (m[1]-m[4])/s]; } const l = Math.hypot(...q); return q.map(x => x / l); };
 const clips = {}, rootInv = M4.invert(bodies[0].armature);
@@ -115,7 +115,9 @@ function pack(src, skinned) {
   const p4 = new Int16Array(vc * 4), n4 = new Int8Array(vc * 4); for (let i = 0; i < vc; i++) for (let c = 0; c < 3; c++) { p4[i*4+c] = Math.round(m.p[i*3+c] / q); n4[i*4+c] = Math.round(m.n[i*3+c] * 127); }
   r.pos = push(p4); r.nrm = push(n4); r.col = push(Uint8Array.from(m.c));
   if (skinned) { r.jnt = push(Uint8Array.from(m.j)); const w = new Uint8Array(vc * 4); for (let i = 0; i < vc; i++) { let s = 0; for (let c = 1; c < 4; c++) { w[i*4+c] = Math.round(m.w[i*4+c] * 255); s += w[i*4+c]; } w[i*4] = 255 - s; } r.wgt = push(w); }
-  r.idx = push(Uint16Array.from(m.idx)); return r;
+  r.idx = push(Uint16Array.from(m.idx));
+  if (skinned) { const low = MeshoptSimplifier.simplify(Uint32Array.from(m.idx), Float32Array.from(m.p), 3, 1700 * 3, .05, ['LockBorder'])[0]; r.low = push(Uint16Array.from(low)); r.lowCount = low.length; console.log('low detail', low.length / 3); }
+  return r;
 }
 const meta = {version: 2, bones: BONES, parents: bodies[0].joints.map(j => j.parent), armature: bodies[0].armature,
   bodies: bodies.map(b => ({t: b.joints.map(j => j.t), r: b.joints.map(j => j.r), invBind: push(Float32Array.from(b.invBind)), mesh: pack(b.mesh, true)})),
