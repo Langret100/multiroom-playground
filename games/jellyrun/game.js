@@ -62,7 +62,7 @@ const tint = (c, k) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), k);
 
 // ------------------------------------------------------------------ course meshes
 const courseGroup = new THREE.Group(); scene.add(courseGroup);
-let dyn = {sliders: [], spinners: [], balls: [], crown: null, goo: null, balloons: null};
+let dyn = {sliders: [], spinners: [], balls: [], crown: null, goo: null, balloons: null, traps: [], gate: null};
 function disposeGroup(g) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.userData.cached) return; if (m.map && ![dotsTex, stripeTex, swirlTex, checkTex].includes(m.map)) m.map.dispose(); m.dispose(); }); }); g.clear(); }
 function textBanner(text, bg, fg) { const t = tex((x, s) => { x.fillStyle = bg; x.fillRect(0, 0, s, s); x.font = `900 ${s * 0.16}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = s * 0.03; x.strokeStyle = '#2a1530'; x.strokeText(text, s / 2, s / 2); x.fillStyle = fg; x.fillText(text, s / 2, s / 2); }, 512); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; }
 function arch(x0, x1, y, z, text, col) {
@@ -100,9 +100,10 @@ function sideProps(spots, r) {
   if (bm) dyn.balloons = {m: bm, list: balloons};
 }
 function buildCourseMeshes(C) {
-  disposeGroup(courseGroup); dyn = {sliders: [], spinners: [], balls: [], crown: null, goo: null, balloons: null};
+  disposeGroup(courseGroup); dyn = {sliders: [], spinners: [], balls: [], crown: null, goo: null, balloons: null, traps: [], gate: null};
   const trims = [], r = J.rng((st.round ? st.round.seed : 1) ^ 0x77);
   for (const b of C.boxes) {
+    if (b.trap != null) { buildTrap(b); continue; }
     const top = toon(b.col, b.move ? stripeTex : dotsTex), side = toon(shade(b.col, 0.82), stripeTex);
     const m = new THREE.Mesh(tiledBox(b.hx * 2, b.hy * 2, b.hz * 2, 3), [side, side, top, side, side, side]);
     m.position.set(b.x, b.y, b.z); courseGroup.add(m);
@@ -129,6 +130,7 @@ function buildCourseMeshes(C) {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(s.col)); dome.position.set(s.x, base + hubH, s.z);
     courseGroup.add(g, hub, dome); dyn.spinners.push({s, g});
   }
+  if (C.gate) buildGateSigns(C);
   const ballGeo = new THREE.SphereGeometry(1, 22, 16);
   for (const b of C.balls) { const m = new THREE.Mesh(ballGeo, toon(b.col, swirlTex)); m.scale.setScalar(b.r); courseGroup.add(m); dyn.balls.push({b, m}); }
   for (const d of C.decor) {
@@ -155,12 +157,50 @@ function buildCourseMeshes(C) {
     arch(-9.6, 9.6, 12, 64.5, '왕관!', 0xffc93c);
   }
 }
+// ---- math gate: hinged trapdoors behind each doorway and equation signs on the lintel
+function buildTrap(b) {
+  const halves = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group(); pivot.position.set(b.x + side * b.hx, b.y + b.hy, b.z);
+    const m = new THREE.Mesh(tiledBox(b.hx, b.hy * 2, b.hz * 2, 2), [toon(shade(b.col, 0.82), stripeTex), toon(shade(b.col, 0.82), stripeTex), toon(b.col, dotsTex), toon(shade(b.col, 0.7)), toon(shade(b.col, 0.82), stripeTex), toon(shade(b.col, 0.82), stripeTex)]);
+    m.position.set(-side * b.hx / 2, -b.hy, 0); pivot.add(m); courseGroup.add(pivot); halves.push({pivot, side});
+  }
+  dyn.traps.push({b, halves, open: 0});
+}
+function signTexture() { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return {c, t}; }
+function drawSign(s, text, hot) { const x = s.c.getContext('2d'); x.fillStyle = hot ? '#fff3a8' : '#ffffff'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#7a2f6b'; x.lineWidth = 10; x.strokeRect(5, 5, 246, 118); x.fillStyle = '#7a2f6b'; x.font = '900 50px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 128, 66); s.t.needsUpdate = true; }
+function buildGateSigns(C) {
+  const z = C.gate.z - 0.52, signs = [];
+  J.GATE.lanes.forEach(c => { const s = signTexture(), m = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 1.25), new THREE.MeshBasicMaterial({map: s.t})); m.position.set(c, 3.9, z); m.rotation.y = Math.PI; courseGroup.add(m); signs.push(s); });
+  const head = signTexture(), hm = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 1.5), new THREE.MeshBasicMaterial({map: head.t, transparent: true})); hm.position.set(0, 5.6, z); hm.rotation.y = Math.PI; courseGroup.add(hm);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.22, 0.1), new THREE.MeshBasicMaterial({color: 0xff5f8f})); bar.position.set(0, 3.12, z - 0.02); courseGroup.add(bar);
+  dyn.gate = {signs, head, bar, cycle: -1};
+}
+function gateBodies() { const out = []; if (st.me && st.myAlive) out.push(st.me); for (const b of st.bots) if (b.body) out.push(b.body); for (const rm of st.remotes.values()) if (rm.cur) out.push(rm.cur); return out; }
+function updateGate(t, dt) {
+  const g = dyn.gate; if (!g || !st.C) return; const q = J.gateQuiz(st.C, t);
+  if (q.cycle !== g.cycle) {
+    g.cycle = q.cycle; q.answers.forEach((v, i) => drawSign(g.signs[i], q.a + '×' + q.b + '=' + v, false));
+    const x = g.head.c.getContext('2d'); x.clearRect(0, 0, 256, 128); x.font = '900 40px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 8; x.strokeStyle = '#7a2f6b'; x.strokeText('맞는 문으로!', 128, 64); x.fillStyle = '#fff'; x.fillText('맞는 문으로!', 128, 64); g.head.t.needsUpdate = true;
+    if (t > 0 && st.me && Math.abs(st.me.z - st.C.gate.z) < 25) SFX.beep(false);
+  }
+  g.bar.scale.x = Math.max(0.02, q.left / J.GATE.period); g.bar.material.color.setHex(q.left < 2 ? 0xff3b5c : 0xff8fb8);
+  const bodies = gateBodies();
+  for (const tr of dyn.traps) {
+    const b = tr.b, wrong = q.correct !== b.trap;
+    const on = wrong && bodies.some(o => Math.abs(o.x - b.x) < b.hx && Math.abs(o.z - b.z) < b.hz && o.y < 0.6 && o.y > -4);
+    if (on) tr.holdT = 1.2; tr.holdT = Math.max(0, (tr.holdT || 0) - dt);
+    const want = tr.holdT > 0 ? 1 : 0; tr.open += (want - tr.open) * Math.min(1, dt * (want ? 16 : 4));
+    for (const h of tr.halves) h.pivot.rotation.z = -h.side * tr.open * 1.45;
+  }
+}
 let gooClock = 0;
 function updateCourse(t, dt) {
   for (const {b, m} of dyn.sliders) { const o = J.moveOff(b, t); m.position.set(b.x + o.x, b.y, b.z + o.z); }
   for (const {s, g} of dyn.spinners) g.rotation.y = -J.spinAngle(s, t);
   for (const {b, m} of dyn.balls) { const q = st.C && J.ballPos(st.C, b, t); if (!q) { m.visible = false; continue; } m.visible = true; m.position.set(q.x, q.y, q.z); m.rotation.x = -q.roll; }
   if (dyn.crown) { dyn.crown.rotation.y = t * 1.4; dyn.crown.position.y = st.C.crown.y + 2.1 + Math.sin(t * 2.5) * 0.18; }
+  updateGate(t, dt || 0);
   gooClock += dt || 0;
   const goo = dyn.goo; if (goo && (goo.frame++ & 1) === 0) { const pa = goo.m.geometry.attributes.position, a = pa.array, base = goo.base; for (let i = 0; i < a.length; i += 3) a[i + 2] = Math.sin(base[i] * 0.07 + gooClock * 1.3) * 0.45 + Math.cos(base[i + 1] * 0.05 + gooClock) * 0.4; pa.needsUpdate = true; goo.m.geometry.computeVertexNormals(); }
   const bl = dyn.balloons; if (bl) { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(0.7, 0.85, 0.7); bl.list.forEach(([x, y, z, , ph], i) => { v.set(x, y + Math.sin(gooClock * 1.4 + ph) * 0.25, z); m4.compose(v, q, s); bl.m.setMatrixAt(i, m4); }); bl.m.instanceMatrix.needsUpdate = true; }

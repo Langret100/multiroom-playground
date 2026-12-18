@@ -12,6 +12,17 @@ const ROUNDS = {
   final: {name: '왕관 언덕', goal: '꼭대기 왕관을 먼저 잡으세요', ms: 150000},
 };
 const ORDER = ['race', 'survive', 'final'];
+const GATE = {z: 85, lanes: [-6.6, -2.2, 2.2, 6.6], doorHalf: 1.5, depth: 4, period: 7};
+// Deterministic question for the gate at round time t: same on every client and the server.
+function gateQuiz(C, t) {
+  const cycle = Math.floor(Math.max(0, t) / GATE.period), r = rng((C.gate.seed ^ Math.imul(cycle + 1, 0x9E3779B1)) >>> 0);
+  const a = 2 + Math.floor(r() * 8), b = 2 + Math.floor(r() * 8), ans = a * b, set = new Set([ans]);
+  const cand = [a * (b + 1), a * (b - 1), (a + 1) * b, (a - 1) * b, ans + 1, ans - 1, ans + 2, ans - 2, ans + 10, ans - 10].filter(v => v > 0 && v !== ans);
+  while (set.size < 4 && cand.length) set.add(cand.splice(Math.floor(r() * cand.length), 1)[0]);
+  const answers = [...set].sort(() => r() - 0.5), correct = answers.indexOf(ans);
+  return {cycle, a, b, answers, correct, left: GATE.period - (Math.max(0, t) % GATE.period)};
+}
+function boxSolid(C, b, t) { return b.trap == null || !C.gate || gateQuiz(C, t).correct === b.trap; }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -32,12 +43,21 @@ function buildCourse(type, seed) {
     // B: sliding platforms over the goo
     [44.5, 51.5, 58.5, 65.5].forEach((z, i) => C.boxes.push(box(-2.6, 2.6, -0.8, 0, z - 2.4, z + 2.4, [PAL.lilac, PAL.mint, PAL.lemon, PAL.pink][i], {move: {ax: 1, az: 0, amp: 3.6, w: 0.85 + i * 0.1, ph: i * 1.9 + rnd()}})));
     C.boxes.push(box(-10, 10, -2, 0, 70, 84, PAL.white));
+    // Math gate: four doorways, each labelled with a times-table equation. Only the door with the
+    // correct answer has a floor behind it; the question (and the safe door) changes every few seconds.
+    const G = GATE, wallZ = G.z, half = G.doorHalf;
+    const edges = [-9].concat(...G.lanes.map(c => [c - half, c + half]), [9]);
+    for (let i = 0; i < edges.length; i += 2) if (edges[i + 1] - edges[i] > 0.05) C.boxes.push(box(edges[i], edges[i + 1], 0, 3.2, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {wall: true}));
+    C.boxes.push(box(-9, 9, 3.2, 4.6, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {lintel: true}));
+    G.lanes.forEach((c, i) => C.boxes.push(box(c - half, c + half, -0.4, 0, wallZ - 0.5, wallZ + G.depth, PAL.lemon, {trap: i})));
+    C.gate = {z: wallZ, seed: seed >>> 0};
     // C: punching walls and pegs
-    C.boxes.push(box(-9, 9, -2, 0, 84, 117, PAL.mint));
-    [90, 98, 106, 114].forEach((z, i) => C.boxes.push(box(-2.2, 2.2, 0, 2.6, z - 0.6, z + 0.6, i % 2 ? PAL.grape : PAL.berry, {move: {ax: 1, az: 0, amp: 6.6, w: 1.35 + i * 0.1, ph: i * 2.3 + rnd()}})));
-    for (let i = 0, guard = 0; i < 9 && guard < 200; guard++) {
-      const x = -7.5 + rnd() * 15, z = 86 + rnd() * 30;
-      if ([90, 98, 106, 114].some(q => Math.abs(q - z) < 2)) continue;
+    C.boxes.push(box(-9, 9, -2, 0, wallZ + G.depth, 117, PAL.mint));
+    const push = [95, 101, 107, 113];
+    push.forEach((z, i) => C.boxes.push(box(-2.2, 2.2, 0, 2.6, z - 0.6, z + 0.6, i % 2 ? PAL.grape : PAL.berry, {move: {ax: 1, az: 0, amp: 6.6, w: 1.35 + i * 0.1, ph: i * 2.3 + rnd()}})));
+    for (let i = 0, guard = 0; i < 8 && guard < 200; guard++) {
+      const x = -7.5 + rnd() * 15, z = 92 + rnd() * 23;
+      if (push.some(q => Math.abs(q - z) < 2)) continue;
       C.cyls.push({x, z, r: 0.55, y0: 0, y1: 1.7, col: PAL.lemon}); i++;
     }
     // D: stairs and the last sweeper
@@ -136,7 +156,7 @@ function subStep(p, inp, C, t, dt, speedK) {
   p.vy = Math.max(-30, p.vy - G * gk * dt);  const prevY = p.y, wasGround = p.ground;
   p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   p.ground = false; p.gref = null;
-  for (const b of C.boxes) resolveBox(p, b, t, prevY, wasGround);
+  for (const b of C.boxes) if (boxSolid(C, b, t)) resolveBox(p, b, t, prevY, wasGround);
   for (const c of C.cyls) resolveCyl(p, c, prevY, wasGround);
   for (const s of C.spinners) hitSpinner(p, s, t);
   for (const b of C.balls) { const q = ballPos(C, b, t); if (!q) continue; const dx = p.x - q.x, dy = p.y + 0.6 - q.y, dz = p.z - q.z, d = Math.hypot(dx, dy, dz); if (d < R + b.r + 0.08) { const fl = Math.hypot(dx, dz) || 1, br = p.brace || 1; p.vx = dx / fl * 6 * br; p.vz = (-10 + (dz / fl) * 2) * br; p.vy = 7.5 * br; p.stun = 0.85; p.dive = 0; p.ground = false; p.ev = 'bonk'; } }
@@ -183,7 +203,7 @@ function hitSpinner(p, s, t) {
   return true;
 }
 function supportAt(C, x, z, y, t) {
-  for (const b of C.boxes) { const o = moveOff(b, t), top = b.y + b.hy; if (Math.abs(top - y) < 0.7 && Math.abs(x - b.x - o.x) < b.hx + 0.1 && Math.abs(z - b.z - o.z) < b.hz + 0.1) return b; }
+  for (const b of C.boxes) { if (!boxSolid(C, b, t)) continue; const o = moveOff(b, t), top = b.y + b.hy; if (Math.abs(top - y) < 0.7 && Math.abs(x - b.x - o.x) < b.hx + 0.1 && Math.abs(z - b.z - o.z) < b.hz + 0.1) return b; }
   for (const c of C.cyls) if (Math.abs(c.y1 - y) < 0.7 && Math.hypot(x - c.x, z - c.z) < c.r) return c;
   return null;
 }
@@ -214,6 +234,13 @@ function botInput(bot, p, C, t, rnd) {
     if (threat(li) && rnd() > L.slip) { let best = li, bd = 9; for (let l = 0; l < 4; l++) if (!threat(l) && Math.abs(l - li) < bd) { bd = Math.abs(l - li); best = l; } bot.li = li = best; }
     tx = lanes[li] + 1.6;
     if (p.z > 61) tx = C.crown.x;
+  }
+  if (C.gate && p.z > C.gate.z - 14 && p.z < C.gate.z + GATE.depth) {
+    // bots read the question too; lower levels sometimes pick a wrong door
+    const q = gateQuiz(C, t + 0.5);
+    if (bot.gateCycle !== q.cycle) { bot.gateCycle = q.cycle; bot.gateLane = rnd() < L.slip + 0.08 ? Math.floor(rnd() * 4) : q.correct; }
+    tx = GATE.lanes[bot.gateLane];
+    if (p.z < C.gate.z - 1 && Math.abs(p.x - tx) > 0.8) { inp.mx = clamp((tx - p.x) * 0.6, -1, 1); inp.mz = 0.25; return inp; }
   }
   inp.mx = clamp((tx - p.x) * 0.35, -0.8, 0.8); inp.mz = 1;
   for (const s of C.spinners) if (p.z < s.z + 0.8 && s.z - p.z < 3.2 && p.ground && danger(s, 0.18 + L.react * 0.35) && rnd() > L.slip) inp.jump = true;
@@ -303,5 +330,5 @@ class JellyEngine {
   _win(p) { if (this.result) return; this.result = {winnerSid: p.sid, winnerNick: p.nick}; this.events.push({kind: 'win', sid: p.sid, nick: p.nick}); }
 }
 
-root.JellyCore = {R, H, RUN, ROUNDS, ORDER, COUNTDOWN, BETWEEN, PAL, rng, buildCourse, moveOff, spinAngle, ballPos, spawnPoint, checkpointFor, makeBody, stepBody, supportAt, botInput, JellyEngine, stairTop};
+root.JellyCore = {GATE, gateQuiz, boxSolid, R, H, RUN, ROUNDS, ORDER, COUNTDOWN, BETWEEN, PAL, rng, buildCourse, moveOff, spinAngle, ballPos, spawnPoint, checkpointFor, makeBody, stepBody, supportAt, botInput, JellyEngine, stairTop};
 })(typeof globalThis !== 'undefined' ? globalThis : this);
