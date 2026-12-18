@@ -402,23 +402,78 @@ const SFX = {
   elim() { wob(440, 110, 0.9, 0.12, 6, 0.1, 'triangle'); },
   win() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => { tone(f, 0, 0.36, 'sine', 0.16, i * 0.11); tone(f * 4, 0, 0.1, 'sine', 0.04, i * 0.11); }); },
 };
-// Background music: a light, bouncy marimba loop (C - Am - F - G), synthesised, no audio files.
-const MUSIC = {on: (() => { try { return localStorage.getItem('jr_music') !== '0'; } catch (_) { return true; } })(), gain: null, timer: 0, next: 0, step: 0};
-const STEP = 60 / 124 / 2, ROOTS = [48, 45, 41, 43], CHORD = [[0, 4, 7], [9, 0, 4], [5, 9, 0], [7, 11, 2]];
-const MEL = [72, 0, 76, 79, 76, 0, 72, 74, 76, 0, 72, 69, 72, 0, 0, 0, 77, 0, 76, 74, 72, 0, 74, 76, 74, 0, 71, 67, 71, 74, 0, 0];
+// Background music: synthesised (no audio files). Each round has its own song: a bouncy major tune for the
+// race, a tense minor loop for the spinning floor and a faster key-up version for the final. Drums, plucky
+// bass, soft chord pad, marimba lead and a bell counter-line, with a small generated reverb.
+const CH = {C: [0, 4, 7], Dm: [2, 5, 9], Em: [4, 7, 11], F: [5, 9, 0], G: [7, 11, 2], Am: [9, 0, 4], E: [4, 8, 11]};
+const SONG_MAJOR = {
+  bars: ['C', 'Am', 'F', 'G', 'C', 'Am', 'F', 'G', 'F', 'G', 'Em', 'Am', 'F', 'G', 'C', 'C'],
+  mel: [
+    72, 0, 76, 79, 81, 79, 76, 0, 76, 0, 72, 74, 76, 0, 0, 72, 77, 0, 81, 77, 76, 74, 72, 0, 74, 0, 71, 74, 79, 0, 0, 0,
+    72, 0, 76, 79, 81, 79, 76, 0, 76, 0, 72, 74, 76, 0, 0, 72, 77, 0, 81, 77, 76, 74, 72, 0, 74, 76, 74, 71, 72, 0, 0, 0,
+    81, 0, 79, 77, 79, 0, 77, 76, 74, 0, 76, 77, 79, 0, 74, 0, 76, 0, 79, 83, 81, 79, 76, 0, 72, 0, 76, 81, 79, 0, 0, 0,
+    77, 79, 81, 0, 81, 0, 79, 77, 79, 0, 77, 76, 74, 0, 71, 0, 72, 0, 76, 79, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+};
+const SONG_MINOR = {
+  bars: ['Am', 'Am', 'F', 'G', 'Am', 'Am', 'F', 'E'],
+  mel: [69, 0, 72, 0, 76, 0, 74, 72, 74, 0, 72, 69, 0, 0, 67, 69, 72, 0, 0, 74, 76, 0, 74, 72, 71, 0, 74, 0, 79, 0, 77, 74,
+    76, 0, 0, 76, 74, 72, 74, 0, 72, 0, 69, 72, 76, 0, 81, 0, 79, 0, 77, 76, 77, 0, 76, 74, 71, 0, 68, 71, 76, 0, 0, 0],
+};
+const TRACKS = {race: {song: SONG_MAJOR, bpm: 124, tr: 0, hat16: false}, survive: {song: SONG_MINOR, bpm: 132, tr: 0, hat16: true}, final: {song: SONG_MAJOR, bpm: 140, tr: 2, hat16: true}};
+const MUSIC = {on: (() => { try { return localStorage.getItem('jr_music') !== '0'; } catch (_) { return true; } })(), bus: null, rev: null, timer: 0, next: 0, step: 0, track: TRACKS.race, want: TRACKS.race};
 const mf = m => 440 * Math.pow(2, (m - 69) / 12);
-function musicNote(m, t, dur, type, vol) { const c = ac, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = mf(m); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(MUSIC.gain); o.start(t); o.stop(t + dur + 0.02); }
-function musicStep(s, t) {
-  const bar = s >> 3, i = s & 7, root = ROOTS[bar];
-  if (i === 0 || i === 3 || i === 4 || i === 6) musicNote(root - 12 + (i === 4 ? 7 : i === 6 ? 12 : 0), t, 0.24, 'triangle', 0.55);
-  if (i === 2 || i === 6) for (const pc of CHORD[bar]) musicNote(60 + pc, t, 0.13, 'triangle', 0.08);
-  const m = MEL[s]; if (m) { musicNote(m, t, 0.3, 'sine', 0.3); musicNote(m + 24, t, 0.07, 'sine', 0.06); }
-  if (i & 1) noise(0.03, 8000, 0, 1, 0.06, t - ac.currentTime, MUSIC.gain, true);
+function musicBus() {
+  if (MUSIC.bus) return; const c = ac;
+  MUSIC.bus = c.createGain(); MUSIC.bus.gain.value = 0.12;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000; MUSIC.bus.connect(lp); lp.connect(master);
+  // small room reverb from a decaying noise impulse
+  const len = Math.floor(c.sampleRate * 1.4), ir = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  const conv = c.createConvolver(); conv.buffer = ir; MUSIC.rev = c.createGain(); MUSIC.rev.gain.value = 0.28; MUSIC.rev.connect(conv); conv.connect(MUSIC.bus);
 }
-function musicTick() { if (!ac) return; while (MUSIC.next < ac.currentTime + 0.3) { musicStep(MUSIC.step, MUSIC.next); MUSIC.next += STEP; MUSIC.step = (MUSIC.step + 1) % 32; } }
-function musicStart() { const c = audio(); if (!c || !MUSIC.on || MUSIC.timer || c.state !== 'running') return; if (!MUSIC.gain) { MUSIC.gain = c.createGain(); MUSIC.gain.gain.value = 0.11; MUSIC.gain.connect(master); } MUSIC.next = c.currentTime + 0.1; MUSIC.timer = setInterval(musicTick, 80); }
-function musicStop() { clearInterval(MUSIC.timer); MUSIC.timer = 0; }
-function setMusic(on) { MUSIC.on = on; try { localStorage.setItem('jr_music', on ? '1' : '0'); } catch (_) {} $('bMusic').classList.toggle('off', !on); if (on && st.round && !st.winner) musicStart(); else musicStop(); }addEventListener('pointerdown', () => { const c = audio(); if (c && c.state === 'suspended') c.resume().then(() => { if (st.round && !st.winner) musicStart(); }); }, {passive: true});
+function mOsc(type, f, t, dur, vol, att, wet, filt) {
+  const c = ac, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (att || 0.008)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let out = o; if (filt) { const f2 = c.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.setValueAtTime(filt, t); f2.frequency.exponentialRampToValueAtTime(Math.max(200, filt * 0.35), t + dur); o.connect(f2); out = f2; }
+  out.connect(g); g.connect(MUSIC.bus); if (wet) { const s = c.createGain(); s.gain.value = wet; g.connect(s); s.connect(MUSIC.rev); }
+  o.start(t); o.stop(t + dur + 0.05); return o;
+}
+const DR = {
+  kick(t) { const o = mOsc('sine', 150, t, 0.2, 0.9); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); },
+  snare(t, v) { noise(0.15, 1900, 1200, 0.9, 0.32 * (v || 1), t - ac.currentTime, MUSIC.bus); mOsc('triangle', 230, t, 0.08, 0.18); },
+  hat(t, v) { noise(0.035, 8000, 0, 1, v, t - ac.currentTime, MUSIC.bus, true); },
+};
+function musicStep(s, t) {
+  const tk = MUSIC.track, song = tk.song, nBars = song.bars.length, bar = (s >> 4) % nBars, i = s & 15, tr = tk.tr, beat = 60 / tk.bpm;
+  const chord = CH[song.bars[bar]], rootPc = chord[0], bass = 36 + rootPc - (rootPc >= 7 ? 12 : 0) + tr, lastBar = bar === nBars - 1;
+  // drums
+  if (i === 0 || i === 8 || (tk.hat16 && (i === 4 || i === 12)) || i === 10 && !lastBar) DR.kick(t);
+  if (i === 4 || i === 12) DR.snare(t);
+  if (lastBar && i >= 12) DR.snare(t, 0.5 + (i - 12) * 0.15);
+  if (i % 2 === 0 && i % 4 !== 0) DR.hat(t, 0.1); else if (tk.hat16 || i % 4 === 0) DR.hat(t, 0.045);
+  // plucky bass: root on the beat, octave and fifth bounce on the off-beats
+  const bp = [0, 0, 12, 0, 7, 0, 12, 0, 0, 0, 12, 0, 7, 0, 10, 12][i];
+  if (i % 2 === 0) { mOsc('square', mf(bass + (bp === 10 ? 7 : bp)), t, beat * 0.45, 0.16, 0.005, 0, 900); mOsc('triangle', mf(bass), t, beat * 0.45, 0.22); }
+  // pad: soft chord at the start of each bar
+  if (i === 0) for (const pc of chord) for (const det of [-5, 5]) { const o = mOsc('triangle', mf(60 + pc + tr), t, beat * 4, 0.032, 0.12, 0.6, 2200); o.detune.value = det; }
+  // marimba lead (eighth-note grid)
+  if (i % 2 === 0) { const m = song.mel[(bar * 8 + i / 2) % song.mel.length]; if (m) { mOsc('sine', mf(m + tr), t, 0.34, 0.3, 0.004, 0.35); mOsc('sine', mf(m + tr + 24), t, 0.07, 0.07, 0.002, 0.2); } }
+  // bell counter-line in the second half of the song
+  if (bar >= nBars / 2 && (i === 6 || i === 14)) mOsc('sine', mf(84 + chord[(i >> 3) + 1] + tr), t, 0.6, 0.05, 0.004, 0.8);
+}
+function musicTick() {
+  if (!ac) return;
+  while (MUSIC.next < ac.currentTime + 0.3) {
+    if (MUSIC.step % 16 === 0 && MUSIC.want !== MUSIC.track) { MUSIC.track = MUSIC.want; MUSIC.step = 0; }
+    musicStep(MUSIC.step, MUSIC.next); MUSIC.next += 60 / MUSIC.track.bpm / 4; MUSIC.step = (MUSIC.step + 1) % (MUSIC.track.song.bars.length * 16);
+  }
+}
+function musicStart(type) {
+  if (type) MUSIC.want = TRACKS[type] || TRACKS.race;
+  const c = audio(); if (!c || !MUSIC.on || MUSIC.timer || c.state !== 'running') return;
+  musicBus(); MUSIC.track = MUSIC.want; MUSIC.step = 0; MUSIC.next = c.currentTime + 0.1; MUSIC.timer = setInterval(musicTick, 60);
+}
+function musicStop() { clearInterval(MUSIC.timer); MUSIC.timer = 0; }function setMusic(on) { MUSIC.on = on; try { localStorage.setItem('jr_music', on ? '1' : '0'); } catch (_) {} $('bMusic').classList.toggle('off', !on); if (on && st.round && !st.winner) musicStart(); else musicStop(); }addEventListener('pointerdown', () => { const c = audio(); if (c && c.state === 'suspended') c.resume().then(() => { if (st.round && !st.winner) musicStart(); }); }, {passive: true});
 addEventListener('keydown', () => { const c = audio(); if (c && c.state === 'suspended') c.resume().then(() => { if (st.round && !st.winner) musicStart(); }); }, {passive: true});
 bMusic.addEventListener('click', e => { e.stopPropagation(); setMusic(!MUSIC.on); });
 bMusic.classList.toggle('off', !MUSIC.on);
@@ -489,7 +544,7 @@ function renderRoster() {
 }
 function updateHud() {
   const r = st.round; if (!r) return;
-  $('roundChip').textContent = `라운드 ${r.idx + 1}/${r.total} · ${r.name}${st.C && st.C.mapName ? ' · ' + st.C.mapName : ''}`; $('goal').textContent = r.goal;
+  $('roundChip').textContent = `라운드 ${r.idx + 1}/${r.total} · ${r.name}${st.C && st.C.mapName && st.rouletteDone ? ' · ' + st.C.mapName : ''}`; $('goal').textContent = r.goal;
   const left = Math.max(0, (r.endsAt - serverNow()) / 1000), c = $('clock');
   c.textContent = r.ended ? '종료' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; c.classList.toggle('warn', !r.ended && left <= 15);
   const alive = r.participants.filter(s => st.players.get(s)?.alive).length;
@@ -515,8 +570,8 @@ function setupRound(r) {
   for (const b of st.bots) { const i = r.participants.indexOf(b.sid); if (i >= 0) { const q = J.spawnPoint(st.C, i, r.participants.length, J.rng(i + 3)); b.body = J.makeBody(q.x, q.y, q.z, q.yaw); b.ai = {level, seed: i}; } }
   for (const rm of st.remotes.values()) rm.samples = [];
   scene.fog.far = r.type === 'survive' ? 140 : 230;
-  renderRoster(); updateHud(); musicStart();
-  st.rouletteDone = !(r.type === 'race' && (r.startAt - serverNow()) > J.COUNTDOWN + 600);
+  renderRoster(); updateHud(); musicStart(r.type);
+  st.rouletteDone = !(r.type === 'race' && (r.startAt - serverNow()) > J.COUNTDOWN + 600); st.flying = false; st.camSnap = true;
   if (st.rouletteDone) banner(`${esc(st.C.mapName || r.name)}<small>${esc(r.goal)}</small>`, 2400);
   if (!st.myAlive) $('spec').style.display = 'block';
 }
@@ -636,22 +691,31 @@ function botGrab(b, t, dt) {
 let last = nowMs(), lastCd = 99, wasGround = true, viewMe = null;
 function myView() { if (!viewMe) { const p = st.players.get(st.mySid); viewMe = makeJelly(COLORS[p ? p.color : 0], '', false); } return viewMe; }
 function anim(b) { return b.hang ? 'h' : b.stun > 0 ? 's' : b.dive > 0 ? 'd' : !b.ground ? 'j' : Math.hypot(b.vx, b.vz) > 0.8 ? 'r' : 'i'; }
-// Map roulette before the race: the highlight spins over the three maps and slows down onto the
-// one picked by the round seed (the same pick on every client and the server).
+// Map roulette before the race. The course stays hidden behind the roulette screen until the pick, then a
+// quick fly-over introduces the chosen course, then the 3-2-1 countdown. The pick comes from the round seed
+// (same on every client and the server).
+const FLY = 2.5;
 let rouletteIdx = -1;
+function leadTimes() { const cd = J.COUNTDOWN / 1000, start = -cd - J.ROULETTE_MS / 1000; return {start, pick: start + 3.0, end: start + 3.5, flyEnd: -cd}; }
 function updateRoulette(t) {
   const el = $('roulette'), r = st.round;
   if (!r || r.type !== 'race' || st.rouletteDone) { el.classList.remove('show'); return; }
-  const span = J.ROULETTE_MS / 1000, start = -(J.COUNTDOWN / 1000) - span, u = Math.max(0, Math.min(1, (t - start) / (span - 0.5)));
-  if (!el.dataset.built) { el.dataset.built = '1'; el.querySelector('.rl').innerHTML = J.MAPS.map(m => `<div style="--c:${m.col}"><b>${m.icon}</b>${esc(m.name)}</div>`).join(''); }
+  const L = leadTimes(), u = Math.max(0, Math.min(1, (t - L.start) / (L.pick - L.start)));
+  if (!el.dataset.built) { el.dataset.built = '1'; el.querySelector('.rl').innerHTML = J.MAPS.map(m => `<div style="--c:${m.col}"><b>${m.icon}</b>${esc(m.name)}<i>${esc(m.traps)}</i></div>`).join(''); }
   el.classList.add('show');
-  const steps = 3 * 4 + st.C.map, idx = Math.floor(steps * (1 - Math.pow(1 - u, 3))) % 3;
+  const steps = 3 * 5 + st.C.map, idx = Math.floor(steps * (1 - Math.pow(1 - u, 3))) % 3;
   if (idx !== rouletteIdx) { rouletteIdx = idx; if (u < 1) SFX.tick(); }
   [...el.querySelectorAll('.rl div')].forEach((d, i) => { d.classList.toggle('on', i === idx); d.classList.toggle('pick', u >= 1 && i === idx); });
   if (u >= 1 && !el.dataset.picked) { el.dataset.picked = '1'; SFX.qualify(); }
-  if (t >= -(J.COUNTDOWN / 1000) + 0.15) { st.rouletteDone = true; el.classList.remove('show'); delete el.dataset.picked; rouletteIdx = -1; banner(`${esc(st.C.mapName)}<small>${esc(r.goal)}</small>`, 1900); }
+  if (t >= L.end) { st.rouletteDone = true; st.flying = t < L.flyEnd; el.classList.remove('show'); delete el.dataset.picked; rouletteIdx = -1; updateHud(); banner(`${esc(st.C.mapName)}<small>${esc(st.C.mapName ? J.MAPS[st.C.map].traps : r.goal)}</small>`, 2300); }
 }
-function frame() {
+// fly-over camera: sweep from the start line to the finish, then cut back behind your jelly
+function flyCamera(t) {
+  const L = leadTimes(), u = Math.max(0, Math.min(1, (t - L.end) / (L.flyEnd - L.end))), e = u * u * (3 - 2 * u), C = st.C;
+  const z = -10 + (C.finishZ + 6) * e, top = raceTopAt(C, z);
+  camera.position.set(Math.sin(e * Math.PI) * 9, top + 15 - 4 * e, z); camera.lookAt(0, raceTopAt(C, z + 22) + 1, z + 22);
+  if (u >= 1) { st.flying = false; st.camSnap = true; }
+}function frame() {
   requestAnimationFrame(frame);
   const n = nowMs(), dt = Math.min(0.05, (n - last) / 1000); last = n;
   if (st.mode === 'practice') pumpEngine();
@@ -686,7 +750,7 @@ function frame() {
     // draw own jelly
     const v = myView(); poseJelly(v, me ? me.x : 0, me ? me.y : 0, me ? me.z : 0, me ? me.yaw : 0, me ? anim(me) : 'i', me ? Math.hypot(me.vx, me.vz) : 0, dt, !!me && st.myAlive && r.participants.includes(st.mySid), grabVis(st.mySid, !!st.grabHeld), isHeld(st.mySid));
     drawOthers(dt);
-    updateCamera(dt);
+    if (st.flying && r.type === 'race') flyCamera(t); else updateCamera(dt);
     $('spec').style.display = spectating() && !st.winner ? 'block' : 'none';
     if (spectating()) { const p = st.players.get(st.spectate); $('spec').textContent = p ? `관전 중 · ${p.nick}  (클릭/터치로 전환)` : '관전 중'; }
   }
@@ -734,12 +798,13 @@ function updateCamera(dt) {
   if (st.round && st.round.type === 'survive' && spectating() && !st.spectate) { tx = 0; ty = 0; tz = 0; }
   // Vertical framing follows the floor you stand on, not every hop: during a jump the camera holds its
   // height and only moves when you rise well above it (bounce pads) or drop below it (falling).
-  if (Math.abs(ty - camFocusY) > 9) camFocusY = ty;
+  if (Math.abs(ty - camFocusY) > 9 || st.camSnap) camFocusY = ty;
   else if (grounded) camFocusY += (ty - camFocusY) * (1 - Math.exp(-dt * 4));
   else if (ty < camFocusY - 0.6) camFocusY += (ty + 0.6 - camFocusY) * (1 - Math.exp(-dt * 5));
   else if (ty > camFocusY + 2.8) camFocusY += (ty - 2.8 - camFocusY) * (1 - Math.exp(-dt * 5));
   const fy = camFocusY, dist = 8.4, wantX = tx - Math.sin(camYaw) * dist * Math.cos(camPitch), wantZ = tz - Math.cos(camYaw) * dist * Math.cos(camPitch), wantY = fy + 1.7 + Math.sin(camPitch) * dist;
   const kx = 1 - Math.exp(-dt * 9), ky = 1 - Math.exp(-dt * 6);
+  if (st.camSnap) { st.camSnap = false; camPos.set(wantX, wantY, wantZ); camLookY = fy + 1.3; }
   camPos.x += (wantX - camPos.x) * kx; camPos.y += (Math.max(wantY, fy + 0.6) - camPos.y) * ky; camPos.z += (wantZ - camPos.z) * kx;
   camLookY += (fy + 1.3 + Math.max(0, ty - fy) * 0.25 - camLookY) * ky;
   camLook.set(tx, camLookY, tz); camera.position.copy(camPos); camera.lookAt(camLook);

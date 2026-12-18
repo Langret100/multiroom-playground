@@ -46,15 +46,15 @@ body.isTouch #help{display:none}
 #bGrab{right:34px;bottom:122px;width:62px;height:62px;background:#2fbf8a;box-shadow:0 5px 0 #1d8a62}
 #bMusic{position:fixed;top:12px;right:96px;z-index:9;width:40px;height:40px;border-radius:12px;border:3px solid #fff;background:#ff8fb8;color:#fff;font:900 18px system-ui;box-shadow:0 4px 0 #c23a68;cursor:pointer;pointer-events:auto}
 #bMusic.off{background:#b9a6b4;box-shadow:0 4px 0 #8a7684;text-decoration:line-through}
-#roulette{top:40%;left:50%;transform:translate(-50%,-50%) scale(.8);opacity:0;transition:opacity .25s,transform .3s cubic-bezier(.2,1.6,.4,1);text-align:center}
-#roulette.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
-#roulette .rt{font-weight:900;font-size:26px;margin-bottom:12px}
-#roulette .rl{display:flex;gap:14px}
-#roulette .rl div{width:min(26vw,170px);padding:16px 8px;border-radius:22px;background:#fff;color:#7a2f6b;font-weight:900;font-size:min(4.4vw,22px);border:5px solid #fff;box-shadow:0 6px 0 #e3b6d6;opacity:.55;transition:transform .08s,opacity .08s}
-#roulette .rl div b{display:block;font-size:2em;margin-bottom:4px}
-#roulette .rl div.on{opacity:1;transform:scale(1.1);border-color:var(--c);box-shadow:0 6px 0 var(--c),0 0 26px var(--c)}
-#roulette .rl div.pick{background:var(--c);color:#fff;transform:scale(1.22)}
-</style>
+#roulette{position:fixed;inset:0;z-index:12;display:grid;place-items:center;align-content:center;background:radial-gradient(circle at 50% 45%,#ffe3f1 0,#ffb6d6 45%,#8fd3ff 100%);opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s;text-align:center}
+#roulette.show{opacity:1;visibility:visible}
+#roulette .rt{font-weight:900;font-size:min(8vw,44px);margin-bottom:18px}
+#roulette .rl{display:flex;gap:16px}
+#roulette .rl div{width:min(27vw,200px);padding:18px 10px;border-radius:24px;background:#fff;color:#7a2f6b;font-weight:900;font-size:min(4.4vw,24px);border:5px solid #fff;box-shadow:0 7px 0 #e3b6d6;opacity:.5;transition:transform .08s,opacity .08s}
+#roulette .rl div b{display:block;font-size:2em;margin-bottom:6px}
+#roulette .rl div i{display:block;font-style:normal;font-size:.5em;font-weight:800;opacity:.75;margin-top:6px;line-height:1.35}
+#roulette .rl div.on{opacity:1;transform:scale(1.1);border-color:var(--c);box-shadow:0 7px 0 var(--c),0 0 30px var(--c)}
+#roulette .rl div.pick{background:var(--c);color:#fff;transform:scale(1.24)}</style>
 </head>
 <body>
 <div id="loading">젤리 런 불러오는 중…</div>
@@ -64,7 +64,7 @@ body.isTouch #help{display:none}
 <div id="roster" class="hud"></div>
 <div id="banner" class="hud stroke"></div>
 <div id="spec" class="hud"></div>
-<div id="roulette" class="hud"><div class="rt stroke">맵 룰렛!</div><div class="rl"></div></div>
+<div id="roulette"><div class="rt stroke">맵 룰렛!</div><div class="rl"></div></div>
 <button id="bMusic" title="음악 켜기/끄기">♪</button>
 <div id="help" class="hud"><b>WASD</b>이동 <b>Space</b>점프 <b>Shift</b>다이브 <b>F/우클릭</b>잡기<br><b>마우스</b>시점 (화면 클릭 시 잠금 · Esc 해제)</div>
 <div id="overlay"><div id="card"><h1>젤리 런</h1><p id="cardText">장애물을 넘어 마지막까지 살아남으세요!</p><button id="go">연습 시작</button></div></div>
@@ -74,7 +74,7 @@ body.isTouch #help{display:none}
 <button id="bJump" class="tbtn touch">점프</button>
 <script src="../../js/games/solo-ai.js?v=20261218-skin2"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="course.js?v=20261218-jr5"></script>
-<script src="game.js?v=20261218-jr5"></script>
+<script src="course.js?v=20261218-jr6"></script>
+<script src="game.js?v=20261218-jr6"></script>
 </body>
 </html>

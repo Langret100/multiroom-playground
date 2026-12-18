@@ -13,8 +13,9 @@ const ROUNDS = {
 };
 const ORDER = ['race', 'survive', 'final'];
 const GATE = {lanes: [-6.6, -2.2, 2.2, 6.6], doorHalf: 1.5, depth: 4, period: 7};
-const MAPS = [{name: '사탕 협곡', icon: '🍭', col: '#ff8fb8'}, {name: '젤리 공장', icon: '🏭', col: '#4fc3ff'}, {name: '구름 정원', icon: '☁️', col: '#a77bff'}];
-const ROULETTE_MS = 3000;
+const MAPS = [{name: '사탕 협곡', icon: '🍭', col: '#ff8fb8', traps: '회전 막대 · 해머 다리 · 옆바람'}, {name: '젤리 공장', icon: '🏭', col: '#4fc3ff', traps: '컨베이어 · 점프 패드 · 해머'}, {name: '구름 정원', icon: '☁️', col: '#a77bff', traps: '사라지는 발판 · 옆바람 · 점프 패드'}];
+// race lead-in before the countdown: 3.5 s roulette + 2.5 s fly-over of the chosen course
+const ROULETTE_MS = 6000;
 function raceMap(seed) { return Math.floor(rng((seed ^ 0xa5a5a5) >>> 0)() * MAPS.length); }
 // Deterministic question for the gate at round time t: same on every client and the server.
 function gateQuiz(C, t) {
