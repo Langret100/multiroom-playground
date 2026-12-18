@@ -17,7 +17,7 @@ const WEAPONS = [
   {key: 'rocket', name: 'RPG', mag: 2, delay: 1300, damage: 110, head: 1, speed: 36, range: 79.2, reload: 2.8, rocket: true, hip: .012, ads: .004, move: .02, air: .04, zoom: 58, punch: .09, pattern: [[0, 1]]}
 ];
 const BOT_WEAPON = {damage: 24, speed: 240, range: 90, head: 2.6};
-const SPAWN_Z = 49, MAP_X = 43.1, MAP_Z = 57.1;
+const SPAWN_Z = 52, MAP_X = 43.1, MAP_Z = 57.1;
 const FLAG_POS = {A: {x: -19, z: 29}, B: {x: 0, z: 0}, C: {x: 19, z: -29}};
 
 function segmentAabb(ax, ay, az, bx, by, bz, minx, miny, minz, maxx, maxy, maxz) {
@@ -125,12 +125,12 @@ function buildLayout() {
   // --- red spawn: bus depot behind the concrete barrier wall
   capped(wallZ(-42, -43.5, -37, 4.4, MAT.CONCRETE)); capped(wallZ(-42, -31, -3, 4.4, MAT.CONCRETE)); capped(wallZ(-42, 3, 13, 4.4, MAT.CONCRETE)); capped(wallZ(-42, 19, 43.5, 4.4, MAT.CONCRETE));
   gateZ(-42, -37, -31, 4.4, true); gateZ(-42, -3, 3, 4.4); gateZ(-42, 13, 19, 4.4, true);
-  bus(0, -46.6, [.86, .24, .2]); van(-22, -55, 'x', [.9, .9, .92]); car(22, -54.6, 'x', [.2, .34, .62]);
+  bus(-23, -46.6, [.86, .24, .2]); van(-22, -55, 'x', [.9, .9, .92]); car(22, -54.6, 'x', [.2, .34, .62]);
   for (const x of [-14, -8, 8, 14]) deco(x, 3.2, -41.35, 2.2, 2.6, .06, MAT.RED, {team: 'red'});
   for (let x = -18; x <= 18; x += 3.6) line(x, -54.6, .12, 4.6);
   crate(-30, -52, 1.3, 2); crate(-28.6, -52.2, 1.3, 1); crate(30, -50, 1.3, 2); crate(31.5, -49.6, 1.1, 1); dumpster(-38.5, -46);
   building(-37, -53.5, 12, 7, 6.4, MAT.BRICK, {shops: ['e']}); building(37, -54, 12, 6, 9.6, MAT.FLATS, {shops: ['w']});
-  lamp(-12, -50.5, 0, -1); lamp(12, -50.5, 0, -1);
+  lamp(-15, -56.8, 0, 1); lamp(12, -50.5, 0, -1);
 
   // --- west avenue (x -43.5..-30.7): cars to vault, long facades for wall runs
   capped(wallX(-30.1, -41.4, -31, 4.6, MAT.BRICK)); capped(wallX(-30.1, -25, -21, 4.6, MAT.BRICK)); box(-30.1, 1.05, -19, 1.2, 2.1, 4, MAT.CONCRETE, {tint: [.95, .8, .3]}); capped(wallX(-30.1, -17, -12, 4.6, MAT.BRICK));
@@ -377,11 +377,17 @@ function createGeometry() {
   for (const [x, z] of [[-40.4, -11.6], [4.5, -38.2], [28.6, -15.4]]) healthPacks.push({x, z, amount: 35, timer: 0}, {x: -x, z: -z, amount: 35, timer: 0});
   const lowCover = boxes.filter(b => b.sy > .7 && b.sy < 1.6 && !b.stepCollider);
 
+  // Of 16 directions, the one with the longest clear view, preferring the enemy half.
+  function openYaw(x, y, z, side) {
+    let best = 0, top = -1;
+    for (let i = 0; i < 16; i++) { const yaw = i / 16 * Math.PI * 2, dx = -Math.sin(yaw), dz = -Math.cos(yaw), v = Math.min(25, shotWallHit({x, y, z}, x + dx * 40, y, z + dz * 40).t * 40) - dz * side * 8; if (v > top) { top = v; best = yaw; } }
+    return best;
+  }
   function chooseSpawnPoint(team, id, slot = 0, flags = {}) {
-    const base = {x: [0, 6, 2, -6][slot % 4] * (team === 'blue' ? 1 : -1), z: team === 'blue' ? SPAWN_Z : -SPAWN_Z, y: 1.68};
+    const side = team === 'blue' ? 1 : -1, bx = [14, 16, 18, 20][slot % 4] * side, base = {x: bx, y: 1.68, z: SPAWN_Z * side, yaw: Math.atan2(bx + 4 * side, (SPAWN_Z - 42) * side)};
     if (id === 'base' || !FLAG_POS[id] || flags[id] !== team) return base;
     const f = FLAG_POS[id];
-    for (let i = 0; i < 12; i++) { const a = (slot + i) * 2.399963, r = i < 8 ? 1.8 : 2.6, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r, y = terrainHeight(x, z, .4) + 1.68; if (!collides(x, z, {y, eyeHeight: 1.68, crouch: false})) return {x, y, z}; }
+    for (let i = 0; i < 12; i++) { const a = (slot + i) * 2.399963, r = i < 8 ? 1.8 : 2.6, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r, y = terrainHeight(x, z, .4) + 1.68; if (!collides(x, z, {y, eyeHeight: 1.68, crouch: false})) return {x, y, z, yaw: openYaw(x, y, z, side)}; }
     return base;
   }
 

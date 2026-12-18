@@ -23,7 +23,7 @@ class MathfrontEngine {
   weapon(a) { return WEAPONS[a.weaponId] || WEAPONS[0]; }
   spawn(a, flag, t) {
     const point = this.g.chooseSpawnPoint(a.team, flag, a.skinIndex, this.flags);
-    Object.assign(a, point, {vx: 0, vy: 0, vz: 0, yaw: a.team === 'blue' ? 0 : Math.PI, pitch: 0, eyeHeight: 1.68, crouch: false, act: 0, alive: true, hp: 100, weaponId: 0, ammo: WEAPONS[0].mag, reloadAt: 0,
+    Object.assign(a, point, {vx: 0, vy: 0, vz: 0, pitch: 0, eyeHeight: 1.68, crouch: false, act: 0, alive: true, hp: 100, weaponId: 0, ammo: WEAPONS[0].mag, reloadAt: 0,
       spawnUntil: t + 3000, lifeSeq: a.lifeSeq + 1, deathAt: 0, lastStateAt: 0, lastStateSeq: -1, lastShotSeq: -1, lastFire: -Infinity, fireCredit: 2, fireCreditAt: t, lastGrenade: -Infinity, quiz: null, impact: null, brain: null, hurtBy: '', blinded: 0});
     this.dirty = true; return point;
   }

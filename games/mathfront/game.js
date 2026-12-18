@@ -79,7 +79,7 @@ const st = {mode: '', mySid: 'me', team: 'blue', matchId: '', startId: '', engin
   flags: {A: 'neutral', B: 'neutral', C: 'neutral'}, scores: {blue: 0, red: 0}, crates: [], heals: [], stateSeq: 0, shotSeq: 0, lastStateAt: 0, lastStateSnap: '', kd: new Map(), spotted: new Map()};
 const actors = new Map();
 const me = {x: 0, y: 1.68, z: 49, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, eyeHeight: 1.68, crouch: false, onGround: true, alive: false, hp: 100, lifeSeq: -1, weaponId: 0, ammo: 30,
-  reloadUntil: 0, reloadStart: 0, nextFire: 0, spray: 0, lastShot: -1e9, lastShotAt: -1e9, shake: 0, punchP: 0, punchY: 0, kick: 0, ads: false, adsT: 0, fov: 1.26, equipT: 1, nadeType: 0, nadeReady: 0, protectUntil: 0,
+  reloadUntil: 0, reloadStart: 0, nextFire: 0, spray: 0, lastShot: -1e9, lastShotAt: -1e9, shake: 0, punchP: 0, punchY: 0, kick: 0, ads: false, adsT: 0, zoom: 0, fov: 1.26, equipT: 1, nadeType: 0, nadeReady: 0, protectUntil: 0,
   deathAt: 0, respawnAt: 0, killer: '', spawnSel: 'base', respawnReq: 0, landT: 0, bob: 0, stepDist: 0, swayX: 0, swayY: 0, flash: 0, muzzle: 0, hurtT: 0, deathCam: 0, quizCooldown: 0, lastZone: null,
   sprint: false, sprintT: 0, sprintLock: 0, slideT: 0, slideReady: 0, crouchWas: false, par: null, parT: 0, wall: null, wallOff: null, wallReady: 0, roll: 0, rollT: 0, jumpWas: false, streak: 0, streakAt: 0};
 const keys = Object.create(null);
@@ -240,7 +240,7 @@ function onFx(m) {
 // ------------------------------------------------------------------ life cycle
 function respawnLocal(p, lifeSeq, spawnRemaining = 3000, yaw) {
   Object.assign(me, {x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, alive: true, hp: 100, lifeSeq, eyeHeight: 1.68, crouch: false, onGround: true, punchP: 0, punchY: 0, deathCam: 0, flash: 0, ads: false, respawnReq: 0, sprint: false, sprintT: 0, slideT: 0, par: null, parT: 0, wall: null, wallOff: null, roll: 0, rollT: 0});
-  me.yaw = yaw ?? (me.team === 'blue' ? 0 : Math.PI); me.pitch = 0;
+  me.yaw = yaw ?? p.yaw ?? (me.team === 'blue' ? 0 : Math.PI); me.pitch = 0;
   me.protectUntil = now() + spawnRemaining;
   equip(0); hideQuiz(); $('death').classList.add('hidden');
   st.lastStateAt = 0; sendState(now(), true);
@@ -252,10 +252,10 @@ function die(killer, t) {
   $('deathBy').textContent = killer ? killer + ' 에게 당했습니다' : '';
   buildSpawnRow(); $('death').classList.remove('hidden');
 }
-function equip(id) { me.weaponId = id | 0; me.ammo = W[me.weaponId].mag; me.reloadUntil = 0; me.equipT = 0; me.spray = 0; me.nextFire = now() + 350; me.ads = false; }
+function equip(id) { me.weaponId = id | 0; me.ammo = W[me.weaponId].mag; me.reloadUntil = 0; me.equipT = 0; me.spray = 0; me.nextFire = now() + 350; me.ads = adsToggle = false; me.zoom = 0; }
 function startReload(silent) {
   const w = W[me.weaponId]; if (me.reloadUntil || me.ammo >= w.mag || !me.alive) return;
-  me.reloadStart = now(); me.reloadUntil = me.reloadStart + w.reload * 1000; me.ads = false;
+  me.reloadStart = now(); me.reloadUntil = me.reloadStart + w.reload * 1000; me.ads = false; me.zoom = 0;
   if (!silent) send({kind: 'reload'});
   play('reload', {vol: .6, rate: 2.4 / w.reload});
 }
@@ -317,12 +317,12 @@ function fire(t) {
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     pellets.push({vx: dx * w.speed, vy: dy * w.speed, vz: dz * w.speed});
     // Local visuals: tracer from the gun, impact where the world would stop the bullet.
-    const mx = me.x + right[0] * .14 - up[0] * .1 + fwd[0] * .55, my = me.y + right[1] * .14 - up[1] * .1 + fwd[1] * .55, mz = me.z + right[2] * .14 - up[2] * .1 + fwd[2] * .55;
-    if (w.rocket) rockets.push({x: mx, y: my, z: mz, vx: dx * w.speed, vy: dy * w.speed, vz: dz * w.speed, life: w.range / w.speed, owner: st.mySid});
+    const ah = actorHitT(me.x, me.y, me.z, dx, dy, dz, w.range), hit = traceWorld(me.x, me.y, me.z, dx, dy, dz, w.range), end = Math.min(ah, hit.d);
+    const o = R.muzzle && end > 1.5 ? R.muzzle : [up[0] * -.1, up[1] * -.1, up[2] * -.1], mx = me.x + o[0], my = me.y + o[1], mz = me.z + o[2];
+    const ex = me.x + dx * end - mx, ey = me.y + dy * end - my, ez = me.z + dz * end - mz, td = Math.hypot(ex, ey, ez) || 1;
+    if (w.rocket) rockets.push({x: mx, y: my, z: mz, vx: ex / td * w.speed, vy: ey / td * w.speed, vz: ez / td * w.speed, life: w.range / w.speed, owner: st.mySid});
     else {
-      const ah = actorHitT(me.x, me.y, me.z, dx, dy, dz, w.range), hit = traceWorld(me.x, me.y, me.z, dx, dy, dz, w.range);
-      const end = Math.min(ah, hit.d), ex = me.x + dx * end, ey = me.y + dy * end, ez = me.z + dz * end, td = Math.hypot(ex - mx, ey - my, ez - mz);
-      if (i < 3) tracers.push({x: mx, y: my, z: mz, dx: (ex - mx) / td, dy: (ey - my) / td, dz: (ez - mz) / td, dist: td, t: 0, speed: 320, mine: true});
+      if (i < 3) tracers.push({x: mx, y: my, z: mz, dx: ex / td, dy: ey / td, dz: ez / td, dist: td, t: 0, speed: 320, mine: true});
       if (hit.wall && hit.d <= ah) impactFx(hit.x, hit.y, hit.z);
     }
   }
@@ -455,34 +455,45 @@ function movement(dt, t) {
 
 // ------------------------------------------------------------------ input
 const touch = {active: false, mx: 0, my: 0, fire: false, crouch: false, jump: false, stickId: null, lookId: null, fireId: null, lx: 0, ly: 0, sx: 0, sy: 0};
-let locked = false, triggerHeld = false, adsHeld = false;
+let locked = false, freeLook = false, edgeX = 0, triggerHeld = false, adsHeld = false, clickAt = 0;
 function lookBy(dx, dy) {
   const zoom = me.fov / 1.26, k = .0022 * settings.sens * zoom;
   me.yaw = wrap(me.yaw - dx * k); me.pitch = clamp(me.pitch - dy * k, -1.45, 1.45);
   me.swayX = clamp(me.swayX + dx * .00025, -.03, .03); me.swayY = clamp(me.swayY + dy * .00025, -.03, .03);
 }
-document.addEventListener('mousemove', e => { if (locked && st.live) lookBy(e.movementX || 0, e.movementY || 0); });
+document.addEventListener('mousemove', e => {
+  if (!st.live || st.paused || !(locked || freeLook)) return;
+  lookBy(e.movementX || 0, e.movementY || 0); edgeX = locked ? 0 : e.clientX <= 2 ? -1 : e.clientX >= innerWidth - 3 ? 1 : 0;
+});
 canvas.addEventListener('mousedown', e => {
-  if (!st.live) return;
-  initAudio();
-  if (!locked && !touch.active) { lockPointer(); return; }
-  if (e.button === 0) triggerHeld = true; if (e.button === 2) adsHeld = true;
+  if (!st.live || st.paused) return;
+  initAudio(); if (!locked) lockPointer();
+  if (e.button === 0) { triggerHeld = true; clickAt = now(); } if (e.button === 2) { adsHeld = true; stepZoom(); }
 });
 document.addEventListener('mouseup', e => { if (e.button === 0) triggerHeld = false; if (e.button === 2) adsHeld = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
+// Ask for mouse capture. When the browser refuses, the plain cursor steers instead (pushing it to the
+// screen edge keeps turning), and the next click asks again.
 function lockPointer() {
-  if (touch.active || !canvas.requestPointerLock) return;
-  try { const p = canvas.requestPointerLock({unadjustedMovement: true}); if (p && p.catch) p.catch(() => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch (e) { /* ignore */ } }); } catch (e) { try { canvas.requestPointerLock(); } catch (e2) { /* ignore */ } }
+  if (touch.active) return;
+  const plain = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(useCursor); } catch (e) { useCursor(); } };
+  try { const p = canvas.requestPointerLock({unadjustedMovement: true}); if (p && p.catch) p.catch(plain); } catch (e) { plain(); }
 }
+function useCursor() {
+  if (locked || freeLook || touch.active) return;
+  freeLook = true; document.body.classList.add('free'); setClickHint(false); toast('마우스를 화면 끝으로 밀면 계속 돌아갑니다');
+}
+document.addEventListener('pointerlockerror', () => setTimeout(useCursor, 400));
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas; document.body.classList.toggle('locked', locked);
-  if (locked) setClickHint(false);
+  if (locked) { freeLook = false; edgeX = 0; document.body.classList.remove('free'); setClickHint(false); }
   // Online matches keep running: a light hint instead of a full-screen menu over the fight.
   if (!locked && st.live && !st.over && !touch.active) { triggerHeld = adsHeld = false; if (st.mode === 'online') setClickHint(true); else showPause(); }
 });
 document.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); document.body.classList.add('board'); renderBoard(); return; }
   if (!st.live) return;
+  if (e.code === 'Escape' && freeLook && !st.paused) { triggerHeld = adsHeld = false; showPause(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft', 'KeyC', 'KeyR', 'KeyE', 'KeyG', 'KeyT', 'KeyF', 'KeyQ'].includes(e.code) || /^Digit[1-4]$/.test(e.code)) e.preventDefault();
   if (keys[e.code]) return; keys[e.code] = true;
   const digit = /^(Digit|Numpad)([1-4])$/.exec(e.code);
@@ -492,9 +503,12 @@ document.addEventListener('keydown', e => {
   else if (e.code === 'KeyE') useSupply();
   else if (e.code === 'KeyG') throwNade();
   else if (e.code === 'KeyT') { me.nadeType = (me.nadeType + 1) % 3; updateAmmo(); }
-  else if (e.code === 'KeyQ') adsToggle = !adsToggle;
+  else if (e.code === 'KeyQ') aimKey();
 });
 let adsToggle = false;
+const SCOPE_FOV = [0, 30, 10]; // vertical degrees of the two scope levels
+function stepZoom() { if (W[me.weaponId].scope && me.alive && !me.reloadUntil && me.equipT > .9) { me.zoom = (me.zoom + 1) % 3; play('pin', {rate: 3, vol: .25}); } }
+function aimKey() { if (W[me.weaponId].scope) stepZoom(); else adsToggle = !adsToggle; }
 document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab') document.body.classList.remove('board'); });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; triggerHeld = adsHeld = false; });
 
@@ -509,8 +523,8 @@ function setupTouch() {
   const look = $('look');
   look.addEventListener('pointerdown', e => { touch.lookId = e.pointerId; touch.lx = e.clientX; touch.ly = e.clientY; });
   const btn = (id, down, up) => { const el = $(id); el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); el.classList.add('on'); el._pid = e.pointerId; el._x = e.clientX; el._y = e.clientY; down && down(e); }); const end = e => { if (el._pid !== e.pointerId) return; el._pid = null; el.classList.remove('on'); up && up(e); }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); return el; };
-  const fireEl = btn('tFire', () => { touch.fire = true; }, () => { touch.fire = false; });
-  btn('tAds', () => { adsToggle = !adsToggle; });
+  const fireEl = btn('tFire', () => { touch.fire = true; clickAt = now(); }, () => { touch.fire = false; });
+  btn('tAds', aimKey);
   btn('tJump', () => { touch.jump = true; });
   btn('tCrouch', () => { touch.crouch = !touch.crouch; $('tCrouch').classList.toggle('on', touch.crouch); }, () => $('tCrouch').classList.toggle('on', touch.crouch));
   btn('tReload', () => startReload()); btn('tNade', () => throwNade()); btn('tUse', () => useSupply());
@@ -623,6 +637,7 @@ function renderBoard() {
   rows.sort((a, b) => (a.team === b.team ? 0 : a.team === 'blue' ? -1 : 1) || ((st.kd.get(b.sid)?.k || 0) - (st.kd.get(a.sid)?.k || 0)));
   $('boardB').innerHTML = rows.map(r => { const kd = st.kd.get(r.sid) || {k: 0, d: 0}; return `<tr class="${r.team}${r.sid === st.mySid ? ' me' : ''}${r.alive ? '' : ' dead'}"><td>${String(r.nick).replace(/[<>&]/g, '')}</td><td>${kd.k}</td><td>${kd.d}</td><td>${r.alive ? '' : '사망'}</td></tr>`; }).join('');
 }
+const GUN_Z = {rifle: -.31, smg: -.32, shotgun: -.26, sniper: -.24, rocket: -.3}; // how far out each first-person gun sits
 const isScoped = () => !!(W[me.weaponId].scope && me.ads && me.adsT > .8);
 const reloadPart = t => me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) : 0;
 function hudFrame(t) {
@@ -639,11 +654,10 @@ function hudFrame(t) {
   // Dynamic crosshair: gap follows the real bullet spread.
   const px = Math.tan(spread(w, t)) / Math.tan(me.fov / 2) * innerHeight / 2, gap = 4 + px * .9;
   put(document.body, '.scoped', isScoped());
-  // Sniper at the hip: dot only. Aiming down iron sights: the sights are the crosshair, keep a dot.
-  const sniperHip = !!(w.scope && !me.ads), sights = !w.scope && me.adsT > .6, linesOff = sniperHip || sights;
+  const noCross = !!w.scope; // an unscoped sniper rifle has no crosshair
   const g1 = gap.toFixed(1), g2 = (-gap - 9).toFixed(1);
-  for (const [node, x, y] of [[xl, g2, 0], [xr, g1, 0], [xt, 0, g2], [xb, 0, g1]]) { put(node, 'transform', `translate(${x}px,${y}px)`); put(node, 'display', linesOff ? 'none' : ''); }
-  put(xd, 'display', linesOff || w.pellets ? '' : 'none');
+  for (const [node, x, y] of [[xl, g2, 0], [xr, g1, 0], [xt, 0, g2], [xb, 0, g1]]) { put(node, 'transform', `translate(${x}px,${y}px)`); put(node, 'display', noCross ? 'none' : ''); }
+  put(xd, 'display', w.pellets ? '' : 'none');
   // prompts
   let prompt = '';
   if (me.alive) {
@@ -697,7 +711,7 @@ function beginLive() {
   if (!assetsReady || st.live || st.over || disposed) return;
   initAudio();
   setLoading(''); overlay.classList.add('hidden'); st.paused = false; st.live = true; document.body.classList.add('playing'); $('hud').classList.remove('hidden');
-  setClickHint(!touch.active && !locked);
+  setClickHint(!touch.active && !locked && !freeLook);
 }
 function setClickHint(on) { $('clickHint').classList.toggle('hidden', !on); }
 goBtn.onclick = () => {
@@ -755,7 +769,7 @@ function startOnline(q) {
   st.mode = 'online'; st.mySid = String(q.mySid); st.matchId = String(q.matchId || ''); st.endsAt = now() + Math.max(0, Number(q.remainingMs ?? 180000) || 0);
   const mine = q.roster.find(p => String(p.sid) === st.mySid); me.team = mine.team; st.myNick = mine.nick || '나';
   for (const p of q.roster) if (String(p.sid) !== st.mySid) actors.set(String(p.sid), makeActor(String(p.sid), p.nick, p.team));
-  const spawn = G.chooseSpawnPoint(me.team, 'base', q.roster.indexOf(mine)); Object.assign(me, {x: spawn.x, y: spawn.y, z: spawn.z, yaw: me.team === 'blue' ? 0 : Math.PI});
+  const spawn = G.chooseSpawnPoint(me.team, 'base', q.roster.indexOf(mine)); Object.assign(me, {x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawn.yaw});
 }
 
 // ------------------------------------------------------------------ room bridge
@@ -783,7 +797,7 @@ window.addEventListener('message', e => {
 
 // ------------------------------------------------------------------ assets
 let assetsReady = false;
-fetch('assets/runner.bin?v=20261219-city2').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
+fetch('assets/runner.bin?v=20261219-city3').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
   R.loadCharacters(buf); assetsReady = true;
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
@@ -797,21 +811,22 @@ if (embedded) setTimeout(requestRoomStart, 0);
 
 // ------------------------------------------------------------------ per-frame update
 function updateMe(dt, t) {
+  if (freeLook && edgeX) lookBy(edgeX * dt * 900, 0);
   const w = W[me.weaponId];
   if (me.alive) {
     movement(dt, t);
     // ADS
-    const wantAds = (adsHeld || adsToggle) && !me.reloadUntil && me.equipT > .9 && (!w.scope || t > (me.rescopeAt || 0));
-    me.ads = wantAds; me.adsT = clamp(me.adsT + (me.ads ? dt * 7 : -dt * 9), 0, 1);
-    if (!adsHeld && !adsToggle) me.adsT = Math.min(me.adsT, 1);
+    me.ads = (w.scope ? me.zoom > 0 && t > (me.rescopeAt || 0) : adsHeld || adsToggle) && !me.reloadUntil && me.equipT > .9 && !me.par;
+    me.adsT = clamp(me.adsT + (me.ads ? dt * (w.scope ? 16 : 7) : -dt * (w.scope ? 30 : 9)), 0, 1);
     if (me.reloadUntil && t >= me.reloadUntil) { me.reloadUntil = 0; me.ammo = w.mag; me.spray = 0; }
-    if ((triggerHeld || touch.fire) && st.live) {
+    const held = triggerHeld || touch.fire;
+    if (!held) me.semiLock = false;
+    if ((held || t - clickAt < 250) && st.live) {
       // Pulling the trigger drops sprint; the gun needs a moment to come up.
       me.sprintLock = t + 280;
-      if (me.sprintT < .35 && (w.delay < 300 || !me.semiLock)) { fire(t); if (w.delay >= 300) me.semiLock = true; }
+      if (me.sprintT < .35 && (w.delay < 300 || !me.semiLock)) { const ready = me.nextFire; fire(t); if (me.nextFire !== ready) { clickAt = 0; me.semiLock = w.delay >= 300; } }
     }
     me.sprintT = clamp(me.sprintT + (me.sprint && Math.hypot(me.vx, me.vz) > 4.8 ? dt * 6 : -dt * 9), 0, 1);
-    if (!triggerHeld && !touch.fire) me.semiLock = false;
     me.equipT = Math.min(1, me.equipT + dt * 2.4);
     // capture quiz trigger
     const z = flagZone();
@@ -830,8 +845,8 @@ function updateMe(dt, t) {
   if (recovering && t - me.lastShot > 400) me.spray = Math.max(0, me.spray - dt * 12);
   me.kick *= Math.exp(-dt * 13); me.muzzle = Math.max(0, me.muzzle - dt); me.landT = Math.max(0, me.landT - dt * 3);
   me.swayX *= Math.exp(-dt * 8); me.swayY *= Math.exp(-dt * 8); me.flash = Math.max(0, me.flash - dt * .9); me.hurtT = Math.max(0, me.hurtT - dt); me.shake = Math.max(0, (me.shake || 0) - dt * 1.5);
-  const targetFov = (me.ads ? (w.zoom * Math.PI / 180) : (72 + me.sprintT * 6 + (me.slideT > 0 || me.wall ? 5 : 0)) * Math.PI / 180);
-  me.fov += (targetFov - me.fov) * Math.min(1, dt * 14);
+  const targetFov = (me.ads ? (w.scope ? SCOPE_FOV[me.zoom] : w.zoom) * Math.PI / 180 : (72 + me.sprintT * 6 + (me.slideT > 0 || me.wall ? 5 : 0)) * Math.PI / 180);
+  me.fov += (targetFov - me.fov) * Math.min(1, dt * (w.scope ? 30 : 14));
   const sp = Math.hypot(me.vx, me.vz); me.bob += dt * sp * 1.9 * (me.onGround ? 1 : 0);
 }
 function sampleActor(a, t) {
@@ -978,15 +993,14 @@ function loop(t) {
   for (const a of actors.values()) if (a.ch && a.deadFor < 5) chars.push({ch: a.ch, x: a.x, y: a.y - a.eyeHeight - (a.deadFor > 3.5 ? (a.deadFor - 3.5) * .6 : 0), z: a.z, yaw: a.yaw, team: a.team, visible: R.sees(a.x, a.y - .7, a.z, 2.5), weapon: W[a.weaponId]?.key || 'rifle', flash: a.hitT > 0});
   const reloadP = reloadPart(t), dip = Math.sin(reloadP * Math.PI);
   const ads = me.adsT * (w.scope ? 0 : 1), sp = Math.min(1, Math.hypot(me.vx, me.vz) / 5);
-  // CS-style viewmodel: at the hip the gun sits close in the lower-right corner with the stock
-  // running off-screen. Aiming brings it to the middle with the top of the sights just under the
-  // screen centre, so the sight line points at the aim point and never hides it.
-  const vi = R.vmInfo(w.key), free = 1 - ads * .85, e = ads * ads * (3 - 2 * ads);
-  const hipX = .135, hipY = -.135, hipZ = -.19, adsY = -vi.top - .003, adsZ = -.14;
-  const vm = {visible: assetsReady && me.alive && !scoped, team: me.team, weapon: w.key, fov: 1.05,
-    x: hipX * (1 - e) + (Math.sin(me.bob) * .01 * sp - me.swayX) * free - me.sprintT * .03,
-    y: hipY + (adsY - hipY) * e - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free - dip * .12 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .05 - me.parT * .16,
-    z: hipZ + (adsZ - hipZ) * e + me.kick * .035, yaw: .05 * (1 - e) + me.sprintT * .7, pitch: me.kick * .05 * free - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35 - me.parT * .5, roll: dip * .35 + me.sprintT * .25 + me.parT * .3 - me.roll * .6, flash: me.muzzle > 0 ? 1 : 0};
+  // CS-style viewmodel: the gun always sits low in the right corner, stock off-screen, muzzle pointing at
+  // the crosshair. Aiming zooms the view and only steadies the gun, so nothing ever covers the target.
+  const free = 1 - ads * .85, e = ads * ads * (3 - 2 * ads);
+  const aimUp = Math.atan((.25 - R.vmInfo(w.key).mouth) * Math.sin(.13) / .22);
+  const vm = {visible: assetsReady && me.alive && !scoped, team: me.team, weapon: w.key, fov: .95,
+    x: .22 - e * .02 + (Math.sin(me.bob) * .01 * sp - me.swayX) * free - me.sprintT * .03,
+    y: -.25 - e * .012 - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free - dip * .12 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .05 - me.parT * .16,
+    z: GUN_Z[w.key] + me.kick * .035, yaw: .13 + me.sprintT * .7, pitch: aimUp + me.kick * .05 * free - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35 - me.parT * .5, roll: dip * .35 + me.sprintT * .25 + me.parT * .3 - me.roll * .6, flash: me.muzzle > 0 ? 1 : 0};
   R.render({dt, characters: chars, props: sceneProps(t), fx: drawFx, viewmodel: vm});
   if (st.live) { hudFrame(t); if (t - radarT > 66) { radarT = t; drawRadar(t); } }
   drawTags();

@@ -11,6 +11,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#15130f;color:var(--ink);font:14px/1.35 var(--f);user-select:none;-webkit-user-select:none;touch-action:none}
 button,select,input{font-family:var(--f)}
+body.free.playing #c{cursor:none}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #tags{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #tags div{position:absolute;left:0;top:0;width:0;height:0;display:none;will-change:transform;font:700 12px/14px system-ui;color:#9fd0ff}#tags .red{color:#ffb0a0}
@@ -77,7 +78,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #dmg i{position:absolute;left:50%;top:50%;width:190px;height:190px;margin:-95px;border-radius:50%;border-top:5px solid rgba(255,50,40,.9);opacity:0;transition:opacity .9s;filter:blur(.4px)}
 #flash{position:absolute;inset:0;background:#fff;opacity:0}
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(170,0,0,.55) 100%)}
-#scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at center,rgba(0,0,0,0) 0,rgba(0,0,0,0) calc(min(46vw,46vh) - 1px),#000 min(46vw,46vh))}
+#scope{position:absolute;inset:0;z-index:-1;display:none;background:radial-gradient(circle at center,rgba(0,0,0,0) 0,rgba(0,0,0,0) calc(min(46vw,46vh) - 1px),#000 min(46vw,46vh))}
 #scope:before,#scope:after{content:"";position:absolute;background:#000}#scope:before{left:0;right:0;top:50%;height:1px}#scope:after{top:0;bottom:0;left:50%;width:1px}
 body.scoped #scope{display:block}body.scoped #cross{display:none}
 #clickHint{position:absolute;left:50%;top:calc(50% + 70px);transform:translateX(-50%);background:var(--glass);border-left:3px solid var(--acc);padding:7px 14px;font-weight:600;font-size:14px;white-space:nowrap}
@@ -205,9 +206,9 @@ body.touch #perf{top:auto;bottom:12px}
     <button type="button" class="go" id="go" disabled>불러오는 중…</button>
   </div>
 </div>
-<script src="core.js?v=20261219-city2"></script>
-<script src="engine.js?v=20261219-city2"></script>
-<script src="render.js?v=20261219-city2"></script>
-<script src="game.js?v=20261219-city2"></script>
+<script src="core.js?v=20261219-city3"></script>
+<script src="engine.js?v=20261219-city3"></script>
+<script src="render.js?v=20261219-city3"></script>
+<script src="game.js?v=20261219-city3"></script>
 </body>
 </html>

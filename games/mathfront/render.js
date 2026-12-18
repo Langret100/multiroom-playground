@@ -271,7 +271,7 @@ function blendPose(dst, src, w, mask) {
 
 // ------------------------------------------------------------------ renderer
 function createRenderer(canvas) {
-  const gl = canvas.getContext('webgl', {antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance', desynchronized: true});
+  const gl = canvas.getContext('webgl', {antialias: false, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance'});
   if (!gl) throw new Error('WebGL을 사용할 수 없습니다.');
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
   const P = {
@@ -380,7 +380,7 @@ function createRenderer(canvas) {
   // ---------------- characters
   const VM_RIFLE_LEN = .62; // first-person size: grip to muzzle of the rifle in view space
   let S = null, vmScale = .89; const one3 = [1, 1, 1];
-  R.vmInfo = k => { const w = S && (S.weapons[k] || S.weapons.rifle); return w ? w.vm : {top: .07, muzzle: .62}; };
+  R.vmInfo = k => { const w = S && (S.weapons[k] || S.weapons.rifle); return w ? w.vm : {mouth: .03, muzzle: .62}; };
   const interleave = (m, skinned) => {
     const stride = skinned ? 24 : 16, d = new ArrayBuffer(m.verts * stride), i16 = new Int16Array(d), u8 = new Uint8Array(d), i8 = new Int8Array(d);
     for (let i = 0; i < m.verts; i++) { const o = i * stride; for (let c = 0; c < 4; c++) { i16[o / 2 + c] = m.pos[i * 4 + c]; i8[o + 8 + c] = m.nrm[i * 4 + c]; u8[o + 12 + c] = m.col[i * 4 + c]; if (skinned) { u8[o + 16 + c] = m.jnt[i * 4 + c]; u8[o + 20 + c] = m.wgt[i * 4 + c]; } } }
@@ -389,11 +389,17 @@ function createRenderer(canvas) {
     let low = null; if (m.low) { low = {ib: gl.createBuffer(), count: m.low.length}; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, low.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.low, gl.STATIC_DRAW); }
     return {vb, ib, count: m.count, low, q: m.q, stride};
   };
+  // Height of the barrel's mouth: the middle of the foremost slice of the gun mesh.
+  const mouthY = m => {
+    let z = 0, lo = 1e9, hi = -1e9; for (let i = 0; i < m.verts; i++) z = Math.min(z, m.pos[i * 4 + 2]);
+    for (let i = 0; i < m.verts; i++) if (m.pos[i * 4 + 2] < z * .985) { const y = m.pos[i * 4 + 1]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    return (lo + hi) / 2 * m.q;
+  };
   R.loadCharacters = function (buf) {
     S = parseAsset(buf); const J = S.J;
     S.gpu = S.bodies.map(b => interleave(b.mesh, true));
     vmScale = VM_RIFLE_LEN / S.weapons.rifle.front;
-    for (const w of Object.values(S.weapons)) { w.gpu = interleave(w.mesh, false); w.vm = {top: Math.min(.12, Math.max(.015, w.top * vmScale)), muzzle: Math.max(.2, w.front * vmScale)}; }
+    for (const w of Object.values(S.weapons)) { w.gpu = interleave(w.mesh, false); w.vm = {mouth: mouthY(w.mesh) * vmScale, muzzle: Math.max(.2, w.front * vmScale)}; }
     // Bones moved by each joint (itself and everything below it).
     S.sets = Array.from({length: J}, (_, root) => { const m = []; for (let j = root; j < J; j++) if (j === root || m.includes(S.parents[j])) m.push(j); return m; });
     S.masks = S.sets.map(set => { const m = new Float32Array(J); for (const j of set) m[j] = 1; return m; });
@@ -561,10 +567,10 @@ function createRenderer(canvas) {
     if (boundProp !== mesh) { boundProp = mesh; attrib(P.prop, 'aPos', mesh.vb, 3, gl.FLOAT, false, 28, 0); attrib(P.prop, 'aNrm', mesh.vb, 3, gl.BYTE, true, 28, 12); attrib(P.prop, 'aCol', mesh.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib); }
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
-  const WHITE = [1, 1, 1];
+  const WHITE = [1, 1, 1], FLASH_LIT = [2.3, 1.45, .85];
   function useProps(vp) { useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, vp); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1); }
-  function drawWeaponMesh(w, m) {
-    const prog = P.prop; gl.uniform3fv(prog.u.uTint, WHITE); gl.uniform1f(prog.u.uEmit, 0); gl.uniform1f(prog.u.uWave, 0);
+  function drawWeaponMesh(w, m, tint = WHITE) {
+    const prog = P.prop; gl.uniform3fv(prog.u.uTint, tint); gl.uniform1f(prog.u.uEmit, 0); gl.uniform1f(prog.u.uWave, 0);
     const g = w.gpu; boundProp = null; gl.uniformMatrix4fv(prog.u.uModel, false, m); gl.uniform1f(prog.u.uQ, g.q);
     attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 16, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 16, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 16, 12);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
@@ -616,7 +622,7 @@ function createRenderer(canvas) {
     time += scene.dt || 0; R.stats.draws = 0;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.disable(gl.BLEND);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     // world
     useProgram(P.world); gl.uniformMatrix4fv(P.world.u.uVP, false, VP); setLight(P.world, true); gl.uniform1i(P.world.u.uTex, 0); gl.activeTexture(gl.TEXTURE0);
     drawWorld(P.world, batches);
@@ -656,7 +662,7 @@ function createRenderer(canvas) {
     if (scene.fx) scene.fx(R);
     flushFx();
     // viewmodel
-    const vm = scene.viewmodel;
+    const vm = scene.viewmodel; R.muzzle = null;
     if (S && vm && vm.visible) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const vP = M.persp(M.ident(), vm.fov || 1.05, canvas.width / canvas.height, .02, 10);
@@ -672,14 +678,16 @@ function createRenderer(canvas) {
       // First person shows the weapon only (no arms).
       useProps(vpm);
       const w = S.weapons[vm.weapon] || S.weapons.rifle;
-      drawWeaponMesh(w, vmModel);
-      // muzzle flash in viewmodel space
+      drawWeaponMesh(w, vmModel, vm.flash > 0 ? FLASH_LIT : WHITE);
+      // The barrel's mouth, and the world point that shows at the same spot on screen: tracers start there.
+      const vi = R.vmInfo(vm.weapon), mz = [0, vi.mouth, -vi.muzzle - .03];
+      const px = m1[0] * mz[0] + m1[4] * mz[1] + m1[8] * mz[2] + m1[12], py = m1[1] * mz[0] + m1[5] * mz[1] + m1[9] * mz[2] + m1[13], pz = m1[2] * mz[0] + m1[6] * mz[1] + m1[10] * mz[2] + m1[14];
+      const o = [px - cam.x, py - cam.y, pz - cam.z], k = vP[5] / Pm[5], cx = (o[0] * r[0] + o[1] * r[1] + o[2] * r[2]) * k, cy = (o[0] * u[0] + o[1] * u[1] + o[2] * u[2]) * k, cz = o[0] * f[0] + o[1] * f[1] + o[2] * f[2];
+      R.muzzle = [0, 1, 2].map(n => r[n] * cx + u[n] * cy + f[n] * cz); // relative to the eye
       if (vm.flash > 0) {
-        const vi = R.vmInfo(vm.weapon), mz = [0, vi.top * .45, -vi.muzzle - .03];
-        const px = m1[0] * mz[0] + m1[4] * mz[1] + m1[8] * mz[2] + m1[12], py = m1[1] * mz[0] + m1[5] * mz[1] + m1[9] * mz[2] + m1[13], pz = m1[2] * mz[0] + m1[6] * mz[1] + m1[10] * mz[2] + m1[14];
         const saveVP = VP.slice(); VP.set(vpm);
         const s = vm.flash * (.75 + Math.random() * .45);
-        R.billboard(px, py, pz, .11 * s, [1, .62, .25, 0]); R.billboard(px, py, pz, .05 * s, [1, .95, .8, .2]);
+        R.billboard(px, py, pz, .17 * s, [.95, .42, .1, 0]); R.billboard(px, py, pz, .1 * s, [1, .7, .25, 0]); R.billboard(px, py, pz, .05 * s, [1, .95, .8, .2]);
         flushFx(); VP.set(saveVP);
       }
     }
