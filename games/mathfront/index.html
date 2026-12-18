@@ -119,8 +119,7 @@ body.board #board{display:block}
 #overlay .card{background:rgba(14,17,22,.92);border-top:3px solid var(--acc);padding:24px 28px;max-width:min(560px,92vw);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 #overlay h1{margin:0 0 8px;font-size:28px;letter-spacing:.12em;font-weight:700}
 #overlay p{margin:6px 0;color:var(--mute)}
-#overlay .keys{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:14px 0}
-#overlay .keys span{border:1px solid var(--line);padding:3px 8px;font-size:12px;color:var(--mute)}
+#loading{position:fixed;left:50%;bottom:16%;transform:translateX(-50%);z-index:5;font-size:14px;letter-spacing:.2em;font-weight:600;color:var(--mute);padding:6px 18px;background:linear-gradient(90deg,transparent,rgba(10,13,18,.6) 20% 80%,transparent)}
 #overlay .set{display:grid;grid-template-columns:auto 1fr auto;gap:8px 12px;align-items:center;text-align:left;margin:14px 0;font-size:13px}
 #overlay input[type=range]{width:100%;accent-color:var(--acc)}
 #overlay select{background:#222830;color:var(--ink);border:1px solid var(--line);padding:3px 6px}
@@ -189,12 +188,12 @@ body.touch #perf{top:auto;bottom:12px}
 </div>
 <div id="actions"><button type="button" id="bSettings">설정</button><button type="button" id="bFull">전체화면</button><button type="button" id="bExit">나가기</button></div>
 <div id="perf"></div>
-<div id="overlay">
+<div id="loading" class="shadow">불러오는 중…</div>
+<div id="overlay" class="hidden">
   <div class="card">
     <h1 id="oTitle">MATHFRONT · 샌드타운</h1>
-    <p id="oText">BLUE vs RED 거점전. A·B·C 거점에서 구구단 문제를 풀면 점령, 처치 1점 · 점령 5점 · 50점 선취 또는 3분 후 점수로 승리.</p>
-    <div class="keys" id="oKeys"><span>WASD 이동</span><span>Shift 달리기</span><span>Ctrl/C 앉기 · 달리며 누르면 슬라이드</span><span>Space 점프</span><span>좌클릭 사격</span><span>우클릭 조준</span><span>R 재장전</span><span>E 보급 무기</span><span>G 투척 · T 종류</span><span>1~4 문제 답</span><span>Tab 점수판</span></div>
-    <div class="set">
+    <p id="oText"></p>
+    <div class="set hidden" id="oSet">
       <label for="sens">마우스 감도</label><input id="sens" type="range" min="0.2" max="4" step="0.05"><span id="sensV"></span>
       <label for="vol">볼륨</label><input id="vol" type="range" min="0" max="1" step="0.05"><span id="volV"></span>
       <label for="xcol">조준선 색</label><select id="xcol"><option value="#ffffff">흰색</option><option value="#6dff8a">초록</option><option value="#ffe14d">노랑</option><option value="#4de1ff">하늘</option><option value="#ff5ad1">분홍</option></select><span></span>
@@ -203,9 +202,9 @@ body.touch #perf{top:auto;bottom:12px}
     <button type="button" class="go" id="go" disabled>불러오는 중…</button>
   </div>
 </div>
-<script src="core.js?v=20261218-ux2"></script>
-<script src="engine.js?v=20261218-ux2"></script>
-<script src="render.js?v=20261218-ux2"></script>
-<script src="game.js?v=20261218-ux2"></script>
+<script src="core.js?v=20261218-ux3"></script>
+<script src="engine.js?v=20261218-ux3"></script>
+<script src="render.js?v=20261218-ux3"></script>
+<script src="game.js?v=20261218-ux3"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ const now = () => performance.now();
 let disposed = false;
 
 function fail(msg) {
-  errorEl.textContent = msg; goBtn.disabled = true; goBtn.textContent = '실행할 수 없음'; overlay.classList.remove('hidden');
+  errorEl.textContent = msg; goBtn.disabled = true; goBtn.textContent = '실행할 수 없음'; overlay.classList.remove('hidden'); $('loading').classList.add('hidden'); $('oSet').classList.add('hidden');
   if (networkExpected && embedded) parent.postMessage({type: 'mf_boot_error', gameId: 'mathfront', message: String(msg)}, '*');
 }
 let R;
@@ -634,28 +634,31 @@ function drawRadar(t) {
 }
 
 // ------------------------------------------------------------------ overlays
-function showOverlay(title, text, button, enabled = true) {
+function setLoading(text) { const el = $('loading'); el.textContent = text || ''; el.classList.toggle('hidden', !text); }
+function showOverlay(title, text, button, enabled = true, settings = false) {
+  setLoading(''); goBtn.dataset.act = ''; $('oSet').classList.toggle('hidden', !settings); $('oText').classList.toggle('hidden', !text);
   $('oTitle').textContent = title; $('oText').textContent = text; goBtn.textContent = button; goBtn.disabled = !enabled; goBtn.hidden = !button;
   overlay.classList.remove('hidden'); document.body.classList.remove('board');
 }
-function showPause() { if (st.mode === 'solo') st.paused = true; showOverlay('일시정지', st.mode === 'solo' ? '연습 경기가 멈췄습니다.' : '온라인 경기는 계속 진행 중입니다. 빨리 돌아가세요!', '계속하기'); }
+function showPause() { if (st.mode === 'solo') st.paused = true; showOverlay(st.mode === 'solo' ? '일시정지' : '설정', st.mode === 'solo' ? '' : '경기는 계속 진행 중입니다', '계속하기', true, true); }
 // Room matches start the moment the host presses start: no extra menu. The browser only
 // allows mouse capture after a click inside the game, so the first click captures the mouse.
 function beginLive() {
   if (!assetsReady || st.live || st.over || disposed) return;
   initAudio();
-  overlay.classList.add('hidden'); st.paused = false; st.live = true; document.body.classList.add('playing'); $('hud').classList.remove('hidden');
+  setLoading(''); overlay.classList.add('hidden'); st.paused = false; st.live = true; document.body.classList.add('playing'); $('hud').classList.remove('hidden');
   setClickHint(!touch.active && !locked);
 }
 function setClickHint(on) { $('clickHint').classList.toggle('hidden', !on); }
 goBtn.onclick = () => {
+  if (goBtn.dataset.act === 'close') { goBtn.dataset.act = ''; overlay.classList.add('hidden'); return; }
   initAudio();
   if (st.over) { if (!embedded) location.reload(); return; }
   if (!st.mode) { startSolo(); }
   overlay.classList.add('hidden'); st.paused = false; st.live = true; document.body.classList.add('playing'); $('hud').classList.remove('hidden');
   lockPointer();
 };
-$('bSettings').onclick = () => { if (locked) document.exitPointerLock(); else if (st.live && !st.over) showPause(); };
+$('bSettings').onclick = () => { if (locked) document.exitPointerLock(); if (st.live && !st.over) showPause(); else { showOverlay('설정', '', '닫기', true, true); goBtn.dataset.act = 'close'; } };
 $('bFull').onclick = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (e) { toast('전체화면을 지원하지 않습니다'); } };
 document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? '⛶ 창 모드' : '⛶ 전체화면'; });
 $('bExit').onclick = () => {
@@ -722,7 +725,7 @@ window.addEventListener('message', e => {
     if (st.mode === 'online' && st.startId === startId) { if (Number.isFinite(Number(q.remainingMs))) st.endsAt = now() + Number(q.remainingMs); parent.postMessage({type: 'mf_ack', gameId: 'mathfront'}, '*'); return; }
     clearTimeout(readyTimer); st.startId = startId; startOnline(q);
     parent.postMessage({type: 'mf_ack', gameId: 'mathfront'}, '*');
-    if (assetsReady) beginLive(); else showOverlay('MATHFRONT · ' + (me.team === 'blue' ? 'BLUE' : 'RED') + ' 팀', '경기 준비 중…', '불러오는 중…', false);
+    if (assetsReady) beginLive(); else setLoading('불러오는 중…');
     return;
   }
   if (d.type === 'mf_msg') { const m = d.msg || {}; if (st.mode === 'online') handle(m); }
@@ -735,10 +738,10 @@ fetch('assets/soldier.bin?v=20261217-cs3').then(r => { if (!r.ok) throw new Erro
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
   else if (autoPractice && embedded) { startSolo(); beginLive(); }
-  else { goBtn.disabled = false; goBtn.textContent = '봇 연습 시작'; }
+  else { showOverlay('MATHFRONT', '', '봇 연습 시작', true, true); }
 }).catch(() => fail('캐릭터 데이터를 불러오지 못했습니다. 새로고침해 주세요.'));
 applySettings();
-if (networkExpected) { showOverlay('룸 경기 연결 중', '팀과 참가자 정보를 기다리고 있습니다.', '연결 중…', false); }
+if (networkExpected) setLoading('경기 연결 중…');
 else if (autoPractice) { $('oTitle').textContent = 'MATHFRONT · 연습'; }
 if (embedded) setTimeout(requestRoomStart, 0);
 
