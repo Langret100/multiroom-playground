@@ -23,7 +23,7 @@ class MathfrontEngine {
   weapon(a) { return WEAPONS[a.weaponId] || WEAPONS[0]; }
   spawn(a, flag, t) {
     const point = this.g.chooseSpawnPoint(a.team, flag, a.skinIndex, this.flags);
-    Object.assign(a, point, {vx: 0, vy: 0, vz: 0, yaw: a.team === 'blue' ? 0 : Math.PI, pitch: 0, eyeHeight: 1.68, crouch: false, alive: true, hp: 100, weaponId: 0, ammo: WEAPONS[0].mag, reloadAt: 0,
+    Object.assign(a, point, {vx: 0, vy: 0, vz: 0, yaw: a.team === 'blue' ? 0 : Math.PI, pitch: 0, eyeHeight: 1.68, crouch: false, act: 0, alive: true, hp: 100, weaponId: 0, ammo: WEAPONS[0].mag, reloadAt: 0,
       spawnUntil: t + 3000, lifeSeq: a.lifeSeq + 1, deathAt: 0, lastStateAt: 0, lastStateSeq: -1, lastShotSeq: -1, lastFire: -Infinity, fireCredit: 2, fireCreditAt: t, lastGrenade: -Infinity, quiz: null, impact: null, brain: null, hurtBy: '', blinded: 0});
     this.dirty = true; return point;
   }
@@ -64,14 +64,14 @@ class MathfrontEngine {
     if (!a.alive || m.lifeSeq != null && m.lifeSeq !== a.lifeSeq || ![m.x, m.y, m.z].every(finite)) return false;
     const seq = m.seq; if (Number.isSafeInteger(seq) && seq <= a.lastStateSeq) return false;
     const elapsed = a.lastStateAt ? Math.min(1, (t - a.lastStateAt) / 1000) : .4;
-    const next = {x: clamp(m.x, -C.MAP_X, C.MAP_X), z: clamp(m.z, -C.MAP_Z, C.MAP_Z), y: clamp(m.y, .3, 45), eyeHeight: clamp(Number(m.eyeHeight) || 1.68, 1.05, 1.7), crouch: !!m.crouch};
+    const next = {x: clamp(m.x, -C.MAP_X, C.MAP_X), z: clamp(m.z, -C.MAP_Z, C.MAP_Z), y: clamp(m.y, .3, 45), eyeHeight: clamp(Number(m.eyeHeight) || 1.68, 1.05, 1.7), crouch: !!m.crouch, act: clamp(m.act | 0, 0, 5)};
     if (dist(a, next) > 8.5 * elapsed + 2 || Math.abs(next.y - a.y) > 45 * elapsed + 3 || this.g.collides(next.x, next.z, next)) {
       this.emit({kind: 'position_sync', point: {x: a.x, y: a.y, z: a.z}, lifeSeq: a.lifeSeq, stateSeq: Number.isSafeInteger(seq) ? seq : null}, a.sid); return false;
     }
     Object.assign(a, next, {yaw: clamp(Number(m.yaw) || 0, -1e6, 1e6), pitch: clamp(Number(m.pitch) || 0, -1.45, 1.45), vx: clamp(Number(m.vx) || 0, -9, 9), vy: clamp(Number(m.vy) || 0, -50, 50), vz: clamp(Number(m.vz) || 0, -9, 9), lastStateAt: t, lastStateSeq: Number.isSafeInteger(seq) ? seq : a.lastStateSeq + 1});
     return true;
   }
-  statePacket(a) { return {kind: 'state', from: a.sid, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, vx: a.vx, vy: a.vy, vz: a.vz, eyeHeight: a.eyeHeight, crouch: a.crouch, weaponId: a.weaponId}; }
+  statePacket(a) { return {kind: 'state', from: a.sid, x: a.x, y: a.y, z: a.z, yaw: a.yaw, pitch: a.pitch, vx: a.vx, vy: a.vy, vz: a.vz, eyeHeight: a.eyeHeight, crouch: a.crouch, act: a.act || 0, weaponId: a.weaponId}; }
   input(sid, m, t) {
     const a = this.actors.get(sid); if (!a || a.ai || !m || typeof m.kind !== 'string') return false;
     const rate = this.rates.get(sid) || {at: t, motion: 0, action: 0}; if (t - rate.at >= 1000) { rate.at = t; rate.motion = rate.action = 0; }
@@ -210,7 +210,7 @@ class MathfrontEngine {
     }
     for (const p of this.g.healthPacks) { p.timer = Math.max(0, p.timer - dt); if (p.timer) continue; for (const a of this.actors.values()) if (a.alive && a.hp < 100 && dist(a, p) < 1.35) { a.hp = Math.min(100, a.hp + p.amount); p.timer = 16; this.dirty = true; this.emit({kind: 'heal', target: a.sid}); break; } }
     for (const p of this.g.crateProps) if (!p.ready && (p.timer -= dt) <= 0) { p.timer = 0; p.ready = true; p.weapon = 1 + Math.floor(this.rand() * 4); p.version++; this.dirty = true; }
-    if (t - this.lastBots >= 100) { this.lastBots = t; const list = []; for (const [id, a] of this.actors) if (a.ai && a.alive) list.push([id, q(a.x), q(a.y), q(a.z), q(a.yaw), q(a.pitch || 0), a.crouch ? 1 : 0, q(a.tvx || 0), q(a.tvz || 0)]); if (list.length) this.emit({kind: 'bots', p: list}); }
+    if (t - this.lastBots >= 100) { this.lastBots = t; const list = []; for (const [id, a] of this.actors) if (a.ai && a.alive) list.push([id, q(a.x), q(a.y), q(a.z), q(a.yaw), q(a.pitch || 0), a.crouch ? 1 : 0, q(a.tvx || 0), q(a.tvz || 0), a.act || 0]); if (list.length) this.emit({kind: 'bots', p: list}); }
   }
   resetTransport(sid) { const a = this.actors.get(sid); if (!a) return; this.rates.delete(sid); a.lastStateAt = 0; a.lastStateSeq = -1; a.lastShotSeq = -1; a.vx = a.vy = a.vz = 0; }
   offline(sid, on) { const a = this.actors.get(sid); if (a && a.ai !== on) { a.ai = on; this.resetTransport(sid); a.brain = null; this.dirty = true; } }

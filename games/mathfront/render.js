@@ -1,4 +1,4 @@
-// MATHFRONT renderer: WebGL1, procedural textures, baked sun shadow map, GPU-skinned soldiers,
+// MATHFRONT renderer: WebGL1, procedural textures, baked sun shadow map, GPU-skinned mannequins,
 // first-person viewmodel and particle effects. Designed for a stable 60 fps at native FHD on
 // low-end laptops: the static world is a handful of batched draws and the shadow map is
 // rendered once at load.
@@ -49,17 +49,23 @@ function textureCanvas(kind) {
   const blotch = (n, cols, a, r0, r1) => { for (let i = 0; i < n; i++) { const r = r0 + rnd() * (r1 - r0), px = rnd() * S, py = rnd() * S; for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) { const g = x.createRadialGradient(px + dx, py + dy, 0, px + dx, py + dy, r); const c = cols[Math.floor(rnd() * cols.length)]; g.addColorStop(0, c.replace('A', a)); g.addColorStop(1, c.replace('A', 0)); x.fillStyle = g; x.fillRect(px + dx - r, py + dy - r, r * 2, r * 2); } } };
   const MAT = C.MAT;
   switch (kind) {
-    case MAT.SAND: fill('#cbb38a'); blotch(26, ['rgba(176,146,104,A)', 'rgba(222,200,160,A)', 'rgba(190,160,118,A)'], .55, 18, 60); speckle(2600, '#8d7553', .35, 1.6); speckle(900, '#efe0c0', .4, 1.4); break;
-    case MAT.STONE: { fill('#c9ad80'); blotch(18, ['rgba(180,150,105,A)', 'rgba(215,190,145,A)'], .5, 20, 60); const rows = 4; for (let r = 0; r < rows; r++) { const h = S / rows, off = r % 2 ? S / 4 : 0; x.fillStyle = 'rgba(95,75,50,.55)'; x.fillRect(0, r * h, S, 3); for (let c = 0; c < 3; c++) { const bx = (off + c * S / 2) % S; x.fillRect(bx, r * h, 3, h); } for (let c = 0; c < 2; c++) { const shade = .08 + rnd() * .12; x.fillStyle = `rgba(${rnd() < .5 ? '255,240,210' : '120,95,60'},${shade})`; x.fillRect((off + c * S / 2) % S + 3, r * h + 3, S / 2 - 3, h - 3); } } speckle(1800, '#7a6142', .3, 1.5); break; }
-    case MAT.PLASTER: fill('#e2d2b4'); blotch(22, ['rgba(200,180,145,A)', 'rgba(240,228,205,A)', 'rgba(185,160,125,A)'], .45, 16, 70); speckle(2200, '#a48d68', .25, 1.4); x.strokeStyle = 'rgba(120,98,70,.35)'; x.lineWidth = 1; for (let i = 0; i < 5; i++) { x.beginPath(); let px = rnd() * S, py = rnd() * S; x.moveTo(px, py); for (let k = 0; k < 6; k++) { px += (rnd() - .5) * 26; py += rnd() * 18; x.lineTo(px, py); } x.stroke(); } break;
-    case MAT.WOOD: { fill('#8a6440'); const planks = 4; for (let p = 0; p < planks; p++) { const y0 = p * S / planks; x.fillStyle = `rgba(${rnd() < .5 ? '60,40,22' : '170,130,85'},${.12 + rnd() * .15})`; x.fillRect(0, y0, S, S / planks); x.strokeStyle = 'rgba(60,40,22,.35)'; for (let g = 0; g < 9; g++) { x.beginPath(); const gy = y0 + rnd() * S / planks; x.moveTo(0, gy); for (let k = 1; k <= 8; k++) x.lineTo(k * S / 8, gy + (rnd() - .5) * 4); x.stroke(); } x.fillStyle = 'rgba(40,26,14,.8)'; x.fillRect(0, y0, S, 3); } x.strokeStyle = 'rgba(40,26,14,.85)'; x.lineWidth = 10; x.strokeRect(5, 5, S - 10, S - 10); x.lineWidth = 9; x.beginPath(); x.moveTo(8, 8); x.lineTo(S - 8, S - 8); x.stroke(); speckle(800, '#3b2614', .3, 1.5); break; }
-    case MAT.CONCRETE: fill('#b9b2a6'); blotch(20, ['rgba(150,145,135,A)', 'rgba(210,205,195,A)'], .5, 18, 60); speckle(3000, '#6f6a62', .3, 1.3); x.fillStyle = 'rgba(80,76,70,.45)'; x.fillRect(0, 0, S, 2); x.fillRect(0, 0, 2, S); break;
-    case MAT.METAL: fill('#8a8c88'); for (let i = 0; i < S; i += 16) { const g = x.createLinearGradient(i, 0, i + 16, 0); g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(.5, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(255,255,255,.18)'); x.fillStyle = g; x.fillRect(i, 0, 16, S); } blotch(14, ['rgba(150,80,40,A)', 'rgba(110,60,30,A)'], .5, 10, 40); speckle(1200, '#3c3c3a', .3, 1.5); break;
+    case MAT.ASPHALT: fill('#5d6166'); blotch(24, ['rgba(70,74,80,A)', 'rgba(112,116,122,A)', 'rgba(84,88,94,A)'], .5, 18, 60); speckle(3600, '#34373b', .45, 1.5); speckle(1600, '#a3a7ac', .35, 1.3); x.strokeStyle = 'rgba(40,42,46,.4)'; x.lineWidth = 1.2; for (let i = 0; i < 3; i++) { x.beginPath(); let px = rnd() * S, py = rnd() * S; x.moveTo(px, py); for (let k = 0; k < 7; k++) { px += (rnd() - .5) * 40; py += (rnd() - .3) * 26; x.lineTo(px, py); } x.stroke(); } break;
+    case MAT.STONE: { fill('#9b9fa5'); blotch(16, ['rgba(128,132,138,A)', 'rgba(178,182,187,A)'], .4, 20, 60); x.fillStyle = 'rgba(70,74,80,.45)'; for (let r = 0; r < 4; r++) { x.fillRect(0, r * 64, S, 2); for (let c = 0; c < 2; c++) x.fillRect((c * 128 + (r % 2) * 64) % S, r * 64, 2, 64); } speckle(1600, '#6c7077', .25, 1.4); break; }
+    case MAT.PLASTER: fill('#c9cbcb'); blotch(18, ['rgba(180,183,187,A)', 'rgba(220,221,220,A)'], .4, 16, 70); speckle(1500, '#9a9da1', .2, 1.3); x.fillStyle = 'rgba(120,124,130,.35)'; x.fillRect(0, 0, S, 2); x.fillRect(0, S / 2, S, 2); break;
+    case MAT.ROOF: fill('#33373d'); speckle(1400, '#555b63', .3, 1.6); break;
+    case MAT.PAINT: fill('#f4f4f2'); speckle(500, '#c9ccd0', .25, 1.3); break;
+    // Facades: 4 windows x 2 floors per tile, 6.4 m square. Drawn with y pointing up the wall.
+    case MAT.OFFICE: { fill('#8d98a4'); for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) { const px = c * 64, py = r * 128, v = rnd(), g = x.createLinearGradient(0, py, 0, py + 112); g.addColorStop(0, v < .2 ? '#6f97ad' : '#2f4a60'); g.addColorStop(1, v < .5 ? '#9cc4da' : '#6f9ab5'); x.fillStyle = g; x.fillRect(px + 3, py + 12, 58, 104); x.fillStyle = 'rgba(255,255,255,.16)'; x.beginPath(); x.moveTo(px + 8, py + 14); x.lineTo(px + 30, py + 14); x.lineTo(px + 56, py + 114); x.lineTo(px + 34, py + 114); x.fill(); x.fillStyle = 'rgba(30,40,50,.5)'; x.fillRect(px + 3, py + 62, 58, 2); } x.fillStyle = 'rgba(225,232,238,.5)'; x.fillRect(0, 2, S, 3); x.fillRect(0, 130, S, 3); break; }
+    case MAT.FLATS: { fill('#d9d3c8'); blotch(12, ['rgba(190,184,172,A)', 'rgba(236,232,224,A)'], .35, 20, 70); for (let r = 0; r < 2; r++) { const py = r * 128; x.fillStyle = 'rgba(120,116,108,.5)'; x.fillRect(0, py, S, 4); for (let c = 0; c < 4; c++) { const px = c * 64 + 13, lit = rnd() < .22; x.fillStyle = '#f5f3ee'; x.fillRect(px - 3, py + 36, 44, 64); const g = x.createLinearGradient(0, py + 40, 0, py + 96); g.addColorStop(0, lit ? '#d8b878' : '#33475a'); g.addColorStop(1, lit ? '#f1dca6' : '#7d9db4'); x.fillStyle = g; x.fillRect(px, py + 40, 38, 56); x.fillStyle = '#f5f3ee'; x.fillRect(px + 17, py + 40, 4, 56); if (c % 2 === r) { x.fillStyle = '#585e66'; x.fillRect(px - 8, py + 22, 54, 5); for (let k = 0; k < 10; k++) x.fillRect(px - 7 + k * 5.7, py + 22, 2, 24); x.fillRect(px - 8, py + 45, 54, 3); } else { x.fillStyle = 'rgba(110,106,98,.7)'; x.fillRect(px - 5, py + 31, 48, 4); } } } speckle(900, '#8e887c', .2, 1.3); break; }
+    case MAT.SHOP: { fill('#3a3f47'); const cols = ['#d8493c', '#2f86c9', '#e0a92e', '#3c9c6a']; for (let c = 0; c < 2; c++) { const px = c * 128; x.fillStyle = '#23272d'; x.fillRect(px, 0, 128, 16); const g = x.createLinearGradient(0, 16, 0, 150); g.addColorStop(0, '#5b7688'); g.addColorStop(1, '#a9cbdc'); x.fillStyle = g; x.fillRect(px + 8, 18, 76, 132); x.fillRect(px + 90, 8, 32, 142); x.fillStyle = 'rgba(255,255,255,.2)'; x.beginPath(); x.moveTo(px + 16, 18); x.lineTo(px + 40, 18); x.lineTo(px + 74, 150); x.lineTo(px + 50, 150); x.fill(); x.fillStyle = 'rgba(40,46,54,.55)'; for (let k = 0; k < 5; k++) x.fillRect(px + 14 + k * 14, 18, 9, 18 + rnd() * 34); x.fillStyle = '#22262b'; x.fillRect(px + 104, 8, 3, 142); x.fillStyle = cols[c * 2 % 4]; x.fillRect(px + 2, 156, 124, 40); x.fillStyle = 'rgba(255,255,255,.92)'; for (let k = 0; k < 5; k++) x.fillRect(px + 24 + k * 17, 168, 11, 5 + (k * 7 % 3) * 5); } break; }
+    case MAT.WOOD: { fill('#9a7850'); const planks = 4; for (let p = 0; p < planks; p++) { const y0 = p * S / planks; x.fillStyle = `rgba(${rnd() < .5 ? '60,40,22' : '170,130,85'},${.12 + rnd() * .15})`; x.fillRect(0, y0, S, S / planks); x.strokeStyle = 'rgba(60,40,22,.35)'; for (let g = 0; g < 9; g++) { x.beginPath(); const gy = y0 + rnd() * S / planks; x.moveTo(0, gy); for (let k = 1; k <= 8; k++) x.lineTo(k * S / 8, gy + (rnd() - .5) * 4); x.stroke(); } x.fillStyle = 'rgba(40,26,14,.8)'; x.fillRect(0, y0, S, 3); } x.strokeStyle = 'rgba(40,26,14,.85)'; x.lineWidth = 10; x.strokeRect(5, 5, S - 10, S - 10); x.lineWidth = 9; x.beginPath(); x.moveTo(8, 8); x.lineTo(S - 8, S - 8); x.stroke(); speckle(800, '#3b2614', .3, 1.5); break; }
+    case MAT.CONCRETE: fill('#92969b'); blotch(20, ['rgba(122,126,132,A)', 'rgba(166,170,175,A)'], .45, 18, 60); speckle(2400, '#6b6f74', .28, 1.3); x.fillStyle = 'rgba(80,76,70,.45)'; x.fillRect(0, 0, S, 2); x.fillRect(0, 0, 2, S); break;
+    case MAT.METAL: fill('#c4c8cb'); for (let i = 0; i < S; i += 16) { const g = x.createLinearGradient(i, 0, i + 16, 0); g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(.5, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(255,255,255,.18)'); x.fillStyle = g; x.fillRect(i, 0, 16, S); } blotch(5, ['rgba(140,92,60,A)'], .3, 10, 30); speckle(700, '#4c4f52', .25, 1.4); break;
     case MAT.BLUE: case MAT.RED: { fill(kind === MAT.BLUE ? '#2d5c8f' : '#9a3330'); x.fillStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.arc(S / 2, S / 2, S * .26, 0, Math.PI * 2); x.fill(); x.fillStyle = kind === MAT.BLUE ? '#2d5c8f' : '#9a3330'; x.beginPath(); x.arc(S / 2, S / 2, S * .18, 0, Math.PI * 2); x.fill(); x.fillStyle = 'rgba(255,255,255,.85)'; x.fillRect(0, 14, S, 10); x.fillRect(0, S - 24, S, 10); speckle(1500, '#000', .12, 1.5); break; }
     case MAT.CLOTH: fill('#ece6da'); for (let i = 0; i < S; i += 3) { x.fillStyle = 'rgba(0,0,0,.05)'; x.fillRect(i, 0, 1, S); x.fillRect(0, i, S, 1); } blotch(10, ['rgba(150,130,100,A)'], .2, 20, 60); x.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < S; i += 64) x.fillRect(i, 0, 26, S); break;
-    case MAT.ROAD: { fill('#b49a74'); const n = 8; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const off = r % 2 ? S / n / 2 : 0, bx = (c * S / n + off) % S, by = r * S / n, v = rnd(); x.fillStyle = `rgb(${165 + v * 40 | 0},${142 + v * 36 | 0},${105 + v * 30 | 0})`; x.fillRect(bx + 2, by + 2, S / n - 4, S / n - 4); if (bx + S / n > S) x.fillRect(bx - S + 2, by + 2, S / n - 4, S / n - 4); } speckle(1500, '#5f4d36', .3, 1.4); blotch(12, ['rgba(140,115,80,A)'], .4, 20, 50); break; }
-    case MAT.BRICK: { fill('#a4654a'); const rows = 8; for (let r = 0; r < rows; r++) for (let c = 0; c < 4; c++) { const off = r % 2 ? S / 8 : 0, v = rnd(); x.fillStyle = `rgb(${150 + v * 40 | 0},${90 + v * 25 | 0},${64 + v * 20 | 0})`; x.fillRect((c * S / 4 + off) % S + 2, r * S / rows + 2, S / 4 - 4, S / rows - 4); } speckle(1200, '#3e2418', .3, 1.4); break; }
-    case MAT.DARK: { const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#32414a'); g.addColorStop(1, '#151b20'); x.fillStyle = g; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(180,210,230,.18)'; x.beginPath(); x.moveTo(0, S * .2); x.lineTo(S * .5, 0); x.lineTo(S * .7, 0); x.lineTo(0, S * .45); x.fill(); x.fillStyle = '#6b5a45'; x.fillRect(S / 2 - 5, 0, 10, S); x.fillRect(0, S / 2 - 5, S, 10); break; }
+    case MAT.WALK: { fill('#7f8388'); for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { const v = rnd() * 26 | 0; x.fillStyle = `rgb(${134 + v},${138 + v},${143 + v})`; x.fillRect(c * 64 + 2, r * 64 + 2, 60, 60); } speckle(1800, '#6d7176', .3, 1.4); break; }
+    case MAT.BRICK: { fill('#b9aaa0'); const rows = 8; for (let r = 0; r < rows; r++) for (let c = 0; c < 4; c++) { const off = r % 2 ? S / 8 : 0, v = rnd(); x.fillStyle = `rgb(${142 + v * 36 | 0},${82 + v * 24 | 0},${70 + v * 20 | 0})`; const bx = (c * S / 4 + off) % S; x.fillRect(bx + 2, r * S / rows + 2, S / 4 - 4, S / rows - 4); if (bx + S / 4 > S) x.fillRect(bx - S + 2, r * S / rows + 2, S / 4 - 4, S / rows - 4); } speckle(1200, '#3e2418', .3, 1.4); break; }
+    case MAT.DARK: { const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#32414a'); g.addColorStop(1, '#151b20'); x.fillStyle = g; x.fillRect(0, 0, S, S); x.fillStyle = 'rgba(180,210,230,.18)'; x.beginPath(); x.moveTo(0, S * .2); x.lineTo(S * .5, 0); x.lineTo(S * .7, 0); x.lineTo(0, S * .45); x.fill(); x.fillStyle = '#cfd4d8'; x.fillRect(S / 2 - 5, 0, 10, S); x.fillRect(0, S / 2 - 5, S, 10); break; }
     case MAT.LEAF: fill('#4f7a36'); x.strokeStyle = 'rgba(30,60,20,.8)'; x.lineWidth = 3; for (let i = 0; i < S; i += 12) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 6, S); x.stroke(); } speckle(800, '#9cc070', .3, 2); break;
     case MAT.GOLD: fill('#c7a24a'); speckle(1500, '#6e5520', .3, 1.5); break;
     default: fill('#c0b098'); speckle(1500, '#6f6252', .3, 1.5);
@@ -104,20 +110,20 @@ void main(){ vec3 n = normalize(vN); vec3 base = texture2D(uTex, vUv).rgb * vC.r
   depthF: `precision highp float; void main(){ vec2 e = fract(vec2(1.0, 255.0) * gl_FragCoord.z); e.x -= e.y / 255.0; gl_FragColor = vec4(e, 0.0, 1.0); }`,
   skinV: `precision highp float;
 attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol; attribute vec4 aJnt; attribute vec4 aWgt;
-uniform mat4 uVP, uModel; uniform vec4 uBones[129]; uniform vec3 uTeamA, uTeamB;
+uniform mat4 uVP, uModel; uniform vec4 uBones[66]; uniform vec3 uTeamA, uTeamB; uniform float uQ;
 varying vec3 vW, vN; varying vec3 vC;
 void main(){
   vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
   for (int k = 0; k < 4; k++) { float w = aWgt[k]; if (w > 0.0) { int j = int(aJnt[k]) * 3; r0 += uBones[j] * w; r1 += uBones[j + 1] * w; r2 += uBones[j + 2] * w; } }
-  vec4 p = vec4(aPos, 1.0);
+  vec4 p = vec4(aPos * uQ, 1.0);
   vec3 sp = vec3(dot(r0, p), dot(r1, p), dot(r2, p)), sn = vec3(dot(r0.xyz, aNrm), dot(r1.xyz, aNrm), dot(r2.xyz, aNrm));
   vec4 w = uModel * vec4(sp, 1.0); vW = w.xyz; vN = normalize(mat3(uModel) * sn);
   float tag = aCol.a * 255.0; vC = tag < 1.5 ? uTeamA : tag < 2.5 ? uTeamB : aCol.rgb;
   gl_Position = uVP * w; }`,
   propV: `precision highp float;
 attribute vec3 aPos; attribute vec3 aNrm; attribute vec4 aCol;
-uniform mat4 uVP, uModel; uniform float uWave, uTime; varying vec3 vW, vN; varying vec3 vC;
-void main(){ vec3 p = aPos; p.z += uWave * sin(p.x * 3.0 - uTime * 5.0) * p.x;
+uniform mat4 uVP, uModel; uniform float uWave, uTime, uQ; varying vec3 vW, vN; varying vec3 vC;
+void main(){ vec3 p = aPos * uQ; p.z += uWave * sin(p.x * 3.0 - uTime * 5.0) * p.x;
   vec4 w = uModel * vec4(p, 1.0); vW = w.xyz; vN = normalize(mat3(uModel) * aNrm); vC = aCol.rgb; gl_Position = uVP * w; }`,
   litF: `precision highp float;
 uniform vec3 uTint; uniform float uEmit, uUseShadow; varying vec3 vW, vN; varying vec3 vC;` + SHADOW_FN + LIGHT_FN + `
@@ -210,50 +216,58 @@ function addCylinder(mb, o, seg = 12) {
   }
 }
 
-// ------------------------------------------------------------------ soldier asset
-function parseSoldier(buf) {
-  const dv = new DataView(buf), jsonLen = dv.getUint32(4, true);
-  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))), base = 8 + jsonLen;
-  const f32 = (off, n) => new Float32Array(buf, base + off, n), u8 = (off, n) => new Uint8Array(buf, base + off, n), i8 = (off, n) => new Int8Array(buf, base + off, n), u16 = (off, n) => new Uint16Array(buf, base + off, n), i16 = (off, n) => new Int16Array(buf, base + off, n);
-  const mesh = (m, skinned) => ({vertexCount: m.vertexCount, indexCount: m.indexCount, pos: f32(m.pos, m.vertexCount * 3), nrm: i8(m.nrm, m.vertexCount * 4), col: u8(m.col, m.vertexCount * 4), jnt: skinned ? u8(m.jnt, m.vertexCount * 4) : null, wgt: skinned ? u8(m.wgt, m.vertexCount * 4) : null, idx: u16(m.idx, m.indexCount)});
-  const J = meta.joints.length;
-  const clips = {};
-  for (const [k, c] of Object.entries(meta.clips)) clips[k] = {frames: c.frames, duration: c.duration, transJoints: c.transJoints, rot: i16(c.rot, c.frames * J * 4), trans: f32(c.trans, c.frames * c.transJoints.length * 3)};
-  const attachments = {};
-  for (const [k, a] of Object.entries(meta.attachments)) attachments[k] = Object.assign(mesh(a, false), {joint: a.joint});
-  return {meta, J, joints: meta.joints, invBind: f32(meta.invBind, J * 16), body: mesh(meta.body, true), attachments, clips, armature: Float32Array.from(meta.armature), unit: meta.unit, footY: meta.footY};
+// ------------------------------------------------------------------ character asset (see tools/build-assets.mjs)
+const BONE = {};
+['pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR', 'thighL', 'calfL', 'footL', 'ballL', 'thighR', 'calfR', 'footR', 'ballR'].forEach((n, i) => { BONE[n] = i; });
+function parseAsset(buf) {
+  const jsonLen = new DataView(buf).getUint32(4, true), m = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))), base = 8 + jsonLen;
+  const mesh = (q, skinned) => ({count: q.indexCount, verts: q.vertexCount, q: q.q, pos: new Int16Array(buf, base + q.pos, q.vertexCount * 4), nrm: new Int8Array(buf, base + q.nrm, q.vertexCount * 4), col: new Uint8Array(buf, base + q.col, q.vertexCount * 4), jnt: skinned ? new Uint8Array(buf, base + q.jnt, q.vertexCount * 4) : null, wgt: skinned ? new Uint8Array(buf, base + q.wgt, q.vertexCount * 4) : null, idx: new Uint16Array(buf, base + q.idx, q.indexCount)});
+  const J = m.bones.length, clips = {}, weapons = {};
+  for (const [k, c] of Object.entries(m.clips)) clips[k] = {frames: c.frames, fps: c.fps, duration: c.duration, rot: new Int16Array(buf, base + c.rot, c.frames * J * 4), trans: new Float32Array(buf, base + c.trans, c.frames * 3)};
+  for (const [k, w] of Object.entries(m.weapons)) weapons[k] = {front: w.front, back: w.back, top: w.top, grip: w.grip, mesh: mesh(w.mesh, false)};
+  return {J, parents: m.parents, armature: Float32Array.from(m.armature), clips, weapons, handR: m.handR, handL: m.handL, palmR: m.palmR, palmL: m.palmL,
+    bodies: m.bodies.map(b => ({t: Float32Array.from(b.t.flat()), invBind: new Float32Array(buf, base + b.invBind, J * 16), mesh: mesh(b.mesh, true)}))};
 }
 
-// Pose = {r: Float32Array(J*4), t: Float32Array(J*3)}
-function Pose(J, joints) { this.r = new Float32Array(J * 4); this.t = new Float32Array(J * 3); if (joints) this.bind(joints); }
-Pose.prototype.bind = function (joints) { joints.forEach((j, i) => { this.r.set(j.r, i * 4); this.t.set(j.t, i * 3); }); };
-Pose.prototype.copy = function (o) { this.r.set(o.r); this.t.set(o.t); };
-function sampleClip(S, clip, time, out, loop = true) {
-  const J = S.J, d = clip.duration;
-  let tt = loop ? ((time % d) + d) % d : Math.max(0, Math.min(d, time));
-  const f = tt * 30, f0 = Math.min(clip.frames - 1, Math.floor(f)), f1 = loop ? (f0 + 1) % clip.frames : Math.min(clip.frames - 1, f0 + 1), w = f - Math.floor(f);
-  const r = clip.rot, o0 = f0 * J * 4, o1 = f1 * J * 4;
-  for (let j = 0; j < J; j++) {
-    const a = o0 + j * 4, b = o1 + j * 4;
-    let bx = r[b], by = r[b + 1], bz = r[b + 2], bw = r[b + 3];
-    if (r[a] * bx + r[a + 1] * by + r[a + 2] * bz + r[a + 3] * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
-    const x = r[a] + (bx - r[a]) * w, y = r[a + 1] + (by - r[a + 1]) * w, z = r[a + 2] + (bz - r[a + 2]) * w, q = r[a + 3] + (bw - r[a + 3]) * w, l = 1 / (Math.hypot(x, y, z, q) || 1);
-    out.r[j * 4] = x * l; out.r[j * 4 + 1] = y * l; out.r[j * 4 + 2] = z * l; out.r[j * 4 + 3] = q * l;
+// ------------------------------------------------------------------ quaternions and poses
+// Pose = J local rotations plus the pelvis position. Bone lengths come from the body.
+const Q = {
+  mul(o, a, b) { const x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]; o[0] = x; o[1] = y; o[2] = z; o[3] = w; return o; },
+  axis(x, y, z, a) { const s = Math.sin(a / 2); return [x * s, y * s, z * s, Math.cos(a / 2)]; },
+  fromM(m) {
+    const a = m[0], e = m[5], i = m[10], t = a + e + i; let q;
+    if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(m[6] - m[9]) / s, (m[8] - m[2]) / s, (m[1] - m[4]) / s, s / 4]; }
+    else if (a > e && a > i) { const s = Math.sqrt(1 + a - e - i) * 2; q = [s / 4, (m[4] + m[1]) / s, (m[8] + m[2]) / s, (m[6] - m[9]) / s]; }
+    else if (e > i) { const s = Math.sqrt(1 + e - a - i) * 2; q = [(m[4] + m[1]) / s, s / 4, (m[9] + m[6]) / s, (m[8] - m[2]) / s]; }
+    else { const s = Math.sqrt(1 + i - a - e) * 2; q = [(m[8] + m[2]) / s, (m[9] + m[6]) / s, s / 4, (m[1] - m[4]) / s]; }
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+  },
+  lerp(a, b, t) { const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -t : t, u = 1 - t, x = a[0] * u + b[0] * s, y = a[1] * u + b[1] * s, z = a[2] * u + b[2] * s, w = a[3] * u + b[3] * s, l = Math.hypot(x, y, z, w) || 1; return [x / l, y / l, z / l, w / l]; },
+  rot(q, v) { const tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]); return [v[0] + q[3] * tx + q[1] * tz - q[2] * ty, v[1] + q[3] * ty + q[2] * tx - q[0] * tz, v[2] + q[3] * tz + q[0] * ty - q[1] * tx]; },
+  // shortest rotation taking direction a to direction b (both unit)
+  arc(a, b) { const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; if (d < -.9999) return [0, 1, 0, 0]; const q = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0], 1 + d], l = Math.hypot(q[0], q[1], q[2], q[3]); return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; }
+};
+const unit3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+function Pose(J) { this.r = new Float32Array(J * 4); this.p = new Float32Array(3); for (let i = 0; i < J; i++) this.r[i * 4 + 3] = 1; }
+Pose.prototype.copy = function (o) { this.r.set(o.r); this.p.set(o.p); };
+function sampleClip(J, clip, time, out, loop = true) {
+  const d = clip.duration, tt = loop ? ((time % d) + d) % d : Math.max(0, Math.min(d, time)), f = tt * clip.fps, f0 = Math.min(clip.frames - 1, Math.floor(f)), f1 = Math.min(clip.frames - 1, f0 + 1), w = f - f0, r = clip.rot, o0 = f0 * J * 4, o1 = f1 * J * 4, q = out.r;
+  for (let a = 0; a < J * 4; a += 4) {
+    const i = o0 + a, k = o1 + a, s = r[i] * r[k] + r[i + 1] * r[k + 1] + r[i + 2] * r[k + 2] + r[i + 3] * r[k + 3] < 0 ? -w : w, u = 1 - w;
+    const x = r[i] * u + r[k] * s, y = r[i + 1] * u + r[k + 1] * s, z = r[i + 2] * u + r[k + 2] * s, c = r[i + 3] * u + r[k + 3] * s, l = 1 / (Math.sqrt(x * x + y * y + z * z + c * c) || 1);
+    q[a] = x * l; q[a + 1] = y * l; q[a + 2] = z * l; q[a + 3] = c * l;
   }
-  out.t.set(S.bindT);
-  const tj = clip.transJoints, n = tj.length;
-  for (let k = 0; k < n; k++) { const j = tj[k], a = (f0 * n + k) * 3, b = (f1 * n + k) * 3; for (let c = 0; c < 3; c++) out.t[j * 3 + c] = clip.trans[a + c] + (clip.trans[b + c] - clip.trans[a + c]) * w; }
+  for (let c = 0; c < 3; c++) out.p[c] = clip.trans[f0 * 3 + c] + (clip.trans[f1 * 3 + c] - clip.trans[f0 * 3 + c]) * w;
 }
 function blendPose(dst, src, w, mask) {
-  if (w <= 0) return; const J = dst.r.length / 4;
-  for (let j = 0; j < J; j++) {
+  if (w <= 0) return; const a = dst.r, b = src.r;
+  for (let j = 0, o = 0; o < a.length; j++, o += 4) {
     const ww = mask ? w * mask[j] : w; if (ww <= 0) continue;
-    const a = j * 4; let bx = src.r[a], by = src.r[a + 1], bz = src.r[a + 2], bw = src.r[a + 3];
-    if (dst.r[a] * bx + dst.r[a + 1] * by + dst.r[a + 2] * bz + dst.r[a + 3] * bw < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; }
-    const x = dst.r[a] + (bx - dst.r[a]) * ww, y = dst.r[a + 1] + (by - dst.r[a + 1]) * ww, z = dst.r[a + 2] + (bz - dst.r[a + 2]) * ww, q = dst.r[a + 3] + (bw - dst.r[a + 3]) * ww, l = 1 / (Math.hypot(x, y, z, q) || 1);
-    dst.r[a] = x * l; dst.r[a + 1] = y * l; dst.r[a + 2] = z * l; dst.r[a + 3] = q * l;
-    for (let c = 0; c < 3; c++) dst.t[j * 3 + c] += (src.t[j * 3 + c] - dst.t[j * 3 + c]) * ww;
+    const s = a[o] * b[o] + a[o + 1] * b[o + 1] + a[o + 2] * b[o + 2] + a[o + 3] * b[o + 3] < 0 ? -ww : ww, u = 1 - ww;
+    const x = a[o] * u + b[o] * s, y = a[o + 1] * u + b[o + 1] * s, z = a[o + 2] * u + b[o + 2] * s, c = a[o + 3] * u + b[o + 3] * s, l = 1 / (Math.sqrt(x * x + y * y + z * z + c * c) || 1);
+    a[o] = x * l; a[o + 1] = y * l; a[o + 2] = z * l; a[o + 3] = c * l;
   }
+  const wp = mask ? w * mask[0] : w; for (let c = 0; c < 3; c++) dst.p[c] += (src.p[c] - dst.p[c]) * wp;
 }
 
 // ------------------------------------------------------------------ renderer
@@ -266,7 +280,7 @@ function createRenderer(canvas) {
     prop: compile(gl, SRC.propV, SRC.litF), sky: compile(gl, SRC.skyV, SRC.skyF), fx: compile(gl, SRC.fxV, SRC.fxF)
   };
   const sun = (() => { const v = [-.42, .78, .46], l = Math.hypot(...v); return v.map(c => c / l); })();
-  const LIGHT = {uSun: sun, uSunCol: [1.05, .93, .76], uSkyCol: [.50, .56, .64], uGroundCol: [.42, .36, .28], uFogCol: [.84, .80, .72], uFog: .0085};
+  const LIGHT = {uSun: sun, uSunCol: [1.02, .95, .84], uSkyCol: [.52, .58, .66], uGroundCol: [.40, .40, .41], uFogCol: [.74, .81, .88], uFog: .0065};
   const R = {gl, M, canvas, stats: {draws: 0, tris: 0}};
   const VP = M.ident(), V = M.ident(), Pm = M.ident(), invVP = M.ident(), tmp = M.ident(), tmp2 = M.ident(), shadowM = M.ident();
   const cam = {x: 0, y: 1.7, z: 0, right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1]};
@@ -284,7 +298,7 @@ function createRenderer(canvas) {
 
   // ---------------- textures
   const textures = [];
-  for (let k = 0; k <= 14; k++) {
+  for (let k = 0; k <= 18; k++) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, textureCanvas(k));
     gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -315,16 +329,16 @@ function createRenderer(canvas) {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.ib);
   }
   R.buildWorld = function (geo) {
-    const MAT = C.MAT, byMat = new Map(), get = m => { if (!byMat.has(m)) byMat.set(m, [new MeshBuilder()]); const list = byMat.get(m); let mb = list[list.length - 1]; if (mb.pos.length / 3 > 60000) list.push(mb = new MeshBuilder()); return mb; };
-    // Ground: large tiled sand plane extending past the walls.
-    const g = get(MAT.SAND), gc = [235, 235, 235, 255];
+    const MAT = C.MAT, byMat = new Map(), UV = {[MAT.STONE]: .3, [MAT.OFFICE]: 1 / 6.4, [MAT.FLATS]: 1 / 6.4, [MAT.SHOP]: .25, [MAT.BRICK]: .4}, uvOf = m => UV[m] || .5, get = (mat, far) => { const m = mat + (far ? .5 : 0); if (!byMat.has(m)) byMat.set(m, [new MeshBuilder()]); const list = byMat.get(m); let mb = list[list.length - 1]; if (mb.pos.length / 3 > 60000) list.push(mb = new MeshBuilder()); return mb; };
+    // Ground: tiled asphalt plane extending past the walls.
+    const g = get(MAT.ASPHALT), gc = [235, 235, 235, 255];
     for (let x = -80; x < 80; x += 20) for (let z = -90; z < 90; z += 20) g.quad([x, 0, z + 20], [x + 20, 0, z + 20], [x + 20, 0, z], [x, 0, z], [0, 1, 0], [gc, gc, gc, gc], [x * .25, (z + 20) * .25, (x + 20) * .25, (z + 20) * .25, (x + 20) * .25, z * .25, x * .25, z * .25]);
-    for (const b of geo.boxes) { if (b.boundary) continue; if (b.shape === 'cyl') addCylinder(get(b.mat ?? MAT.STONE), b); else addBox(get(b.mat ?? MAT.STONE), b, {unitUv: !!b.crate, uvScale: b.mat === MAT.STONE ? .3 : .5}); }
+    for (const b of geo.boxes) { if (b.boundary) continue; if (b.shape === 'cyl') addCylinder(get(b.mat ?? MAT.STONE), b); else addBox(get(b.mat ?? MAT.STONE), b, {unitUv: !!b.crate, uvScale: uvOf(b.mat)}); }
     for (const d of geo.decor) {
       const o = Object.assign({}, d); if (o.sy < .06 && o.y < .05) o.y = Math.max(o.y, .012);
-      if (o.type === 'cyl') addCylinder(get(o.mat), o, 8); else addBox(get(o.mat), o, {uvScale: o.mat === MAT.STONE ? .3 : o.mat === MAT.ROAD ? .35 : (o.mat === MAT.BLUE || o.mat === MAT.RED || o.mat === MAT.DARK) ? .0 : .5, unitUv: o.mat === MAT.BLUE || o.mat === MAT.RED || o.mat === MAT.DARK});
+      if (o.type === 'cyl') addCylinder(get(o.mat), o, 8); else addBox(get(o.mat, o.far), o, {uvScale: uvOf(o.mat), unitUv: o.mat === MAT.BLUE || o.mat === MAT.RED || o.mat === MAT.DARK});
     }
-    for (const [mat, list] of byMat) for (const mb of list) batches.push(Object.assign(upload(mb), {mat}));
+    for (const [mat, list] of byMat) for (const mb of list) batches.push(Object.assign(upload(mb), {mat: Math.floor(mat), far: mat % 1 > 0}));
     // Bake the sun shadow map once.
     const lp = [sun[0] * 120, sun[1] * 120, sun[2] * 120], f = sun.map(c => -c);
     let r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]; const rl = Math.hypot(...r); r = r.map(c => c / rl);
@@ -339,7 +353,7 @@ function createRenderer(canvas) {
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SHADOW_SIZE, SHADOW_SIZE); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
     gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE); gl.clearColor(1, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     useProgram(P.depth); gl.uniformMatrix4fv(P.depth.u.uVP, false, LVP);
-    for (const b of batches) { if (b.mat === MAT.SAND) continue; bindWorldAttribs(P.depth, b); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); }
+    for (const b of batches) { if (b.mat === MAT.ASPHALT || b.far) continue; bindWorldAttribs(P.depth, b); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteRenderbuffer(rb);
   };
 
@@ -348,135 +362,153 @@ function createRenderer(canvas) {
   const unitBox = (() => { const mb = new MeshBuilder(); addBox(mb, {x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1}, {unitUv: true}); for (let i = 0; i < mb.col.length; i += 4) mb.col[i] = mb.col[i + 1] = mb.col[i + 2] = 255; return propMesh(mb); })();
   const cloth = (() => { const mb = new MeshBuilder(), w = [255, 255, 255, 255]; for (let i = 0; i < 6; i++) { const x0 = i / 6 * 1.6, x1 = (i + 1) / 6 * 1.6; mb.quad([x0, 0, 0], [x1, 0, 0], [x1, 1, 0], [x0, 1, 0], [0, 0, 1], [w, w, w, w], [0, 0, 1, 0, 1, 1, 0, 1]); } return propMesh(mb); })();
 
-  // ---------------- soldier
-  const VM_RIFLE_LEN = .62;
-  R.vmInfo = k => (S && S.vm && (S.vm.info[k] || S.vm.info.rifle)) || {top: .07, muzzle: .62};
-  let S = null; const skinCpu = gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 150;
-  R.cpuSkinning = skinCpu;
-  R.loadSoldier = function (buf) {
-    S = parseSoldier(buf); const J = S.J;
-    S.bindT = new Float32Array(J * 3); S.joints.forEach((j, i) => S.bindT.set(j.t, i * 3));
-    S.subtree = j0 => { const m = new Uint8Array(J); m[j0] = 1; for (let j = 0; j < J; j++) if (S.joints[j].parent >= 0 && m[S.joints[j].parent]) m[j] = 1; return m; };
-    S.idx = Object.fromEntries(S.joints.map((j, i) => [j.name, i]));
-    S.upper = new Float32Array(J); const up = S.subtree(S.idx.Abdomen); for (let j = 0; j < J; j++) S.upper[j] = up[j];
-    S.twistSet = S.subtree(S.idx.Abdomen); S.pitchSet = S.subtree(S.idx.Torso); S.neckSet = S.subtree(S.idx.Neck);
-    const b = S.body, vb = gl.createBuffer(), stride = 12 + 4 + 4 + 4 + 4, data = new ArrayBuffer(b.vertexCount * stride), f = new Float32Array(data), u8 = new Uint8Array(data), i8 = new Int8Array(data);
-    for (let i = 0; i < b.vertexCount; i++) { const o = i * stride; f[o / 4] = b.pos[i * 3]; f[o / 4 + 1] = b.pos[i * 3 + 1]; f[o / 4 + 2] = b.pos[i * 3 + 2]; for (let c = 0; c < 4; c++) { i8[o + 12 + c] = b.nrm[i * 4 + c]; u8[o + 16 + c] = b.col[i * 4 + c]; u8[o + 20 + c] = b.jnt[i * 4 + c]; u8[o + 24 + c] = b.wgt[i * 4 + c]; } }
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b.idx, gl.STATIC_DRAW);
-    S.gpu = {vb, ib, stride, count: b.indexCount};
-    S.weapons = {};
-    for (const [k, a] of Object.entries(S.attachments)) {
-      const st = 20, d = new ArrayBuffer(a.vertexCount * st), ff = new Float32Array(d), ii = new Int8Array(d), uu = new Uint8Array(d);
-      for (let i = 0; i < a.vertexCount; i++) { const o = i * st; ff[o / 4] = a.pos[i * 3]; ff[o / 4 + 1] = a.pos[i * 3 + 1]; ff[o / 4 + 2] = a.pos[i * 3 + 2]; for (let c = 0; c < 4; c++) { ii[o + 12 + c] = a.nrm[i * 4 + c]; uu[o + 16 + c] = a.col[i * 4 + c]; } }
-      const wvb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, wvb); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
-      const wib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, a.idx, gl.STATIC_DRAW);
-      S.weapons[k] = {vb: wvb, ib: wib, count: a.indexCount, joint: a.joint, pos: a.pos};
-    }
-    if (skinCpu) { S.cpu = {pos: new Float32Array(b.vertexCount * 3), nrm: new Float32Array(b.vertexCount * 3), vb: gl.createBuffer()}; }
-    // Viewmodel calibration from the aim pose.
-    const pose = new Pose(J, S.joints); sampleClip(S, S.clips.aim, 0, pose, false);
-    const W = fk(pose), wj = S.idx['Index1.R'], Wj = W.subarray(wj * 16, wj * 16 + 16), wpos = S.weapons.rifle.pos, pts = [];
-    for (let i = 0; i < wpos.length; i += 3) { const x = wpos[i], y = wpos[i + 1], z = wpos[i + 2]; pts.push([Wj[0] * x + Wj[4] * y + Wj[8] * z + Wj[12], Wj[1] * x + Wj[5] * y + Wj[9] * z + Wj[13], Wj[2] * x + Wj[6] * y + Wj[10] * z + Wj[14]]); }
-    const mean = [0, 0, 0]; for (const p of pts) for (let c = 0; c < 3; c++) mean[c] += p[c] / pts.length;
-    const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; for (const p of pts) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) cov[a][c] += (p[a] - mean[a]) * (p[c] - mean[c]);
-    let D = [0, 0, 1]; for (let it = 0; it < 30; it++) { const n = [0, 1, 2].map(a => cov[a][0] * D[0] + cov[a][1] * D[1] + cov[a][2] * D[2]), l = Math.hypot(...n); D = n.map(v => v / l); }
-    const hand = [Wj[12], Wj[13], Wj[14]];
-    let far = 0, farSign = 1; for (const p of pts) { const s = (p[0] - hand[0]) * D[0] + (p[1] - hand[1]) * D[1] + (p[2] - hand[2]) * D[2]; if (Math.abs(s) > far) { far = Math.abs(s); farSign = Math.sign(s); } }
-    D = D.map(v => v * farSign);
-    let U = [0, 1, 0]; const du = D[1]; U = [U[0] - D[0] * du, U[1] - D[1] * du, U[2] - D[2] * du]; const ul = Math.hypot(...U); U = U.map(v => v / ul);
-    const Rt = [D[1] * U[2] - D[2] * U[1], D[2] * U[0] - D[0] * U[2], D[0] * U[1] - D[1] * U[0]]; // right = D x U
-    // basis: model -> gun frame (x=right, y=up, z=-D)
-    const B = M.ident(); B[0] = Rt[0]; B[4] = Rt[1]; B[8] = Rt[2]; B[1] = U[0]; B[5] = U[1]; B[9] = U[2]; B[2] = -D[0]; B[6] = -D[1]; B[10] = -D[2];
-    const tB = M.ident(); tB[12] = -hand[0]; tB[13] = -hand[1]; tB[14] = -hand[2];
-    // First-person size is fixed in view space, whatever units the model was authored in:
-    // the rifle reaches VM_RIFLE_LEN from the grip to the muzzle.
-    const scale = VM_RIFLE_LEN / (far || 1);
-    S.vm = {W, basis: M.mul(M.ident(), B, tB), bones: bonesFrom(W, new Float32Array(J * 12)), scale, muzzle: far * scale, gunFrame: {}, info: {}};
-    // Gun-only frames centred on the grip for pickups lying on crates.
-    for (const k of Object.keys(S.weapons)) S.vm.gunFrame[k] = M.mul(M.ident(), S.vm.basis, W.subarray(wj * 16, wj * 16 + 16));
-    // Per-weapon extents in the gun frame (x right, y up, z forward = -z), scaled to view space.
-    // `top` is the highest point of the sight line, used to put the sights on the screen centre when aiming.
-    for (const [k, w] of Object.entries(S.weapons)) {
-      const Wk = W.subarray(w.joint * 16, w.joint * 16 + 16), p = w.pos; let top = -1e9, front = 0;
-      for (let i = 0; i < p.length; i += 3) {
-        const x = p[i], y = p[i + 1], z = p[i + 2];
-        const q = [Wk[0] * x + Wk[4] * y + Wk[8] * z + Wk[12] - hand[0], Wk[1] * x + Wk[5] * y + Wk[9] * z + Wk[13] - hand[1], Wk[2] * x + Wk[6] * y + Wk[10] * z + Wk[14] - hand[2]];
-        const gy = q[0] * U[0] + q[1] * U[1] + q[2] * U[2], gz = q[0] * D[0] + q[1] * D[1] + q[2] * D[2];
-        if (gy > top) top = gy; if (gz > front) front = gz;
-      }
-      S.vm.info[k] = {top: Math.min(.12, Math.max(.015, top * scale)), muzzle: Math.max(.2, front * scale)};
-    }
-    R.muzzleDistance = S.vm.muzzle;
+  // ---------------- characters
+  const VM_RIFLE_LEN = .62; // first-person size: grip to muzzle of the rifle in view space
+  let S = null, vmScale = .89; const one3 = [1, 1, 1];
+  R.vmInfo = k => { const w = S && (S.weapons[k] || S.weapons.rifle); return w ? w.vm : {top: .07, muzzle: .62}; };
+  const interleave = (m, skinned) => {
+    const stride = skinned ? 24 : 16, d = new ArrayBuffer(m.verts * stride), i16 = new Int16Array(d), u8 = new Uint8Array(d), i8 = new Int8Array(d);
+    for (let i = 0; i < m.verts; i++) { const o = i * stride; for (let c = 0; c < 4; c++) { i16[o / 2 + c] = m.pos[i * 4 + c]; i8[o + 8 + c] = m.nrm[i * 4 + c]; u8[o + 12 + c] = m.col[i * 4 + c]; if (skinned) { u8[o + 16 + c] = m.jnt[i * 4 + c]; u8[o + 20 + c] = m.wgt[i * 4 + c]; } } }
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    return {vb, ib, count: m.count, q: m.q, stride};
   };
-  const fkTmp = M.ident();
-  function fk(pose, out) {
-    const J = S.J, W = out || new Float32Array(J * 16), one = [1, 1, 1], q = [0, 0, 0, 1], t = [0, 0, 0];
-    for (let j = 0; j < J; j++) {
-      q[0] = pose.r[j * 4]; q[1] = pose.r[j * 4 + 1]; q[2] = pose.r[j * 4 + 2]; q[3] = pose.r[j * 4 + 3]; t[0] = pose.t[j * 3]; t[1] = pose.t[j * 3 + 1]; t[2] = pose.t[j * 3 + 2];
-      M.trs(fkTmp, t, q, S.joints[j].s || one);
-      const p = S.joints[j].parent, dst = W.subarray(j * 16, j * 16 + 16);
-      M.mul(dst, p < 0 ? S.armature : W.subarray(p * 16, p * 16 + 16), fkTmp);
+  R.loadCharacters = function (buf) {
+    S = parseAsset(buf); const J = S.J;
+    S.gpu = S.bodies.map(b => interleave(b.mesh, true));
+    vmScale = VM_RIFLE_LEN / S.weapons.rifle.front;
+    for (const w of Object.values(S.weapons)) { w.gpu = interleave(w.mesh, false); w.vm = {top: Math.min(.12, Math.max(.015, w.top * vmScale)), muzzle: Math.max(.2, w.front * vmScale)}; }
+    S.subtree = root => { const m = new Float32Array(J); m[root] = 1; for (let j = root + 1; j < J; j++) if (S.parents[j] >= 0 && m[S.parents[j]]) m[j] = 1; return m; };
+    S.upper = S.subtree(BONE.spine1); S.chestSet = S.subtree(BONE.chest); S.neckSet = S.subtree(BONE.neck);
+    S.sets = Array.from({length: J}, (_, j) => S.subtree(j));
+    // Hand orientation for a gun pointing at +z, and the gun placement inside the right hand.
+    const M3 = a => { const m = M.ident(); m.set(a.slice(0, 3), 0); m.set(a.slice(4, 7), 4); m.set(a.slice(8, 11), 8); return m; };
+    S.qHandR = Q.fromM(M3(S.handR)); S.qHandL = Q.mul([], Q.axis(0, 0, 1, -.95), Q.fromM(M3(S.handL)));
+    const inv = [-S.qHandR[0], -S.qHandR[1], -S.qHandR[2], S.qHandR[3]];
+    S.gunInHand = M.trs(M.ident(), S.palmR, Q.mul([], inv, [0, 1, 0, 0]), one3);
+    // Speed at which each gait looks right at its recorded pace.
+    S.gait = {walk: 1.45, run: 4.7, sprint: 6.9, sneak: 1.35};
+  };
+  const fkTmp = M.ident(), q4 = [0, 0, 0, 1], t3 = [0, 0, 0];
+  function fk(pose, W, body) {
+    for (let j = 0; j < S.J; j++) {
+      const p = S.parents[j], a = j * 4, b = j * 3; q4[0] = pose.r[a]; q4[1] = pose.r[a + 1]; q4[2] = pose.r[a + 2]; q4[3] = pose.r[a + 3];
+      if (p < 0) { t3[0] = pose.p[0]; t3[1] = pose.p[1]; t3[2] = pose.p[2]; } else { t3[0] = body.t[b]; t3[1] = body.t[b + 1]; t3[2] = body.t[b + 2]; }
+      M.trs(fkTmp, t3, q4, one3); M.mul(W.subarray(j * 16, j * 16 + 16), p < 0 ? S.armature : W.subarray(p * 16, p * 16 + 16), fkTmp);
     }
     return W;
   }
-  function bonesFrom(W, out) {
-    const J = S.J;
-    for (let j = 0; j < J; j++) { M.mul(tmp, W.subarray(j * 16, j * 16 + 16), S.invBind.subarray(j * 16, j * 16 + 16)); const o = j * 12; for (let r = 0; r < 3; r++) { out[o + r * 4] = tmp[r]; out[o + r * 4 + 1] = tmp[4 + r]; out[o + r * 4 + 2] = tmp[8 + r]; out[o + r * 4 + 3] = tmp[12 + r]; } }
+  function bonesFrom(W, body, out) {
+    for (let j = 0; j < S.J; j++) { M.mul(tmp, W.subarray(j * 16, j * 16 + 16), body.invBind.subarray(j * 16, j * 16 + 16)); const o = j * 12; for (let r = 0; r < 3; r++) { out[o + r * 4] = tmp[r]; out[o + r * 4 + 1] = tmp[4 + r]; out[o + r * 4 + 2] = tmp[8 + r]; out[o + r * 4 + 3] = tmp[12 + r]; } }
     return out;
   }
-  function applyAround(W, set, axis, ang, pivotJoint) {
-    if (Math.abs(ang) < 1e-4) return; const pj = pivotJoint * 16, pivot = [W[pj + 12], W[pj + 13], W[pj + 14]];
-    M.aroundPoint(tmp2, axis, ang, pivot);
+  const posOf = (W, j) => [W[j * 16 + 12], W[j * 16 + 13], W[j * 16 + 14]];
+  // Rotate a group of bones in model space by q around pivot.
+  function turn(W, set, q, pivot) {
+    if (Math.abs(q[3]) > .999999) return; M.trs(tmp2, t3, q, one3); const p = Q.rot(q, pivot); tmp2[12] = pivot[0] - p[0]; tmp2[13] = pivot[1] - p[1]; tmp2[14] = pivot[2] - p[2];
     for (let j = 0; j < S.J; j++) if (set[j]) { const m = W.subarray(j * 16, j * 16 + 16); M.mul(tmp, tmp2, m); m.set(tmp); }
   }
+  // Two-bone arm: hand goes to target, elbow bends towards pole, hand takes rotation qh.
+  function armTo(W, up, fore, hand, target, pole, qh) {
+    const a = posOf(W, up), b = posOf(W, fore), c = posOf(W, hand), l1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
+    let d = [target[0] - a[0], target[1] - a[1], target[2] - a[2]]; const full = Math.hypot(d[0], d[1], d[2]) || 1e-4, len = Math.max(Math.abs(l1 - l2) + .01, Math.min(l1 + l2 - .004, full)); d = [d[0] / full, d[1] / full, d[2] / full];
+    const k = pole[0] * d[0] + pole[1] * d[1] + pole[2] * d[2], n = unit3([pole[0] - d[0] * k, pole[1] - d[1] * k, pole[2] - d[2] * k]);
+    const x = (l1 * l1 - l2 * l2 + len * len) / (2 * len), y = Math.sqrt(Math.max(0, l1 * l1 - x * x)), e = [a[0] + d[0] * x + n[0] * y, a[1] + d[1] * x + n[1] * y, a[2] + d[2] * x + n[2] * y];
+    turn(W, S.sets[up], Q.arc(unit3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), unit3([e[0] - a[0], e[1] - a[1], e[2] - a[2]])), a);
+    const b2 = posOf(W, fore), c2 = posOf(W, hand), end = [a[0] + d[0] * len, a[1] + d[1] * len, a[2] + d[2] * len];
+    turn(W, S.sets[fore], Q.arc(unit3([c2[0] - b2[0], c2[1] - b2[1], c2[2] - b2[2]]), unit3([end[0] - b2[0], end[1] - b2[1], end[2] - b2[2]])), b2);
+    const h = posOf(W, hand); M.trs(tmp2, h, qh, one3); W.set(tmp2, hand * 16);
+  }
 
-  // Character = animation state machine; game.js feeds it movement each frame.
-  R.createCharacter = function () {
+  // Character = layered animation. game.js feeds it movement each frame; every change of action
+  // cross-fades from the pose that is on screen, so moves always flow into each other.
+  R.createCharacter = function (body = 0) {
     const J = S.J;
-    return {pose: new Pose(J, S.joints), work: new Pose(J, S.joints), last: new Pose(J, S.joints), W: new Float32Array(J * 16), bones: new Float32Array(J * 12),
-      t: Math.random() * 3, runPhase: Math.random(), wRun: 0, wCrouch: 0, wAir: 0, wAim: 0, wHit: 0, deadT: -1, hipYaw: 0, back: 0, bodyYaw: 0, pitch: 0, weapon: 'rifle', alpha: 1};
+    return {body: body % S.bodies.length, pose: new Pose(J), work: new Pose(J), from: new Pose(J), W: new Float32Array(J * 16), bones: new Float32Array(J * 12), gun: M.ident(),
+      t: Math.random() * 3, phase: Math.random(), act: '', actT: 0, fade: 1, fadeLen: .2, speed: 0, wMove: 0, wAim: 0, wHold: 1, wSprint: 0, wHit: 0, landT: 9, landPow: 0, legYaw: 0, back: false, pitch: 0, lean: 0, deadT: -1};
   };
+  const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
+  const FADE = {ground: .2, crouch: .2, air: .16, slide: .16, climb: .1, vault: .1, wall: .18, roll: .1, dead: .14};
   R.animate = function (ch, dt, s) {
-    // s: {speed, moveAngle (velocity angle relative to facing, rad), crouch, air, dead, aiming, hit, pitch}
-    const k = Math.min(1, dt * 10);
-    ch.t += dt;
-    if (s.dead) {
-      if (ch.deadT < 0) { ch.deadT = 0; ch.last.copy(ch.pose); }
-      ch.deadT += dt;
-      sampleClip(S, S.clips.death, ch.deadT, ch.pose, false);
-      blendPose(ch.pose, ch.last, Math.max(0, 1 - ch.deadT / .15));
-      ch.hipYaw *= .9; ch.pitch *= .9;
-    } else {
-      ch.deadT = -1;
-      const moving = s.speed > .35;
-      ch.wRun += ((moving && !s.air ? Math.min(1, s.speed / 2.2) : 0) - ch.wRun) * k;
-      ch.wCrouch += ((s.crouch ? 1 : 0) - ch.wCrouch) * k;
-      ch.wAir += ((s.air ? 1 : 0) - ch.wAir) * Math.min(1, dt * 8);
-      ch.wAim += ((s.aiming ? 1 : 0) - ch.wAim) * Math.min(1, dt * 8);
-      ch.wHit = Math.max(0, ch.wHit - dt * 3); if (s.hit) ch.wHit = 1;
-      // Strafing: legs follow movement, upper body keeps aiming.
-      let ang = moving ? s.moveAngle : 0, back = 0;
-      if (Math.abs(ang) > 1.9) { back = 1; ang = ang > 0 ? ang - Math.PI : ang + Math.PI; }
-      ang = Math.max(-1.1, Math.min(1.1, ang));
-      ch.hipYaw += (ang - ch.hipYaw) * Math.min(1, dt * 8);
-      ch.back = back;
-      const rate = Math.max(.7, s.speed / (s.crouch ? 2.2 : 4.8));
-      ch.runPhase += dt * rate * (back ? -1 : 1);
-      sampleClip(S, ch.wAim > .5 ? S.clips.aim : S.clips.idle, ch.wAim > .5 ? 0 : ch.t, ch.pose);
-      if (ch.wRun > .01) { sampleClip(S, S.clips.run, ch.runPhase * S.clips.run.duration, ch.work); blendPose(ch.pose, ch.work, ch.wRun); }
-      if (ch.wCrouch > .01) { sampleClip(S, S.clips.crouch, .55 + (ch.wRun > .3 ? Math.sin(ch.runPhase * Math.PI * 2) * .1 : 0), ch.work, false); blendPose(ch.pose, ch.work, ch.wCrouch); }
-      if (ch.wAir > .01) { sampleClip(S, S.clips.jump, .45, ch.work, false); blendPose(ch.pose, ch.work, ch.wAir); }
-      if (ch.wAim > .01 && ch.wRun > .2) { sampleClip(S, S.clips.aim, 0, ch.work); blendPose(ch.pose, ch.work, ch.wAim * .6, S.upper); }
-      if (ch.wHit > .01) { sampleClip(S, S.clips.hit, (1 - ch.wHit) * S.clips.hit.duration, ch.work, false); blendPose(ch.pose, ch.work, ch.wHit * .6, S.upper); }
-      ch.pitch += ((s.pitch || 0) - ch.pitch) * Math.min(1, dt * 12);
+    // s: {speed, moveAngle, act, actP, crouch, air, vy, dead, aiming, sprint, hit, pitch, weapon, wallSide}
+    const C1 = S.clips, J = S.J, body = S.bodies[ch.body], P1 = ch.pose, P2 = ch.work;
+    const act = s.dead ? 'dead' : s.act || (s.air ? 'air' : s.crouch ? 'crouch' : 'ground');
+    if (act !== ch.act) {
+      if (ch.act === 'air' && (act === 'ground' || act === 'crouch')) { ch.landT = 0; ch.landPow = Math.min(1, ch.fallV / 9); }
+      ch.from.copy(P1); ch.fade = ch.act ? 0 : 1; ch.fadeLen = FADE[act] || .2; ch.act = act; ch.actT = 0;
     }
-    fk(ch.pose, ch.W);
-    applyAround(ch.W, S.twistSet, [0, 1, 0], -ch.hipYaw * .85, S.idx.Abdomen);
-    const ta = -ch.hipYaw * .85, axis = [Math.cos(ta), 0, -Math.sin(ta)];
-    applyAround(ch.W, S.pitchSet, axis, -ch.pitch * .55, S.idx.Torso);
-    applyAround(ch.W, S.neckSet, axis, -ch.pitch * .35, S.idx.Neck);
-    bonesFrom(ch.W, ch.bones);
+    ch.t += dt; ch.actT += dt; ch.fade = Math.min(1, ch.fade + dt / ch.fadeLen); if (s.air) ch.fallV = Math.max(0, -(s.vy || 0));
+    ch.deadT = s.dead ? ch.actT : -1;
+    ch.speed = ease(ch.speed, s.speed, 14, dt);
+    const moving = s.speed > .35; ch.wMove = ease(ch.wMove, moving ? 1 : 0, 11, dt);
+    // Legs follow the direction of travel (running backwards plays the gait in reverse); the torso keeps aiming.
+    let ang = moving && act !== 'climb' && act !== 'vault' ? s.moveAngle : 0; if (Math.abs(ang) > 2.0) ch.back = true; else if (Math.abs(ang) < 1.7) ch.back = false;
+    if (ch.back) ang = ang > 0 ? ang - Math.PI : ang + Math.PI; ang = Math.max(-1.35, Math.min(1.35, ang)); if (act === 'wall' || act === 'dead' || act === 'roll') ang = act === 'wall' ? Math.max(-.5, Math.min(.5, ang)) : 0;
+    ch.legYaw = ease(ch.legYaw, ang, 10, dt);
+    const dir = ch.back ? -1 : 1, v = ch.speed;
+    if (act === 'ground' || act === 'wall') {
+      sampleClip(J, C1.idle, ch.t, P1);
+      // walk -> run -> sprint share one phase and are mixed by the real speed
+      const g = S.gait, vv = act === 'wall' ? Math.max(v, 5.6) : v, a = vv < g.walk ? 0 : Math.min(1, (vv - g.walk) / Math.max(.1, 3.6 - g.walk)), b = Math.max(0, Math.min(1, (vv - 4.8) / 1.3)) * (ch.back ? 0 : 1);
+      const natural = (g.walk * (1 - a) + g.run * a) * (1 - b) + g.sprint * b, dur = (C1.walk.duration * (1 - a) + C1.run.duration * a) * (1 - b) + C1.sprint.duration * b;
+      ch.phase = (ch.phase + dir * dt / dur * Math.max(.55, vv / natural) + 1) % 1;
+      const w = act === 'wall' ? 1 : ch.wMove;
+      if (w > .01) {
+        const run = ch.run || (ch.run = new Pose(J)); sampleClip(J, a < .5 ? C1.walk : C1.run, ch.phase * (a < .5 ? C1.walk : C1.run).duration, run);
+        if (a > 0 && a < 1) { sampleClip(J, a < .5 ? C1.run : C1.walk, ch.phase * (a < .5 ? C1.run : C1.walk).duration, P2); blendPose(run, P2, a < .5 ? a : 1 - a); }
+        if (b > 0) { sampleClip(J, C1.sprint, ch.phase * C1.sprint.duration, P2); blendPose(run, P2, b); }
+        blendPose(P1, run, w * (.94 - .06 * a));
+      }
+    } else if (act === 'crouch') {
+      sampleClip(J, C1.crouch, ch.t, P1); ch.phase = (ch.phase + dir * dt / C1.sneak.duration * Math.max(.5, v / S.gait.sneak) + 1) % 1;
+      if (ch.wMove > .01) { sampleClip(J, C1.sneak, ch.phase * C1.sneak.duration, P2); blendPose(P1, P2, ch.wMove); }
+    } else if (act === 'air') {
+      // rising: leap with the leading leg, then tuck or stretch for the landing depending on the fall
+      sampleClip(J, C1.jump, ch.actT * 1.15, P1, false);
+      const fall = Math.max(0, Math.min(1, (ch.actT - .22) / .3)); sampleClip(J, C1.fall, ch.t, P2); blendPose(P1, P2, fall * .85);
+      if (v > 4.4) { sampleClip(J, C1.tuck, ch.t, P2); blendPose(P1, P2, .55 * Math.sin(Math.min(1, ch.actT / .55) * Math.PI)); }
+    } else if (act === 'slide') sampleClip(J, C1.slide, ch.t, P1);
+    else if (act === 'climb' || act === 'vault') sampleClip(J, C1.climb, (s.actP != null ? s.actP : Math.min(1, ch.actT / .5)) * C1.climb.duration, P1, false);
+    else if (act === 'roll') sampleClip(J, C1.roll, .12 + (s.actP != null ? s.actP : Math.min(1, ch.actT / .7)) * (C1.roll.duration - .3), P1, false);
+    else if (act === 'dead') sampleClip(J, C1.death, ch.actT, P1, false);
+    ch.landT += dt;
+    if (ch.landT < .5 && act === 'ground') { const w = Math.sin(Math.min(1, ch.landT / .12) * Math.PI / 2) * Math.max(0, 1 - Math.max(0, ch.landT - .12) / .38); sampleClip(J, C1.land, .06 + ch.landT, P2, false); blendPose(P1, P2, w * (.35 + ch.landPow * .55) * (1 - Math.min(1, v / 9))); }
+    ch.wHit = Math.max(0, ch.wHit - dt * 3.4); if (s.hit) ch.wHit = 1;
+    if (ch.wHit > .01 && act !== 'dead') { sampleClip(J, C1.hit, (1 - ch.wHit) * C1.hit.duration, P2, false); blendPose(P1, P2, ch.wHit * .55, S.upper); }
+    if (ch.fade < 1) { const e = ch.fade * ch.fade * (3 - 2 * ch.fade); blendPose(P1, ch.from, 1 - e); }
+    const W = fk(P1, ch.W, body);
+
+    // --- whole-body turn, wall-run / slide lean and torso aim
+    ch.pitch = ease(ch.pitch, s.dead ? 0 : s.pitch || 0, 14, dt); ch.lean = ease(ch.lean, act === 'wall' ? s.wallSide * .42 : 0, 9, dt);
+    const all = S.sets[0], hold = act === 'dead' || act === 'climb' || act === 'roll' ? 0 : 1; ch.wHold = ease(ch.wHold, hold, hold ? 9 : 16, dt);
+    const aim = ch.wHold * (s.aiming ? 1 : 0); ch.wAim = ease(ch.wAim, aim, 12, dt); ch.wSprint = ease(ch.wSprint, s.sprint && !s.aiming && act === 'ground' ? 1 : 0, 9, dt);
+    turn(W, all, Q.axis(0, 1, 0, ch.legYaw), [0, 0, 0]);
+    if (Math.abs(ch.lean) > .002) turn(W, all, Q.axis(0, 0, 1, -ch.lean), [0, .1, 0]);
+    const live = s.dead ? 0 : 1, twist = -ch.legYaw * live;
+    turn(W, S.upper, Q.axis(0, 1, 0, twist * .5), posOf(W, BONE.spine1));
+    if (Math.abs(ch.lean) > .002) turn(W, S.upper, Q.axis(0, 0, 1, ch.lean * .55), posOf(W, BONE.spine1));
+    turn(W, S.chestSet, Q.mul([], Q.axis(0, 1, 0, twist * .5), Q.axis(1, 0, 0, -ch.pitch * .35 * ch.wHold)), posOf(W, BONE.chest));
+    // Keep the head level and looking down the sights whatever the spine does.
+    if (live && ch.wHold > .02) {
+      const hm = W.subarray(BONE.neck * 16, BONE.neck * 16 + 16), f = unit3([hm[8], hm[9], hm[10]]), pz = -(ch.pitch * .9), want = unit3([0, -Math.sin(pz), Math.cos(pz)]);
+      const q = Q.lerp([0, 0, 0, 1], Q.arc(f, want), .75 * ch.wHold); turn(W, S.neckSet, q, posOf(W, BONE.neck));
+    }
+
+    // --- gun and arms: the gun is placed from the chest, then both hands are solved onto it
+    if (ch.wHold > .01) {
+      const a = ch.wAim, r = ch.wSprint * (1 - a), w = S.weapons[s.weapon] || S.weapons.rifle, chest = posOf(W, BONE.chest), neck = posOf(W, BONE.neck), bob = Math.sin(ch.phase * Math.PI * 4) * .018 * Math.min(1, v / 5);
+      const low = act === 'slide' ? .12 : 0, yaw = (1 - a) * (.38 + r * .62), pit = a * -ch.pitch + (1 - a) * (.5 - r * .62);
+      const off = [-(.13 * a + .12 * (1 - a) - r * .06), 0, .2 * a + (.23 + r * .02) * (1 - a)], rise = a * (neck[1] - chest[1] + .035) + (1 - a) * (.0 + r * .05) + bob + low;
+      const qp = Q.axis(1, 0, 0, a * -ch.pitch), o = Q.rot(qp, [off[0], rise - .06, off[2]]), gp = [chest[0] + o[0], chest[1] + o[1] + .06, chest[2] + o[2]];
+      const qg = Q.mul([], Q.axis(0, 1, 0, yaw), Q.axis(1, 0, 0, pit)), k = ch.wHold;
+      const qr = Q.mul([], qg, S.qHandR), ql = Q.mul([], qg, S.qHandL), pr = Q.rot(qr, S.palmR), pl = Q.rot(ql, S.palmL), gr = Q.rot(qg, [-w.grip[0], w.grip[1] - .02, -w.grip[2]]);
+      const hr = posOf(W, BONE.handR), hl = posOf(W, BONE.handL), tr = [gp[0] - pr[0], gp[1] - pr[1], gp[2] - pr[2]], tl = [gp[0] + gr[0] - pl[0], gp[1] + gr[1] - pl[1], gp[2] + gr[2] - pl[2]];
+      const mix = (p, q) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k], rotOf = j => Q.fromM(W.subarray(j * 16, j * 16 + 16)), qr0 = rotOf(BONE.handR), ql0 = rotOf(BONE.handL);
+      armTo(W, BONE.armR, BONE.foreR, BONE.handR, mix(hr, tr), [-.75, -1, -.15], Q.lerp(qr0, qr, k));
+      armTo(W, BONE.armL, BONE.foreL, BONE.handL, mix(hl, tl), [.55, -1, .05], Q.lerp(ql0, ql, k));
+    }
+    M.mul(ch.gun, W.subarray(BONE.handR * 16, BONE.handR * 16 + 16), S.gunInHand);
+    bonesFrom(W, body, ch.bones);
   };
 
   // ---------------- frame
@@ -502,21 +534,23 @@ function createRenderer(canvas) {
 
   const model = M.ident(), mtmp = M.ident();
   function drawProp(mesh, m, tint, opt = {}) {
-    gl.uniformMatrix4fv(P.prop.u.uModel, false, m); gl.uniform3fv(P.prop.u.uTint, tint); gl.uniform1f(P.prop.u.uEmit, opt.emit || 0); gl.uniform1f(P.prop.u.uWave, opt.wave || 0);
+    gl.uniformMatrix4fv(P.prop.u.uModel, false, m); gl.uniform3fv(P.prop.u.uTint, tint); gl.uniform1f(P.prop.u.uEmit, opt.emit || 0); gl.uniform1f(P.prop.u.uWave, opt.wave || 0); gl.uniform1f(P.prop.u.uQ, 1);
     attrib(P.prop, 'aPos', mesh.vb, 3, gl.FLOAT, false, 28, 0); attrib(P.prop, 'aNrm', mesh.vb, 3, gl.BYTE, true, 28, 12); attrib(P.prop, 'aCol', mesh.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib); gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
   function drawWeaponMesh(prog, w, m) {
-    gl.uniformMatrix4fv(prog.u.uModel, false, m);
-    attrib(prog, 'aPos', w.vb, 3, gl.FLOAT, false, 20, 0); attrib(prog, 'aNrm', w.vb, 3, gl.BYTE, true, 20, 12); attrib(prog, 'aCol', w.vb, 4, gl.UNSIGNED_BYTE, true, 20, 16);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, w.ib); gl.drawElements(gl.TRIANGLES, w.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
+    const g = w.gpu; gl.uniformMatrix4fv(prog.u.uModel, false, m); gl.uniform1f(prog.u.uQ, g.q);
+    attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 16, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 16, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
-  function charModel(o, x, y, z, yaw) { M.model(o, x, y, z, yaw + Math.PI, S.unit); o[13] -= S.footY * S.unit; return o; }
+  function charModel(o, x, y, z, yaw) { return M.model(o, x, y, z, yaw + Math.PI); }
 
-  const TEAM = {blue: [[.20, .30, .44], [.16, .20, .28]], red: [[.56, .46, .30], [.36, .28, .18]]};
-  function bindSkin(prog) {
-    attrib(prog, 'aPos', S.gpu.vb, 3, gl.FLOAT, false, S.gpu.stride, 0); attrib(prog, 'aNrm', S.gpu.vb, 3, gl.BYTE, true, S.gpu.stride, 12); attrib(prog, 'aCol', S.gpu.vb, 4, gl.UNSIGNED_BYTE, true, S.gpu.stride, 16);
-    attrib(prog, 'aJnt', S.gpu.vb, 4, gl.UNSIGNED_BYTE, false, S.gpu.stride, 20); attrib(prog, 'aWgt', S.gpu.vb, 4, gl.UNSIGNED_BYTE, true, S.gpu.stride, 24);
+  // Mannequin colours: shell in the team colour, joints in a light contrast.
+  const TEAM = {blue: [[.13, .40, .92], [.86, .90, .98]], red: [[.93, .27, .16], [1.0, .82, .36]]};
+  function bindSkin(prog, g) {
+    attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 24, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 24, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 24, 12);
+    attrib(prog, 'aJnt', g.vb, 4, gl.UNSIGNED_BYTE, false, 24, 16); attrib(prog, 'aWgt', g.vb, 4, gl.UNSIGNED_BYTE, true, 24, 20);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.uniform1f(prog.u.uQ, g.q);
   }
 
   // ---------------- particles / fx
@@ -564,20 +598,21 @@ function createRenderer(canvas) {
     // characters
     if (S) {
       useProgram(P.skin); gl.uniformMatrix4fv(P.skin.u.uVP, false, VP); setLight(P.skin, true); gl.uniform1f(P.skin.u.uEmit, 0); gl.uniform1f(P.skin.u.uUseShadow, 1);
-      bindSkin(P.skin); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, S.gpu.ib);
+      let bound = null;
       for (const c of scene.characters) {
         if (!c.visible) continue;
+        const g = S.gpu[c.ch.body]; if (g !== bound) { bindSkin(P.skin, g); bound = g; }
         const team = TEAM[c.team] || TEAM.blue;
         gl.uniform3fv(P.skin.u.uTeamA, team[0]); gl.uniform3fv(P.skin.u.uTeamB, team[1]); gl.uniform3fv(P.skin.u.uTint, c.flash ? [1.8, 1.4, 1.4] : [1, 1, 1]);
-        charModel(model, c.x, c.y, c.z, c.yaw + c.ch.hipYaw);
+        charModel(model, c.x, c.y, c.z, c.yaw);
         gl.uniformMatrix4fv(P.skin.u.uModel, false, model); gl.uniform4fv(P.skin.u.uBones, c.ch.bones);
-        gl.drawElements(gl.TRIANGLES, S.gpu.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
+        gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
       }
       useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, VP); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1);
       for (const c of scene.characters) {
         if (!c.visible || c.ch.deadT > 1.2) continue;
-        const w = S.weapons[c.weapon] || S.weapons.rifle; charModel(model, c.x, c.y, c.z, c.yaw + c.ch.hipYaw);
-        M.mul(mtmp, model, c.ch.W.subarray(w.joint * 16, w.joint * 16 + 16)); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0);
+        const w = S.weapons[c.weapon] || S.weapons.rifle; charModel(model, c.x, c.y, c.z, c.yaw);
+        M.mul(mtmp, model, c.ch.gun); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0);
         drawWeaponMesh(P.prop, w, mtmp);
       }
     } else { useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, VP); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1); }
@@ -585,7 +620,7 @@ function createRenderer(canvas) {
     for (const p of scene.props) {
       if (p.kind === 'box') { M.model(model, p.x, p.y, p.z, p.yaw || 0, p.sx, p.sy, p.sz); drawProp(unitBox, model, p.color, {emit: p.emit}); }
       else if (p.kind === 'cloth') { M.model(model, p.x, p.y, p.z, p.yaw || 0, 1, 1, 1); drawProp(cloth, model, p.color, {wave: .09}); }
-      else if (p.kind === 'weapon' && S) { const w = S.weapons[p.weapon]; if (!w) continue; M.model(model, p.x, p.y, p.z, p.yaw || 0, S.unit); M.mul(mtmp, model, S.vm.gunFrame[p.weapon] || S.vm.gunFrame.rifle); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); drawWeaponMesh(P.prop, w, mtmp); }
+      else if (p.kind === 'weapon' && S) { const w = S.weapons[p.weapon]; if (!w) continue; M.model(model, p.x, p.y, p.z, p.yaw || 0); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); drawWeaponMesh(P.prop, w, model); }
     }
     // sky (only where nothing was drawn)
     useProgram(P.sky); gl.uniformMatrix4fv(P.sky.u.uInvVP, false, invVP); gl.uniform3fv(P.sky.u.uSun, sun); gl.uniform3fv(P.sky.u.uFogCol, LIGHT.uFogCol);
@@ -604,13 +639,13 @@ function createRenderer(canvas) {
       const local = M.ident(); M.model(local, vm.x, vm.y, vm.z, vm.yaw || 0);
       if (vm.pitch) M.mul(local, local, M.aroundPoint(M.ident(), [1, 0, 0], vm.pitch, [0, 0, 0]));
       if (vm.roll) M.mul(local, local, M.aroundPoint(M.ident(), [0, 0, 1], vm.roll, [0, 0, 0]));
-      const sc = M.ident(); sc[0] = sc[5] = sc[10] = S.vm.scale;
-      const m1 = M.mul(M.ident(), camW, local), m2 = M.mul(M.ident(), m1, sc), vmModel = M.mul(M.ident(), m2, S.vm.basis);
+      const sc = M.ident(); sc[0] = sc[5] = sc[10] = vmScale;
+      const m1 = M.mul(M.ident(), camW, local), m2 = M.mul(M.ident(), m1, sc), vmModel = m2;
       const vpm = M.mul(M.ident(), vP, V);
       // First person shows the weapon only (no arms).
       useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, vpm); setLight(P.prop, true); gl.uniform3fv(P.prop.u.uTint, [1, 1, 1]); gl.uniform1f(P.prop.u.uEmit, 0); gl.uniform1f(P.prop.u.uWave, 0); gl.uniform1f(P.prop.u.uUseShadow, 1);
       const w = S.weapons[vm.weapon] || S.weapons.rifle;
-      M.mul(mtmp, vmModel, S.vm.W.subarray(w.joint * 16, w.joint * 16 + 16)); drawWeaponMesh(P.prop, w, mtmp);
+      drawWeaponMesh(P.prop, w, vmModel);
       // muzzle flash in viewmodel space
       if (vm.flash > 0) {
         const vi = R.vmInfo(vm.weapon), mz = [0, vi.top * .45, -vi.muzzle - .03];

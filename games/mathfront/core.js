@@ -4,7 +4,7 @@
 (function (root) {
 'use strict';
 
-const MAT = {SAND: 0, STONE: 1, PLASTER: 2, WOOD: 3, CONCRETE: 4, METAL: 5, ROOF: 6, BLUE: 7, RED: 8, CLOTH: 9, ROAD: 10, BRICK: 11, DARK: 12, LEAF: 13, GOLD: 14};
+const MAT = {ASPHALT: 0, STONE: 1, PLASTER: 2, WOOD: 3, CONCRETE: 4, METAL: 5, ROOF: 6, BLUE: 7, RED: 8, CLOTH: 9, WALK: 10, BRICK: 11, DARK: 12, LEAF: 13, GOLD: 14, OFFICE: 15, FLATS: 16, SHOP: 17, PAINT: 18};
 
 // Weapon tuning. speed/range drive server-side projectile validation; keep in one place.
 const WEAPONS = [
@@ -30,7 +30,7 @@ function segmentAabb(ax, ay, az, bx, by, bz, minx, miny, minz, maxx, maxy, maxz)
 }
 
 // ------------------------------------------------------------------ map
-// "SANDTOWN": original desert town. One half (red side, z<=0) is authored and rotated
+// "SKYLINE": original city district. One half (red side, z<=0) is authored and rotated
 // 180 degrees for the blue side, so both teams get identical routes.
 function buildLayout() {
   const solids = [], decor = [], terrain = [];
@@ -44,42 +44,62 @@ function buildLayout() {
   function gateZ(z, x0, x1, h = 4.4, doors = false) {
     box((x0 + x1) / 2, h + .45, z, x1 - x0 + 1.2, .9, 1.3, MAT.STONE);
     deco((x0 + x1) / 2, h + 1.0, z, x1 - x0 + 1.4, .2, 1.5, MAT.CONCRETE);
-    if (doors) for (const s of [-1, 1]) deco(s < 0 ? x0 + .1 : x1 - .1, 1.6, z + .9, .12, 3.2, 1.6, MAT.WOOD, {tint: [.82, .7, .58]});
+    if (doors) for (const s of [-1, 1]) deco(s < 0 ? x0 + .1 : x1 - .1, 1.6, z + .9, .12, 3.2, 1.6, MAT.METAL, {tint: [.5, .56, .62]});
   }
   function gateX(x, z0, z1, h = 4.4) {
     box(x, h + .45, (z0 + z1) / 2, 1.3, .9, z1 - z0 + 1.2, MAT.STONE);
     deco(x, h + 1.0, (z0 + z1) / 2, 1.5, .2, z1 - z0 + 1.4, MAT.CONCRETE);
   }
-  // Solid house with facade dressing: windows, sills, roof parapet, optional awning.
-  function house(x, z, w, d, h, opts = {}) {
-    const mat = opts.mat ?? MAT.PLASTER, tint = opts.tint;
-    box(x, h / 2, z, w, h, d, mat, tint ? {tint} : undefined);
-    deco(x, h + .25, z, w + .3, .5, d + .3, MAT.CONCRETE);
-    deco(x, .35, z, w + .08, .7, d + .08, MAT.STONE, {tint: [.85, .8, .72]});
-    const faces = opts.faces || ['n', 's', 'e', 'w'];
-    for (const f of faces) {
-      const alongX = f === 'n' || f === 's', len = alongX ? w : d, sign = f === 's' || f === 'e' ? 1 : -1;
-      const count = Math.max(1, Math.floor((len - 1.5) / 3.2));
-      for (let fl = 0; fl < Math.floor((h - 1) / 3); fl++) for (let i = 0; i < count; i++) {
-        const off = -len / 2 + (len / count) * (i + .5), y = 2.1 + fl * 3;
-        const px = alongX ? x + off : x + sign * (w / 2 + .03), pz = alongX ? z + sign * (d / 2 + .03) : z + off;
-        deco(px, y, pz, alongX ? 1.1 : .08, 1.4, alongX ? .08 : 1.1, MAT.DARK);
-        deco(px + (alongX ? 0 : sign * .06), y - .78, pz + (alongX ? sign * .06 : 0), alongX ? 1.4 : .16, .14, alongX ? .16 : 1.4, MAT.CONCRETE);
-        if ((i + fl) % 3 === 1) deco(px + (alongX ? 0 : sign * .05), y, pz + (alongX ? sign * .05 : 0), alongX ? 1.25 : .05, 1.5, alongX ? .05 : 1.25, MAT.WOOD, {tint: [.55, .72, .78]});
-      }
+  // City building: facade texture on the walls, roof slab, shop fronts on the chosen faces.
+  function building(x, z, w, d, h, mat, opts = {}) {
+    box(x, h / 2, z, w, h, d, mat, opts.tint ? {tint: opts.tint} : undefined);
+    deco(x, h + .2, z, w + .3, .4, d + .3, MAT.CONCRETE);
+    for (const f of opts.shops || []) {
+      const alongX = f === 'n' || f === 's', sign = f === 's' || f === 'e' ? 1 : -1, px = alongX ? x : x + sign * (w / 2 + .04), pz = alongX ? z + sign * (d / 2 + .04) : z;
+      deco(px, 1.6, pz, alongX ? w - .3 : .08, 3.2, alongX ? .08 : d - .3, MAT.SHOP);
+      const awn = opts.awning || [.82, .28, .22], n = Math.max(1, Math.floor((alongX ? w : d) / 4));
+      for (let i = 0; i < n; i += 2) { const off = ((i + .5) / n - .5) * (alongX ? w : d); deco(alongX ? x + off : px + sign * .55, 3.0, alongX ? pz + sign * .55 : z + off, alongX ? 3 : 1.1, .07, alongX ? 1.1 : 3, MAT.CLOTH, {tint: awn, rx: alongX ? sign * .3 : 0, rz: alongX ? 0 : -sign * .3}); }
     }
-    if (opts.awning) { const a = opts.awning; deco(a.x, a.y || 2.9, a.z, a.sx, .08, a.sz, MAT.CLOTH, {tint: a.tint || [.85, .45, .3], rx: a.rx || 0, rz: a.rz || 0}); }
+    if (opts.roofGear !== false) { deco(x - w * .22, h + .9, z, 1.8, 1.1, 1.5, MAT.METAL, {tint: [.9, .92, .95]}); deco(x + w * .2, h + .75, z + d * .15, 1.3, .8, 1.3, MAT.METAL, {tint: [.8, .82, .85]}); }
   }
+  const wheels = (x, z, len, wid, along) => { for (const a of [-1, 1]) for (const b of [-1, 1]) { const u = a * len * .31, v = b * (wid / 2 - .06); deco(x + (along === 'x' ? u : v), .32, z + (along === 'x' ? v : u), along === 'x' ? .62 : .16, .62, along === 'x' ? .16 : .62, MAT.ROOF); } };
+  // Body and cabin are separate solids, so a car is a two-step obstacle that can be vaulted.
+  function car(x, z, along, tint) {
+    const size = (l, w) => along === 'x' ? [l, w] : [w, l], [bx, bz] = size(4.3, 1.85), [cx, cz] = size(2.2, 1.6), shift = .25, ox = along === 'x' ? shift : 0, oz = along === 'x' ? 0 : shift;
+    box(x, .475, z, bx, .95, bz, MAT.PAINT, {tint}); box(x + ox, 1.2, z + oz, cx, .5, cz, MAT.PAINT, {tint});
+    deco(x + ox, 1.2, z + oz, cx + .03, .36, cz + .03, MAT.ROOF, {tint: [.55, .68, .8]}); deco(x + ox, 1.46, z + oz, cx - .12, .05, cz - .12, MAT.PAINT, {tint});
+    wheels(x, z, 4.3, 1.85, along);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) { const u = a * 2.16, v = b * .65; deco(x + (along === 'x' ? u : v), .62, z + (along === 'x' ? v : u), along === 'x' ? .05 : .36, .16, along === 'x' ? .36 : .05, MAT.PAINT, {tint: a < 0 ? [1, .97, .8] : [.9, .12, .1], emissive: true}); }
+  }
+  function van(x, z, along, tint, h = 2.1, len = 5) {
+    const [bx, bz] = along === 'x' ? [len, 2] : [2, len];
+    box(x, h / 2, z, bx, h, bz, MAT.PAINT, {tint}); wheels(x, z, len, 2.06, along);
+    const u = -len / 2; deco(x + (along === 'x' ? u : 0), h * .7, z + (along === 'x' ? 0 : u), along === 'x' ? .05 : 1.7, h * .3, along === 'x' ? 1.7 : .05, MAT.ROOF, {tint: [.55, .68, .8]});
+    deco(x, h * .42, z, bx + .03, .12, bz + .03, MAT.PAINT, {tint: [.95, .95, .95]});
+  }
+  function bus(x, z, tint) {
+    box(x, 1.55, z, 10, 3.1, 2.4, MAT.PAINT, {tint}); wheels(x, z, 10, 2.46, 'x');
+    deco(x, 2.1, z, 9.4, .95, 2.45, MAT.ROOF, {tint: [.55, .68, .8]}); deco(x, 2.1, z, 10.05, .95, 2, MAT.ROOF, {tint: [.55, .68, .8]});
+    for (let i = -3; i <= 3; i++) deco(x + i * 1.35, 2.1, z, .1, 1, 2.48, MAT.PAINT, {tint}); deco(x, .95, z, 10.04, .16, 2.44, MAT.PAINT, {tint: [.96, .96, .94]});
+  }
+  function container(x, z, along, tint) { const [bx, bz] = along === 'x' ? [6, 2.4] : [2.4, 6]; box(x, 1.3, z, bx, 2.6, bz, MAT.METAL, {tint}); for (const a of [-1, 1]) for (const b of [-1, 1]) deco(x + a * (bx / 2 - .06), 1.3, z + b * (bz / 2 - .06), .16, 2.64, .16, MAT.PAINT, {tint: tint.map(c => c * .7)}); }
+  function dumpster(x, z, along = 'x') { const [bx, bz] = along === 'x' ? [2, 1.2] : [1.2, 2]; box(x, .625, z, bx, 1.25, bz, MAT.PAINT, {tint: [.18, .42, .3]}); deco(x, 1.27, z, bx + .06, .07, bz + .06, MAT.ROOF); }
+  function lamp(x, z, dx = 0, dz = 0) { decor.push({type: 'cyl', x, y: 2.8, z, sx: .16, sy: 5.6, sz: .16, mat: MAT.PAINT, tint: [.28, .3, .33]}); deco(x + dx * .8, 5.6, z + dz * .8, Math.abs(dx) * 1.7 + .12, .1, Math.abs(dz) * 1.7 + .12, MAT.PAINT, {tint: [.28, .3, .33]}); deco(x + dx * 1.4, 5.52, z + dz * 1.4, .5, .07, .5, MAT.PAINT, {tint: [1, .96, .82], emissive: true}); }
+  function tree(x, z, h = 5) {
+    decor.push({type: 'cyl', x, y: h * .3, z, sx: .3, sy: h * .6, sz: .3, mat: MAT.WOOD, tint: [.6, .5, .42]}); deco(x, .03, z, 1.5, .06, 1.5, MAT.ROOF, {tint: [.5, .42, .34]});
+    for (const [dx, dy, dz, r] of [[0, .72, 0, 2.1], [.55, .6, .4, 1.5], [-.6, .64, -.35, 1.6], [.1, .9, -.2, 1.4]]) deco(x + dx, h * dy, z + dz, r, r * .8, r, MAT.LEAF, {ry: dx * 3 + .4});
+  }
+  const line = (x, z, sx, sz, tint = [.93, .93, .9]) => deco(x, .022, z, sx, .02, sz, MAT.PAINT, {tint});
+  const crosswalk = (x, z, w, along = 'x') => { for (let i = 0; i < Math.floor(w / .9); i++) { const o = -w / 2 + .45 + i * .9; along === 'x' ? line(x + o, z, .45, 2.4) : line(x, z + o, 2.4, .45); } };
+  const lane = (x, z0, z1) => { for (let z = z0; z < z1; z += 3.2) line(x, z + .8, .14, 1.6, [.95, .8, .3]); };
+  const walk = (x, z, sx, sz) => deco(x, .016, z, sx, .03, sz, MAT.WALK);
+  const sign = (x, y, z, sx, sy, sz, tint) => deco(x, y, z, sx, sy, sz, MAT.PAINT, {tint, emissive: true});
   function crate(x, z, s = 1.2, stack = 1, extra) { for (let i = 0; i < stack; i++) box(x, s / 2 + i * s, z, s, s, s, MAT.WOOD, Object.assign({crate: true, ry: 0}, extra)); }
   function barrel(x, z) { box(x, .55, z, .9, 1.1, .9, MAT.METAL, {shape: 'cyl', tint: [.55, .32, .22]}); }
-  function palm(x, z, h = 6) {
-    decor.push({type: 'cyl', x, y: h / 2, z, sx: .42, sy: h, sz: .42, mat: MAT.WOOD, tint: [.7, .55, .4]});
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; decor.push({type: 'box', x: x + Math.cos(a) * 1.2, y: h - .2, z: z + Math.sin(a) * 1.2, sx: 2.6, sy: .08, sz: .7, mat: MAT.LEAF, ry: -a, rz: -.35}); }
-  }
   function combatHouse(x, z, side) {
     const w = 13, d = 17, roof = 5.1;
-    for (const s of [-1, 1]) { for (const dx of [-4.1, 4.1]) box(x + dx, 2.4, z + s * d / 2, 4.8, 4.8, .4, MAT.PLASTER, {tint: [.95, .9, .82]}); box(x, 3.6, z + s * d / 2, 3.5, 2.4, .4, MAT.PLASTER, {tint: [.95, .9, .82]}); }
-    for (const s of [-1, 1]) { box(x + s * w / 2, .6, z, .4, 1.2, d, MAT.BRICK); box(x + s * w / 2, 3.6, z, .4, 2.4, d, MAT.PLASTER, {tint: [.95, .9, .82]}); for (const dz of [-7, -2, 3, 7]) box(x + s * w / 2, 1.8, z + dz, .4, 1.2, 1.2, MAT.PLASTER, {tint: [.95, .9, .82]}); }
+    for (const s of [-1, 1]) { for (const dx of [-4.1, 4.1]) box(x + dx, 2.4, z + s * d / 2, 4.8, 4.8, .4, MAT.PLASTER); box(x, 3.6, z + s * d / 2, 3.5, 2.4, .4, MAT.PLASTER); }
+    for (const s of [-1, 1]) { box(x + s * w / 2, .6, z, .4, 1.2, d, MAT.BRICK); box(x + s * w / 2, 3.6, z, .4, 2.4, d, MAT.PLASTER); for (const dz of [-7, -2, 3, 7]) box(x + s * w / 2, 1.8, z + dz, .4, 1.2, 1.2, MAT.PLASTER); }
     const stairXInside = x + side * 3.8, holeZ = z - side * .4;
     const roofPanel = (xx, zz, ww, dd) => { box(xx, roof - .15, zz, ww, .3, dd, MAT.CONCRETE); terrain.push({x: xx, z: zz, sx: ww, sz: dd, h: roof, roof: true}); };
     roofPanel(x, z + side * 5.625, w + .3, 6.05); roofPanel(x, z - side * 6.025, w + .3, 5.25); roofPanel(x - side * 2.2, holeZ, 8.6, 6); roofPanel(x + side * 6, holeZ, 1.1, 6);
@@ -94,58 +114,64 @@ function buildLayout() {
     deco(x, roof - .32, z, 2, .06, 1, MAT.CONCRETE, {tint: [1.2, 1.2, 1.05], emissive: true});
   }
 
-  // --- boundary (both long walls authored for the red half; rotation completes them)
-  for (const sx of [-1, 1]) { capped(box(sx * 44.6, 3.5, -29.3, 1.2, 7, 58.6, MAT.STONE)); }
-  capped(box(0, 3.5, -58.6, 90.4, 7, 1.2, MAT.STONE));
-  // --- red spawn
-  capped(wallZ(-42, -43.9, -37, 4.4)); capped(wallZ(-42, -31, -3, 4.4)); capped(wallZ(-42, 3, 13, 4.4)); capped(wallZ(-42, 19, 43.9, 4.4));
+  // --- boundary: building fronts line the long sides and the spawn ends
+  const WEST = [[-57.4, -46, 9, MAT.BRICK], [-46, -34, 12, MAT.OFFICE], [-34, -23, 9.6, MAT.FLATS, [1, .9, .78]], [-23, -11.5, 12.8, MAT.BRICK], [-11.5, 0, 9.6, MAT.FLATS]];
+  for (const sx of [-1, 1]) WEST.forEach(([z0, z1, h, mat, tint], i) => {
+    const k = sx > 0 ? (i + 2) % WEST.length : i, m = WEST[k]; box(sx * 44.1, m[2] / 2, (z0 + z1) / 2, 1.2, m[2], z1 - z0, m[3], m[4] ? {tint: m[4]} : undefined);
+    deco(sx * 44.1, m[2] + .2, (z0 + z1) / 2, 1.6, .4, z1 - z0 + .1, MAT.CONCRETE);
+    if (i % 2) deco(sx * 43.47, 1.6, (z0 + z1) / 2, .06, 3.2, z1 - z0 - .6, MAT.SHOP); else if (m[3] === MAT.BRICK) for (let z = z0 + 2; z < z1 - 1; z += 3) for (const y of [2, 5, 8]) if (y < h) { deco(sx * 43.48, y, z, .06, 1.6, 1.3, MAT.DARK); deco(sx * 43.44, y - .88, z, .16, .12, 1.5, MAT.CONCRETE); }
+  });
+  for (const [x0, x1, h, mat, tint] of [[-44.7, -24, 9.6, MAT.FLATS], [-24, 0, 12.8, MAT.OFFICE], [0, 22, 9.6, MAT.BRICK], [22, 44.7, 12.8, MAT.FLATS, [.86, .92, 1]]]) { box((x0 + x1) / 2, h / 2, -58.1, x1 - x0, h, 1.2, mat, tint ? {tint} : undefined); deco((x0 + x1) / 2, h + .2, -58.1, x1 - x0 + .1, .4, 1.6, MAT.CONCRETE); }
+  // --- red spawn: bus depot behind the concrete barrier wall
+  capped(wallZ(-42, -43.5, -37, 4.4, MAT.CONCRETE)); capped(wallZ(-42, -31, -3, 4.4, MAT.CONCRETE)); capped(wallZ(-42, 3, 13, 4.4, MAT.CONCRETE)); capped(wallZ(-42, 19, 43.5, 4.4, MAT.CONCRETE));
   gateZ(-42, -37, -31, 4.4, true); gateZ(-42, -3, 3, 4.4); gateZ(-42, 13, 19, 4.4, true);
-  capped(box(0, 1.6, -46.6, 10, 3.2, 1, MAT.STONE));
-  deco(0, .02, -50, 22, .04, 7, MAT.ROAD, {tint: [.9, .86, .8]});
-  for (const x of [-20, 20]) { box(x, 1.25, -54, 1, 2.5, 1, MAT.STONE); }
+  bus(0, -46.6, [.86, .24, .2]); van(-22, -55, 'x', [.9, .9, .92]); car(22, -54.6, 'x', [.2, .34, .62]);
   for (const x of [-14, -8, 8, 14]) deco(x, 3.2, -41.35, 2.2, 2.6, .06, MAT.RED, {team: 'red'});
-  crate(-30, -52, 1.3, 2); crate(-28.6, -52.2, 1.3, 1); crate(30, -53, 1.3, 2); crate(31.5, -51.6, 1.1, 1);
-  barrel(-38, -55); barrel(-36.8, -55.6); barrel(38.5, -47);
-  house(-36, -57 + 4, 14, 6, 7, {faces: ['s', 'e']}); house(37, -54, 12, 6, 8, {faces: ['s', 'w']});
+  for (let x = -18; x <= 18; x += 3.6) line(x, -54.6, .12, 4.6);
+  crate(-30, -52, 1.3, 2); crate(-28.6, -52.2, 1.3, 1); crate(30, -50, 1.3, 2); crate(31.5, -49.6, 1.1, 1); dumpster(-38.5, -46);
+  building(-37, -53.5, 12, 7, 6.4, MAT.BRICK, {shops: ['e']}); building(37, -54, 12, 6, 9.6, MAT.FLATS, {shops: ['w']});
+  lamp(-12, -50.5, 0, -1); lamp(12, -50.5, 0, -1);
 
-  // --- west long lane (x -43.5..-29.5)
-  capped(wallX(-30.1, -41.4, -31, 4.6, MAT.STONE)); capped(wallX(-30.1, -25, -12, 4.6, MAT.STONE));
-  capped(wallZ(-28, -43.9, -39, 4.6)); capped(wallZ(-28, -33, -30.7, 4.6)); gateZ(-28, -39, -33, 4.6, true);
-  crate(-41.6, -38.5, 1.4, 2); crate(-40.2, -38.4, 1.2, 1); crate(-32, -21, 1.3, 1); crate(-42, -16, 1.2, 1); crate(-42, -14.8, 1.2, 1);
-  barrel(-36.5, -23); barrel(-42.3, -31.5);
-  deco(-36.8, .02, -25, 12.6, .04, 32, MAT.ROAD);
-  // --- roof house between long and mid (accessible roof via outside stairs)
+  // --- west avenue (x -43.5..-30.7): cars to vault, long facades for wall runs
+  capped(wallX(-30.1, -41.4, -31, 4.6, MAT.BRICK)); capped(wallX(-30.1, -25, -21, 4.6, MAT.BRICK)); box(-30.1, 1.05, -19, 1.2, 2.1, 4, MAT.CONCRETE, {tint: [.95, .8, .3]}); capped(wallX(-30.1, -17, -12, 4.6, MAT.BRICK));
+  capped(wallZ(-28, -43.5, -39, 4.6, MAT.BRICK)); capped(wallZ(-28, -33, -30.7, 4.6, MAT.BRICK)); gateZ(-28, -39, -33, 4.6, true);
+  car(-40.2, -37.5, 'z', [.82, .16, .14]); car(-33.2, -22, 'z', [.93, .74, .16]); van(-41.4, -18.5, 'z', [.3, .5, .72]); car(-35.6, -9.6, 'z', [.86, .88, .9]);
+  box(-37, .5, -15.2, 3.2, 1, .7, MAT.CONCRETE); dumpster(-42.2, -31, 'z');
+  walk(-42.6, -35, 1.8, 13); walk(-31.5, -20, 1.6, 16); walk(-42.6, -14, 1.8, 28); lane(-36.9, -41, -29); lane(-36.9, -26, -4); crosswalk(-36.9, -2.2, 12);
+  lamp(-31.3, -14, -1, 0); lamp(-42.9, -24.5, 1, 0); lamp(-31.3, -34, -1, 0); tree(-42.4, -8, 5.2);
+  // --- office with a usable roof, between the avenue and the main street
   combatHouse(-17, -26, -1);
-  // --- yard south of the roof house
-  crate(-26, -15, 1.3, 1); crate(-22, -10.6, 1.2, 2); barrel(-14.5, -12.5);
-  // --- mid street and mid doors
-  capped(wallZ(-15, -10.5, -2, 4.2)); capped(wallZ(-15, 2, 8.5, 4.2)); gateZ(-15, -2, 2, 4.0, true);
-  deco(-1, .02, -28, 9, .04, 26, MAT.ROAD);
-  crate(5.6, -33, 1.3, 1); crate(-8.4, -38.5, 1.2, 1);
-  // --- C site court (flag 19,-29)
-  capped(wallX(8.5, -41.4, -26, 4.4)); capped(wallX(8.5, -22, -18.6, 4.4)); gateX(8.5, -26, -22, 4.0);
-  capped(wallZ(-18, 8.5, 15, 4.4)); capped(wallZ(-18, 21, 30.4, 4.4)); gateZ(-18, 15, 21, 4.0);
-  house(37.2, -29.7, 12.6, 22.6, 9, {faces: ['w'], tint: [1, .93, .82]});
-  crate(12, -37.5, 1.5, 2); crate(13.6, -37.6, 1.2, 1); crate(27, -36, 1.6, 1); crate(27.2, -36, 1.1, 2, {stackTop: true});
-  box(26.5, .55, -22.4, 4, 1.1, 1, MAT.STONE); box(11.8, .55, -21.8, 1.6, 1.1, 2.4, MAT.STONE);
-  barrel(29.5, -39.8); barrel(10, -30);
-  deco(19, .015, -29, 9, .03, 9, MAT.CONCRETE, {tint: [.9, .88, .82]});
-  palm(11, -40.2, 6.5);
-  // --- market street south of C (x 8..30, z -18..-8)
-  house(37.2, -13, 12.6, 9.6, 8, {faces: ['w', 's'], awning: {x: 30.3, z: -13, sx: 1.6, sz: 8, tint: [.25, .45, .7], rz: .25}});
-  for (const [x, z, t] of [[13, -12.8, [.85, .3, .25]], [20, -12.4, [.9, .75, .3]]]) { box(x, .5, z, 3, 1, 1.4, MAT.WOOD, {crate: true}); deco(x, 2.5, z, 3.6, .06, 2.6, MAT.CLOTH, {tint: t, rx: .15}); for (const s of [-1, 1]) deco(x + s * 1.7, 1.25, z - 1.1, .1, 2.5, .1, MAT.WOOD); }
-  barrel(26, -9.6); palm(9.8, -10, 6);
-  // --- center band and B plaza (flag 0,0)
-  for (const x of [-12, -6, 6, 12]) box(x, 2.25, -8.6, 1, 4.5, 1, MAT.STONE);
-  box(0, 4.8, -8.6, 25.6, .6, 1.3, MAT.STONE); deco(0, 5.2, -8.6, 26, .2, 1.6, MAT.CONCRETE);
-  house(-24, 0, 10, 8, 7, {faces: ['n', 'e', 'w'], tint: [1, .9, .78]});
-  box(-8.5, .55, -4.6, 3, 1.1, 1, MAT.STONE); box(9, .55, -3.4, 1, 1.1, 3, MAT.STONE);
-  crate(-36, -4, 1.3, 1); crate(-34.7, -3.8, 1.1, 1); barrel(-41.5, -6); crate(36, -3.5, 1.3, 2); barrel(17, -5.5);
-  deco(0, .015, 0, 8, .03, 8, MAT.CONCRETE, {tint: [.86, .84, .8]});
-  palm(-15.5, -4.5, 7);
-  // --- outside skyline (render only, beyond the boundary walls)
-  for (let i = 0; i < 9; i++) { const z = -54 + i * 6.5, h = 9 + (i * 37 % 5) * 1.6; deco(-52, h / 2, z, 12, h, 5.8, MAT.PLASTER, {tint: [1, .9 - (i % 3) * .04, .78], far: true}); deco(52, h / 2 + 1, z, 12, h + 2, 5.8, MAT.PLASTER, {tint: [.96, .88, .8], far: true}); }
-  for (let i = 0; i < 8; i++) { const x = -40 + i * 11.5, h = 10 + (i * 53 % 4) * 2; deco(x, h / 2, -66, 10.5, h, 12, MAT.PLASTER, {tint: [.98, .9 - (i % 2) * .05, .8], far: true}); }
+  // --- roof route: dumpster -> shop roof -> footbridge over the plaza -> container
+  box(-16.5, 1.55, -10.4, 6, 3.1, 4, MAT.BRICK); deco(-16.5, 1.6, -8.36, 5.7, 3.2, .06, MAT.SHOP); deco(-16.5, 3.04, -7.9, 5.4, .07, 1, MAT.CLOTH, {tint: [.2, .5, .62], rx: .3}); deco(-18.3, 3.45, -11.4, 1.4, .7, 1.2, MAT.METAL);
+  dumpster(-20.7, -9.6, 'z'); box(-25, .5, -15.5, 2.6, 1, .7, MAT.CONCRETE); barrel(-12.3, -12.6); tree(-27.6, -11.5, 5);
+  box(0, 4.5, -8.6, 25.6, .5, 2.4, MAT.CONCRETE); for (const s of [-1, 1]) { box(0, 5.05, -8.6 + s * 1.12, 25.6, .6, .14, MAT.METAL, {tint: [.75, .8, .86]}); sign(0, 4.5, -8.6 + s * 1.23, 25.4, .1, .04, [.35, .8, 1]); }
+  for (const x of [-12, -6, 6, 12]) box(x, 2.12, -8.6, .9, 4.25, .9, MAT.CONCRETE);
+  container(16.5, -10.5, 'x', [.85, .42, .2]); crate(20.3, -10.5, 1.2, 1);
+  // --- main street and the underpass gate
+  capped(wallZ(-15, -10.5, -2, 4.2, MAT.BRICK)); capped(wallZ(-15, 2, 8.5, 4.2, MAT.BRICK)); gateZ(-15, -2, 2, 4.0, true);
+  car(4.6, -33.6, 'z', [.93, .74, .16]); car(-4.6, -22.5, 'z', [.24, .44, .76]); dumpster(-8.9, -38.4); box(1.2, .5, -27.4, 3, 1, .7, MAT.CONCRETE);
+  walk(-8.7, -28, 2.6, 25); walk(7, -28, 1.8, 25); lane(0, -41, -17); crosswalk(0, -12.4, 9); lamp(7.3, -20, -1, 0); lamp(-8.3, -31, 1, 0);
+  // --- C site: car park court (flag 19,-29) with a vault window from the main street
+  capped(wallX(8.5, -41.4, -33, 4.4, MAT.BRICK)); capped(wallX(8.5, -29, -26, 4.4, MAT.BRICK)); box(8.5, .55, -31, 1.2, 1.1, 4, MAT.CONCRETE, {tint: [.95, .8, .3]}); box(8.5, 3.75, -31, 1.2, 1.3, 4, MAT.BRICK); cap({x: 8.5, y: 2.2, z: -31, sx: 1.2, sy: 4.4, sz: 4});
+  capped(wallX(8.5, -22, -18.6, 4.4, MAT.BRICK)); gateX(8.5, -26, -22, 4.0);
+  capped(wallZ(-18, 8.5, 15, 4.4, MAT.BRICK)); capped(wallZ(-18, 21, 23, 4.4, MAT.BRICK)); box(25, 1.05, -18, 4, 2.1, 1.2, MAT.CONCRETE, {tint: [.95, .8, .3]}); capped(wallZ(-18, 27, 30.9, 4.4, MAT.BRICK)); gateZ(-18, 15, 21, 4.0);
+  building(37.2, -29.7, 12.6, 22.6, 12.8, MAT.OFFICE, {shops: ['w']});
+  container(13.4, -38.6, 'x', [.2, .45, .6]); crate(17.4, -38.6, 1.3, 1); car(27.8, -35.6, 'z', [.24, .26, .3]); crate(24.4, -38.8, 1.3, 2);
+  box(26.2, .55, -22.4, 4, 1.1, .8, MAT.CONCRETE); box(11.8, .55, -21.8, 1.4, 1.1, 2.4, MAT.CONCRETE); barrel(29.5, -39.8); barrel(10, -35.6);
+  deco(19, .02, -29, 9, .04, 9, MAT.CONCRETE, {tint: [.92, .94, .98]}); for (let x = 12.5; x <= 27; x += 2.9) line(x, -38.6, .12, 4.4);
+  lamp(29.8, -27, -1, 0); tree(10.4, -24, 4.6);
+  // --- shopping street south of C (x 8..30, z -18..-8)
+  building(37.2, -13, 12.6, 9.6, 9.6, MAT.FLATS, {shops: ['w', 's'], awning: [.25, .45, .7]});
+  for (const [x, z, t] of [[11.8, -15.4, [.85, .3, .25]], [24.6, -12.4, [.9, .75, .3]]]) { box(x, .5, z, 3, 1, 1.4, MAT.WOOD, {crate: true}); deco(x, 2.5, z, 3.6, .06, 2.6, MAT.CLOTH, {tint: t, rx: .15}); for (const s of [-1, 1]) deco(x + s * 1.7, 1.25, z - 1.1, .1, 2.5, .1, MAT.METAL); }
+  barrel(26.6, -9.6); walk(30.1, -13, 1.6, 9.6); lamp(29.6, -8.6, -1, 0);
+  // --- central plaza (flag 0,0)
+  building(-24, 0, 10, 8, 9.6, MAT.OFFICE, {shops: ['n', 'e', 'w'], awning: [.95, .75, .25]});
+  box(-8.5, .55, -4.6, 3, 1.1, 1, MAT.CONCRETE); box(9, .55, -3.4, 1, 1.1, 3, MAT.CONCRETE); deco(-8.5, 1.25, -4.6, 2.7, .4, .7, MAT.LEAF); deco(9, 1.25, -3.4, .7, .4, 2.7, MAT.LEAF);
+  van(36.2, -3.4, 'x', [.88, .5, .16]); barrel(17, -5.5); crate(-35.9, -5.2, 1.1, 1); walk(0, -5.2, 15, 1.4); walk(-16.8, -2.4, 3, 4.8);
+  deco(0, .02, 0, 8, .04, 8, MAT.CONCRETE, {tint: [.92, .94, .98]}); tree(-15.6, -3.4, 5.4); tree(14.2, -2.6, 5); lamp(-12.6, -5.4, 1, 0);
+  // --- skyline (render only, beyond the boundary)
+  for (let i = 0; i < 6; i++) { const z = -54 + i * 10, h = 19.2 + (i * 37 % 5) * 6.4; deco(-58 - (i % 2) * 6, h / 2, z, 14, h, 9, i % 2 ? MAT.FLATS : MAT.OFFICE, {tint: [.86, .9, .96], far: true}); deco(58 + (i % 3) * 4, h / 2 + 3.2, z + 3, 14, h + 6.4, 9, i % 2 ? MAT.OFFICE : MAT.FLATS, {tint: [.84, .88, .95], far: true}); }
+  for (let i = 0; i < 8; i++) { const x = -42 + i * 12, h = 19.2 + (i * 53 % 5) * 6.4; deco(x, h / 2, -72 - (i % 2) * 7, 10, h, 12, i % 2 ? MAT.OFFICE : MAT.FLATS, {tint: [.86, .9, .96], far: true}); }
 
   // ---- rotate the authored half
   const rot = o => Object.assign({}, o, {x: -o.x, z: -o.z, ry: (o.ry || 0) + Math.PI, team: o.team === 'red' ? 'blue' : o.team === 'blue' ? 'red' : o.team, mat: o.mat === MAT.RED ? MAT.BLUE : o.mat});
@@ -210,6 +236,30 @@ function createGeometry() {
     for (const b of query(colliderGrid, x - r, z - r, x + r, z + r, scratch, false)) { const bottom = b.y - b.sy / 2; if (bottom >= fromY - .001 && bottom < c && overlaps(x, z, b, r)) c = bottom; }
     return c;
   }
+  // Ledge to climb or vault onto: something ahead in direction (dx,dz) whose top is between lo and hi
+  // above the feet, with standing room on it and clear air on the way up.
+  function ledge(x, z, feet, dx, dz, lo, hi) {
+    for (const d of [.5, .72]) {
+      const px = x + dx * d, pz = z + dz * d; if (!collides(px, pz, {y: feet + 1.68, eyeHeight: 1.68, crouch: true}) && d < .7) continue;
+      const top = supportFloor(px + dx * .12, pz + dz * .12, feet + hi, .12), rise = top - feet; if (rise < lo) continue;
+      const tx = x + dx * (d + .3), tz = z + dz * (d + .3), body = {y: top + 1.7, eyeHeight: 1.68, crouch: false};
+      if (Math.abs(tx) > MAP_X || Math.abs(tz) > MAP_Z || collides(tx, tz, body) || collides(x + dx * (d + .3) / 2, z + dz * (d + .3) / 2, body) || ceilingAbove(x, z, feet + 1.3) < top + 1.95) continue;
+      return {x: tx, z: tz, top, rise};
+    }
+    return null;
+  }
+  // Flat wall beside a runner moving along (dx,dz): face normal, gap to the body centre and the side (1 = right).
+  function wallBeside(x, z, feet, dx, dz, range = .66) {
+    let best = null;
+    for (const b of query(colliderGrid, x - 1.2, z - 1.2, x + 1.2, z + 1.2, scratch, false)) {
+      if (b.stepCollider || b.shape === 'cyl' || b.y - b.sy / 2 > feet + .35 || b.y + b.sy / 2 < feet + 1.5) continue;
+      const ox = x - b.x, oz = z - b.z, gx = Math.abs(ox) - b.sx / 2, gz = Math.abs(oz) - b.sz / 2;
+      let nx = 0, nz = 0, gap; if (gx > 0 && gz < .02) { nx = Math.sign(ox); gap = gx; } else if (gz > 0 && gx < .02) { nz = Math.sign(oz); gap = gz; } else continue;
+      if (gap > range || best && gap >= best.gap || Math.abs(dx * nx + dz * nz) > .75) continue;
+      best = {nx, nz, gap, side: nx * dz - nz * dx > 0 ? 1 : -1};
+    }
+    return best;
+  }
   function shotWallHit(q, x, y, z) {
     let best = {type: 'none', t: 1.01};
     for (const o of query(colliderGrid, q.x - .1, q.z - .1, x + .1, z + .1, scratch, true)) {
@@ -239,11 +289,25 @@ function createGeometry() {
     for (let r = 0; r < 6; r++) { let best = null, bd = Infinity; for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) { if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue; const n = navGrid.get(navKey(ix + dx, iz + dz)); if (!n) continue; const d = (n.x - x) ** 2 + (n.z - z) ** 2; if (d < bd) { bd = d; best = n; } } if (best) return best; }
     return null;
   }
+  // Vault links: straight hops over obstacles up to 2.2 m, so bots take the same shortcuts as players.
+  const vaults = new Map();
+  for (const n of navGrid.values()) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const k of [2, 3]) {
+    const m = navGrid.get(navKey(n.ix + dx * k, n.iz + dz * k)); if (!m) continue;
+    let open = false; for (let i = 1; i < k; i++) if (navGrid.has(navKey(n.ix + dx * i, n.iz + dz * i))) open = true; if (open) continue;
+    const len = k * NAV, cx = (n.x + m.x) / 2, cz = (n.z + m.z) / 2, hits = []; let ok = true, top = 0, a = len, b = 0;
+    for (const o of query(colliderGrid, Math.min(n.x, m.x) - .5, Math.min(n.z, m.z) - .5, Math.max(n.x, m.x) + .5, Math.max(n.z, m.z) + .5, scratch, false)) {
+      if (Math.abs(o.x - cx) >= o.sx / 2 + (dx ? len / 2 : .42) || Math.abs(o.z - cz) >= o.sz / 2 + (dz ? len / 2 : .42)) continue;
+      hits.push(o); if (o.stepCollider) ok = false;
+    }
+    for (const o of hits) { if (o.y - o.sy / 2 > 1.5) continue; top = Math.max(top, o.y + o.sy / 2); const mid = (o.x - n.x) * dx + (o.z - n.z) * dz, half = (dx ? o.sx : o.sz) / 2 + .42; a = Math.min(a, mid - half); b = Math.max(b, mid + half); }
+    if (!ok || top < .5 || top > 2.2 || a < .3 || b > len - .3 || hits.some(o => o.y - o.sy / 2 > 1.5 && o.y - o.sy / 2 < top + 1.95)) continue;
+    const key = navKey(n.ix, n.iz); if (!vaults.has(key)) vaults.set(key, []); vaults.get(key).push({to: m, hop: {x0: n.x, z0: n.z, dx, dz, len, top, a, b}});
+  }
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
   function navRoute(x, z, gx, gz, lane = 0, avoid = null) {
     const s = nearestNav(x, z), g = nearestNav(gx, gz);
     if (!s || !g) return [];
-    const open = [s], cost = new Map([[navKey(s.ix, s.iz), 0]]), parent = new Map(), closed = new Set();
+    const open = [s], cost = new Map([[navKey(s.ix, s.iz), 0]]), parent = new Map(), closed = new Set(), hopTo = new Map();
     let visits = 0;
     while (open.length && visits++ < 3000) {
       let bi = 0, bf = Infinity;
@@ -258,20 +322,25 @@ function createGeometry() {
         if (dx && dz && (!navGrid.has(navKey(n.ix + dx, n.iz)) || !navGrid.has(navKey(n.ix, n.iz + dz)))) continue;
         let c = cost.get(k) + Math.hypot(dx, dz) * NAV + Math.abs(m.x - lane) * .1;
         if (avoid) for (const a of avoid) { const d = Math.hypot(m.x - a.x, m.z - a.z); if (d < 9) c += (9 - d) * 1.4; }
-        if (c < (cost.get(mk) ?? Infinity)) { cost.set(mk, c); parent.set(mk, n); open.push(m); }
+        if (c < (cost.get(mk) ?? Infinity)) { cost.set(mk, c); parent.set(mk, n); hopTo.delete(mk); open.push(m); }
+      }
+      for (const v of vaults.get(k) || []) {
+        const mk = navKey(v.to.ix, v.to.iz), c = cost.get(k) + v.hop.len + .8 + v.hop.top * 1.2 + Math.abs(v.to.x - lane) * .1; if (closed.has(mk)) continue;
+        if (c < (cost.get(mk) ?? Infinity)) { cost.set(mk, c); parent.set(mk, n); hopTo.set(mk, v.hop); open.push(v.to); }
       }
     }
     if (!parent.has(navKey(g.ix, g.iz))) return s === g ? [] : [];
     const route = [];
-    for (let n = g; n && n !== s; n = parent.get(navKey(n.ix, n.iz))) route.push({x: n.x, z: n.z});
+    for (let n = g; n && n !== s; n = parent.get(navKey(n.ix, n.iz))) route.push({x: n.x, z: n.z, hop: hopTo.get(navKey(n.ix, n.iz))});
     route.reverse();
     // String-pull: drop waypoints that are directly reachable to keep bot movement natural.
     const pulled = [];
     let from = {x, z};
     for (let i = 0; i < route.length; i++) {
+      if (route[i].hop) { pulled.push({x: route[i].hop.x0, z: route[i].hop.z0, hop: route[i].hop}); from = route[i]; continue; }
       let j = i;
       while (j + 1 < route.length && walkLine(from.x, from.z, route[j + 1].x, route[j + 1].z)) j++;
-      pulled.push(route[j]); from = route[j]; i = j;
+      pulled.push({x: route[j].x, z: route[j].z}); from = route[j]; i = j;
     }
     return pulled;
   }
@@ -287,7 +356,9 @@ function createGeometry() {
   function botTryMove(b, ai, vx, vz, spd, dt) {
     const tryStep = (mx, mz) => { const nx = b.x + mx * dt, nz = b.z + mz * dt; if (Math.abs(nx) > MAP_X || Math.abs(nz) > MAP_Z) return false; if (!collides(nx, nz, b)) { b.x = nx; b.z = nz; return true; } return false; };
     if (tryStep(vx, vz)) { ai.stuck = Math.max(0, (ai.stuck || 0) - dt); return true; }
-    if (tryStep(vx, 0) || tryStep(0, vz)) return true;
+    // Sliding along a wall only counts as progress when it really moves.
+    if (tryStep(vx, 0)) { if (Math.abs(vx) < spd * .3) ai.stuck = (ai.stuck || 0) + dt; return true; }
+    if (tryStep(0, vz)) { if (Math.abs(vz) < spd * .3) ai.stuck = (ai.stuck || 0) + dt; return true; }
     ai.stuck = (ai.stuck || 0) + dt;
     const L = Math.hypot(vx, vz) || 1, side = ai.avoidSide || 1;
     const lx = -vz / L * spd, lz = vx / L * spd;
@@ -298,8 +369,8 @@ function createGeometry() {
 
   // ---- pickups: authored on the red half, rotated for blue
   const crateProps = [], healthPacks = [];
-  for (const [x, z] of [[-36, -33.5], [-20, -12.5], [14.5, -9.6], [-5.6, -30]]) crateProps.push({x, z}, {x: -x, z: -z});
-  for (const [x, z] of [[-40.6, -11], [4.5, -38.2], [27.6, -15.8]]) healthPacks.push({x, z, amount: 35, timer: 0}, {x: -x, z: -z, amount: 35, timer: 0});
+  for (const [x, z] of [[-36, -33.5], [-22.6, -13.2], [10, -11.6], [-5.6, -30]]) crateProps.push({x, z}, {x: -x, z: -z});
+  for (const [x, z] of [[-40.4, -11.6], [4.5, -38.2], [28.6, -15.4]]) healthPacks.push({x, z, amount: 35, timer: 0}, {x: -x, z: -z, amount: 35, timer: 0});
   const lowCover = boxes.filter(b => b.sy > .7 && b.sy < 1.6 && !b.stepCollider);
 
   function chooseSpawnPoint(team, id, slot = 0, flags = {}) {
@@ -311,7 +382,7 @@ function createGeometry() {
   }
 
   return {boxes, decor: layout.decor, terrain, colliders, crateProps, healthPacks, lowCover, destroyedMap, FLAG_POS, navGrid,
-    terrainHeight, supportFloor, ceilingAbove, segmentAabb, shotWallHit, navRoute, nearestNav, walkLine, botTryMove, collides, overlaps, chooseSpawnPoint, applyMapDestroy, isDestroyed};
+    terrainHeight, supportFloor, ceilingAbove, ledge, wallBeside, vaults, segmentAabb, shotWallHit, navRoute, nearestNav, walkLine, botTryMove, collides, overlaps, chooseSpawnPoint, applyMapDestroy, isDestroyed};
 }
 
 // ------------------------------------------------------------------ bots
@@ -384,18 +455,25 @@ function stepBot(g, id, b, ai, ctx, dt) {
     ai.route = g.navRoute(b.x, b.z, goal.x, goal.z, ai.lane, avoid.length ? avoid : null);
     ai.routeFlag = goalKey; ai.nextRouteAt = now + 600;
   }
-  while (ai.route && ai.route.length && Math.hypot(b.x - ai.route[0].x, b.z - ai.route[0].z) < 1.2) ai.route.shift();
+  while (ai.route && ai.route.length) {
+    const r = ai.route[0], d = Math.hypot(b.x - r.x, b.z - r.z);
+    if (r.hop) { if (d < .6 && !ai.move && !(ai.h > .05)) { ai.move = {kind: 'hop', hop: r.hop, s: 0, ox: b.x - r.x, oz: b.z - r.z}; ai.route.shift(); } break; }
+    if (d < 1.2) ai.route.shift(); else break;
+  }
   let gx = goal.x, gz = goal.z;
   if (ai.route && ai.route.length) { gx = ai.route[0].x; gz = ai.route[0].z; }
-  else if (Math.hypot(b.x - goal.x, b.z - goal.z) < 3.5) {
+  else if (goal.amount == null && Math.hypot(b.x - goal.x, b.z - goal.z) < 3.5) { // health packs are walked onto
     // On the objective: hold around it instead of standing on the exact centre.
     ai.holdT -= dt;
     if (ai.holdT <= 0 || !ai.holdSpot) { ai.holdT = 2.5 + ctx.rand() * 3; const a = ctx.rand() * Math.PI * 2; ai.holdSpot = {x: goal.x + Math.cos(a) * 2, z: goal.z + Math.sin(a) * 2}; }
     gx = ai.holdSpot.x; gz = ai.holdSpot.z;
   }
 
+  // Fighting moves a bot off its path, so plan again from where it ended up.
+  if (enemy && !ai.retreat) ai.offPath = true; else if (!enemy && ai.offPath) { ai.offPath = false; ai.route = null; ai.nextRouteAt = 0; }
   // --- combat movement
   let speed = 4.6, wantCrouch = false, faceX = null, faceZ = null;
+  if (!enemy && !ai.retreat) speed = 5.2;
   if (enemy) {
     faceX = enemy.x; faceZ = enemy.z;
     const w = ctx.weaponOf ? ctx.weaponOf(b) : null, ideal = w && w.pellets ? 6 : w && w.scope ? 24 : 14;
@@ -431,13 +509,45 @@ function stepBot(g, id, b, ai, ctx, dt) {
   const dx = gx - b.x, dz = gz - b.z, L = Math.hypot(dx, dz);
   if (L > .15 && speed > 0) { vx = dx / L * speed; vz = dz / L * speed; }
   for (const [oid, o] of ctx.actors) { if (oid === id || !o.alive) continue; const sx = b.x - o.x, sz = b.z - o.z, d = Math.hypot(sx, sz); if (d < 1.6 && d > 1e-4) { vx += sx / d * (1.6 - d) * 3; vz += sz / d * (1.6 - d) * 3; } }
+  const ox = b.x, oz = b.z, wasSpeed = Math.hypot(b.tvx || 0, b.tvz || 0);
+  b.act = 0; ai.moveCd = Math.max(0, (ai.moveCd || 0) - dt); ai.h = ai.h || 0;
+  // Start a wall run on a long straight beside a wall, or slide into a fight.
+  if (!ai.move && ai.moveCd <= 0 && wasSpeed > 4.2) {
+    const ux = b.tvx / wasSpeed, uz = b.tvz / wasSpeed;
+    if (enemy && ed > 7 && ed < 26) { ai.moveCd = 5; if (ctx.rand() < .45) ai.move = {kind: 'slide', t: 0, vx: ux * 7, vz: uz * 7}; }
+    else if (!enemy && L > 6.5 && !(ai.route && ai.route[0] && ai.route[0].hop && L < 9)) {
+      const w = g.wallBeside(b.x, b.z, .6, ux, uz, 1.15), tx = w ? -w.nz : 0, tz = w ? w.nx : 0, along = ux * tx + uz * tz;
+      if (w && Math.abs(along) > .93) { ai.moveCd = 4 + ctx.rand() * 4; if (ctx.rand() < .7) ai.move = {kind: 'wall', t: 0, w, dx: tx * Math.sign(along), dz: tz * Math.sign(along)}; } else ai.moveCd = .25;
+    }
+  }
+  const mv = ai.move;
+  if (mv) wantCrouch = mv.kind === 'slide';
   b.crouch = wantCrouch; b.eyeHeight = b.crouch ? 1.10 : 1.68;
-  const ox = b.x, oz = b.z;
-  const sp = Math.hypot(vx, vz) * (b.crouch ? .55 : 1);
-  if (sp > .05) g.botTryMove(b, ai, vx * (b.crouch ? .55 : 1), vz * (b.crouch ? .55 : 1), sp, dt);
+  if (mv && mv.kind === 'hop') {
+    const p = mv.hop, high = p.top > 1.3, up = high ? .42 : .95, rising = mv.s >= p.a - up && mv.s < p.a;
+    mv.s += (rising && high ? .9 : 5.4) * dt; const e = mv.s;
+    b.x = p.x0 + p.dx * e + mv.ox * Math.max(0, 1 - e); b.z = p.z0 + p.dz * e + mv.oz * Math.max(0, 1 - e);
+    const k = e < p.a - up ? 0 : e < p.a ? Math.sin((e - p.a + up) / up * Math.PI / 2) : e < p.b ? 1 : 0; ai.h = e >= p.b ? Math.max(0, p.top * (1 - ((e - p.b) / (high ? 1.5 : 1.1)) ** 2)) : p.top * k;
+    if (e >= p.a - up && e < p.b) b.act = 2; if (e >= p.len) { ai.move = null; ai.moveCd = 1; }
+  } else if (mv && mv.kind === 'wall') {
+    mv.t += dt; const h = Math.sin(Math.min(1, mv.t / .95) * Math.PI) * .95, gap = (mv.w.gap -= Math.max(0, Math.min(2.5 * dt, mv.w.gap - .43))), hold = g.wallBeside(b.x, b.z, h, mv.dx, mv.dz, 1.2);
+    const nx = b.x + mv.dx * 5.9 * dt + (hold ? mv.w.nx * (gap - hold.gap) : 0), nz = b.z + mv.dz * 5.9 * dt + (hold ? mv.w.nz * (gap - hold.gap) : 0);
+    if (hold && mv.t < .95 && Math.abs(nx) < MAP_X && Math.abs(nz) < MAP_Z && !g.collides(nx, nz, {y: h + 1.68, eyeHeight: 1.68, crouch: false})) { b.x = nx; b.z = nz; ai.h = h; b.act = mv.w.side > 0 ? 3 : 4; }
+    else { ai.move = null; ai.nextRouteAt = 0; ai.route = null; }
+  } else if (mv) {
+    mv.t += dt; const f = Math.exp(-dt * 1.1); mv.vx *= f; mv.vz *= f; b.act = 1;
+    if (mv.t > .65 || !g.botTryMove(b, ai, mv.vx, mv.vz, 6, dt)) ai.move = null;
+  } else {
+    if (ai.h > 0) { ai.fall = (ai.fall || 0) + 16 * dt; ai.h = Math.max(0, ai.h - ai.fall * dt); } else ai.fall = 0;
+    const sp = Math.hypot(vx, vz) * (b.crouch ? .55 : 1);
+    if (g.collides(b.x, b.z, {y: b.eyeHeight, eyeHeight: b.eyeHeight, crouch: b.crouch}) && !(g.terrainHeight(b.x, b.z, 9) > 0)) {
+      // Took over a player who was standing on something: step down to the nearest free spot.
+      const n = g.nearestNav(b.x, b.z); if (n) { const d = Math.hypot(n.x - b.x, n.z - b.z) || 1, k = Math.min(1, 4 * dt / d); b.x += (n.x - b.x) * k; b.z += (n.z - b.z) * k; }
+    } else if (sp > .05) g.botTryMove(b, ai, vx * (b.crouch ? .55 : 1), vz * (b.crouch ? .55 : 1), sp, dt);
+  }
   if ((ai.stuck || 0) > .8) { ai.stuck = 0; ai.route = null; ai.nextRouteAt = 0; ai.avoidSide *= -1; ai.lane = [-30, 0, 30][Math.floor(ctx.rand() * 3)]; }
   b.tvx = (b.x - ox) / Math.max(.001, dt); b.tvz = (b.z - oz) / Math.max(.001, dt);
-  b.y = g.terrainHeight(b.x, b.z, (b.y || 1.68) - (b.eyeHeight || 1.68) + .4) + b.eyeHeight;
+  b.y = (ai.h > 0 ? ai.h : g.terrainHeight(b.x, b.z, (b.y || 1.68) - (b.eyeHeight || 1.68) + .4)) + b.eyeHeight;
 
   // --- look: smooth turn with limited angular speed (no instant snaps)
   let desired = b.yaw, desiredPitch = 0;
