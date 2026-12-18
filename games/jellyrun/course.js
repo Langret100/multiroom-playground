@@ -7,12 +7,15 @@
 const R = 0.48, H = 1.25, G = 32, JUMP = 11.6, RUN = 8.4;
 const COUNTDOWN = 3500, BETWEEN = 4500, POS_MS = 66;
 const ROUNDS = {
-  race: {name: '젤리 레이스', goal: '결승선을 통과하세요', ms: 150000},
+  race: {name: '젤리 레이스', goal: '결승선을 통과하세요', ms: 240000},
   survive: {name: '회전 발판', goal: '떨어지지 말고 버티세요', ms: 70000},
   final: {name: '왕관 언덕', goal: '꼭대기 왕관을 먼저 잡으세요', ms: 150000},
 };
 const ORDER = ['race', 'survive', 'final'];
-const GATE = {z: 85, lanes: [-6.6, -2.2, 2.2, 6.6], doorHalf: 1.5, depth: 4, period: 7};
+const GATE = {lanes: [-6.6, -2.2, 2.2, 6.6], doorHalf: 1.5, depth: 4, period: 7};
+const MAPS = [{name: '사탕 협곡', icon: '🍭', col: '#ff8fb8'}, {name: '젤리 공장', icon: '🏭', col: '#4fc3ff'}, {name: '구름 정원', icon: '☁️', col: '#a77bff'}];
+const ROULETTE_MS = 3000;
+function raceMap(seed) { return Math.floor(rng((seed ^ 0xa5a5a5) >>> 0)() * MAPS.length); }
 // Deterministic question for the gate at round time t: same on every client and the server.
 function gateQuiz(C, t) {
   const cycle = Math.floor(Math.max(0, t) / GATE.period), r = rng((C.gate.seed ^ Math.imul(cycle + 1, 0x9E3779B1)) >>> 0);
@@ -22,7 +25,15 @@ function gateQuiz(C, t) {
   const answers = [...set].sort(() => r() - 0.5), correct = answers.indexOf(ans);
   return {cycle, a, b, answers, correct, left: GATE.period - (Math.max(0, t) % GATE.period)};
 }
-function boxSolid(C, b, t) { return b.trap == null || !C.gate || gateQuiz(C, t).correct === b.trap; }
+// blinking tiles: solid for `on` seconds of every `period`, same clock everywhere
+function blinkPhase(b, t) { const B = b.blink, k = (Math.max(0, t) + B.ph) % B.period; return k; }
+function boxSolid(C, b, t) {
+  if (b.blink) return blinkPhase(b, t) < b.blink.on;
+  return b.trap == null || !C.gate || gateQuiz(C, t).correct === b.trap;
+}
+// pendulum hammers swing across the course (x axis)
+function pendPos(d, t) { const a = d.amp * Math.sin(d.w * Math.max(0, t) + d.ph), om = d.amp * d.w * Math.cos(d.w * Math.max(0, t) + d.ph); return {x: d.x + d.L * Math.sin(a), y: d.py - d.L * Math.cos(a), z: d.z, vx: d.L * Math.cos(a) * om, a}; }
+function windOn(w, t) { return t >= 0 && (t + w.ph) % w.period < w.on; }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -35,38 +46,8 @@ function buildCourse(type, seed) {
   const rnd = rng(seed ^ 0x51ed27);
   const C = {type, boxes: [], cyls: [], spinners: [], balls: [], checkpoints: [], fallY: -12, finishZ: null, crown: null, killOnFall: false, decor: []};
   if (type === 'race') {
-    C.boxes.push(box(-10, 10, -2, 0, -9, 6, PAL.white));
-    // A: sweeper bars (jump them)
-    C.boxes.push(box(-9, 9, -2, 0, 6, 40, PAL.sky));
-    C.boxes.push(box(-9.6, -9, 0, 0.6, 6, 40, PAL.berry), box(9, 9.6, 0, 0.6, 6, 40, PAL.berry));
-    [[14, 1.5], [24, -1.8], [34, 2.05]].forEach(([z, w], i) => C.spinners.push({x: 0, z, y0: 0.12, y1: 0.82, len: 8.4, w, acc: 0, kb: 0.8, ph: rnd() * 6.28, col: i % 2 ? PAL.lemon : PAL.peach}));
-    // B: sliding platforms over the goo
-    [44.5, 51.5, 58.5, 65.5].forEach((z, i) => C.boxes.push(box(-2.6, 2.6, -0.8, 0, z - 2.4, z + 2.4, [PAL.lilac, PAL.mint, PAL.lemon, PAL.pink][i], {move: {ax: 1, az: 0, amp: 3.6, w: 0.85 + i * 0.1, ph: i * 1.9 + rnd()}})));
-    C.boxes.push(box(-10, 10, -2, 0, 70, 84, PAL.white));
-    // Math gate: four doorways, each labelled with a times-table equation. Only the door with the
-    // correct answer has a floor behind it; the question (and the safe door) changes every few seconds.
-    const G = GATE, wallZ = G.z, half = G.doorHalf;
-    const edges = [-9].concat(...G.lanes.map(c => [c - half, c + half]), [9]);
-    for (let i = 0; i < edges.length; i += 2) if (edges[i + 1] - edges[i] > 0.05) C.boxes.push(box(edges[i], edges[i + 1], 0, 3.2, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {wall: true}));
-    C.boxes.push(box(-9, 9, 3.2, 4.6, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {lintel: true}));
-    G.lanes.forEach((c, i) => C.boxes.push(box(c - half, c + half, -0.4, 0, wallZ - 0.5, wallZ + G.depth, PAL.lemon, {trap: i})));
-    C.gate = {z: wallZ, seed: seed >>> 0};
-    // C: punching walls and pegs
-    C.boxes.push(box(-9, 9, -2, 0, wallZ + G.depth, 117, PAL.mint));
-    const push = [95, 101, 107, 113];
-    push.forEach((z, i) => C.boxes.push(box(-2.2, 2.2, 0, 2.6, z - 0.6, z + 0.6, i % 2 ? PAL.grape : PAL.berry, {move: {ax: 1, az: 0, amp: 6.6, w: 1.35 + i * 0.1, ph: i * 2.3 + rnd()}})));
-    for (let i = 0, guard = 0; i < 8 && guard < 200; guard++) {
-      const x = -7.5 + rnd() * 15, z = 92 + rnd() * 23;
-      if (push.some(q => Math.abs(q - z) < 2)) continue;
-      C.cyls.push({x, z, r: 0.55, y0: 0, y1: 1.7, col: PAL.lemon}); i++;
-    }
-    // D: stairs and the last sweeper
-    for (let k = 0; k < 8; k++) C.boxes.push(box(-9, 9, -2, 0.48 * (k + 1), 117 + k * 2.5, 117 + (k + 1) * 2.5, k % 2 ? PAL.pink : PAL.peach));
-    C.boxes.push(box(-9, 9, -2, 3.84, 137, 162, PAL.white));
-    C.spinners.push({x: 0, z: 145, y0: 3.96, y1: 4.66, len: 8.4, w: -2.0, acc: 0, kb: 0.8, ph: rnd() * 6.28, col: PAL.berry});
-    C.finishZ = 152;
-    C.checkpoints = [{z: -4, y: 0}, {z: 37, y: 0}, {z: 76, y: 0}, {z: 115, y: 0}, {z: 139, y: 3.84}];
-    C.decor.push({kind: 'arch', z: 152, y: 3.84}, {kind: 'goo', y: -9});
+    buildRace(C, seed, rnd);
+    C.decor.push({kind: 'goo', y: -9});
   } else if (type === 'survive') {
     C.cyls.push({x: 0, z: 0, r: 15, y0: -2, y1: 0, col: PAL.sky, floor: true});
     C.spinners.push({x: 0, z: 0, y0: 0.12, y1: 0.82, len: 15, w: 0.8, acc: 0.018, kb: 0.62, ph: rnd() * 6.28, col: PAL.peach});
@@ -88,6 +69,70 @@ function buildCourse(type, seed) {
     C.decor.push({kind: 'goo', y: -9});
   }
   return C;
+}
+// Race maps: three different layouts built from shared sections, picked by the round seed.
+function buildRace(C, seed, rnd) {
+  const map = raceMap(seed); C.map = map; C.mapName = MAPS[map].name; C.pends = []; C.winds = []; C.paths = [];
+  const cols = [PAL.pink, PAL.mint, PAL.sky, PAL.lemon, PAL.lilac, PAL.peach];
+  let z = 6, y = 0;
+  C.boxes.push(box(-10, 10, -2, 0, -9, 6, PAL.white));
+  C.checkpoints = [{z: -4, y: 0}];
+  const cp = () => C.checkpoints.push({z: z + 1.5, y});
+  // checkpoint on the end of the previous full-width floor, right before a dangerous section
+  const pre = () => { const last = C.checkpoints[C.checkpoints.length - 1]; if (z - 2.5 > last.z + 2) C.checkpoints.push({z: z - 2.5, y}); };
+  const floor = (len, col, extra) => { C.boxes.push(box(-9, 9, y - 2, y, z, z + len, col, extra)); z += len; };
+  const S = {
+    landing() { cp(); floor(6, PAL.white); },
+    // three sweeping bars, no side rails: a hit can throw you into the goo
+    sweep() { cp(); const z0 = z; C.boxes.push(box(-10.5, 10.5, y - 2, y, z, z + 30, PAL.sky)); z += 30; [8, 17, 26].forEach((o, i) => C.spinners.push({x: 0, z: z0 + o, y0: y + 0.12, y1: y + 0.82, len: 8.4, w: (i % 2 ? -1 : 1) * (1.6 + rnd() * 0.5), acc: 0, kb: 0.72, ph: rnd() * 6.28, col: i % 2 ? PAL.lemon : PAL.peach})); },
+    sliders() { pre(); const z0 = z; [4.5, 11.5, 18.5, 25.5].forEach((o, i) => C.boxes.push(box(-2.6, 2.6, y - 0.8, y, z0 + o - 2.4, z0 + o + 2.4, cols[i], {move: {ax: 1, az: 0, amp: 3.6, w: 0.85 + i * 0.12, ph: i * 1.9 + rnd()}}))); z += 30; },
+    // times-table gate (always at ground level)
+    gate() {
+      cp(); floor(12, PAL.white);
+      const wallZ = z, half = GATE.doorHalf, edges = [-9].concat(...GATE.lanes.map(c => [c - half, c + half]), [9]);
+      for (let i = 0; i < edges.length; i += 2) if (edges[i + 1] - edges[i] > 0.05) C.boxes.push(box(edges[i], edges[i + 1], 0, 3.2, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {wall: true}));
+      C.boxes.push(box(-9, 9, 3.2, 4.6, wallZ - 0.5, wallZ + 0.5, PAL.lilac, {lintel: true}));
+      GATE.lanes.forEach((c, i) => C.boxes.push(box(c - half, c + half, -0.4, 0, wallZ - 0.5, wallZ + GATE.depth, PAL.lemon, {trap: i})));
+      C.gate = {z: wallZ, seed: seed >>> 0}; z = wallZ + GATE.depth;
+      C.checkpoints.push({z: z + 1, y}); floor(5, PAL.mint);
+    },
+    // two narrow beams over the goo with giant hammers swinging across them
+    hammers() {
+      pre(); const z0 = z, xs = [-4.5, 4.5];
+      xs.forEach(c => C.boxes.push(box(c - 1.6, c + 1.6, y - 1, y, z0, z0 + 32, PAL.lilac, {beam: true})));
+      for (let k = 0; k < 4; k++) xs.forEach((c, j) => C.pends.push({x: c, z: z0 + 3.5 + k * 7.5 + j * 3.75, py: y + 6.6, L: 5.5, amp: 1.05, w: 1.9 + rnd() * 0.5, ph: rnd() * 6.28, r: 1.15, col: cols[(k + j) % 6]}));
+      C.paths.push({z0, z1: z0 + 32, xs}); z += 32;
+    },
+    // tiles that vanish and come back on their own clock
+    blink() {
+      pre(); const z0 = z;
+      for (let row = 0; row < 7; row++) for (let c = 0; c < 4; c++) { const cx = -6.3 + c * 4.2, cz = z0 + 2.1 + row * 4.2; C.boxes.push(box(cx - 1.95, cx + 1.95, y - 0.6, y, cz - 1.95, cz + 1.95, cols[(row + c) % 6], {blink: {period: 5.5 + rnd() * 1.5, on: 3.6 + rnd() * 0.8, ph: rnd() * 7}})); }
+      z += 29.4;
+    },
+    punch() {
+      cp(); const z0 = z, push = [5, 11, 17, 23]; floor(26, PAL.mint);
+      push.forEach((o, i) => C.boxes.push(box(-2.2, 2.2, y, y + 2.6, z0 + o - 0.6, z0 + o + 0.6, i % 2 ? PAL.grape : PAL.berry, {move: {ax: 1, az: 0, amp: 6.6, w: 1.35 + i * 0.1, ph: i * 2.3 + rnd()}})));
+      for (let i = 0, guard = 0; i < 7 && guard < 200; guard++) { const x = -7.5 + rnd() * 15, zz = z0 + 2 + rnd() * 22; if (push.some(q => Math.abs(z0 + q - zz) < 2)) continue; C.cyls.push({x, z: zz, r: 0.55, y0: y, y1: y + 1.7, col: PAL.lemon}); i++; }
+    },
+    // backwards conveyor under big hammers
+    conveyor() { cp(); const z0 = z; floor(28, PAL.peach, {conv: -3.4}); [8, 16, 24].forEach((o, i) => C.pends.push({x: 0, z: z0 + o, py: y + 8.2, L: 7, amp: 0.85, w: 1.5 + rnd() * 0.4, ph: rnd() * 6.28, r: 1.35, col: cols[i + 2]})); },
+    stairs() { for (let k = 0; k < 8; k++) { C.boxes.push(box(-9, 9, y - 2, y + 0.48 * (k + 1), z, z + 2.5, k % 2 ? PAL.pink : PAL.peach)); z += 2.5; } y += 3.84; },
+    // narrow bridge with side gusts that push you toward the edge
+    wind() {
+      pre(); const z0 = z; C.boxes.push(box(-3, 3, y - 1, y, z0, z0 + 30, PAL.sky, {beam: true}));
+      for (let i = 0; i < 3; i++) C.winds.push({x0: -9, x1: 9, z0: z0 + i * 10, z1: z0 + i * 10 + 10, y0: y - 1, y1: y + 6, push: (i % 2 ? -1 : 1) * 4.4, period: 3.4 + i * 0.3, on: 1.7, ph: rnd() * 3});
+      C.paths.push({z0, z1: z0 + 30, xs: [0]}); z += 30;
+    },
+    // springy pad that launches you up to a higher platform
+    bounce() { pre(); C.boxes.push(box(-9, 9, y - 2, y + 0.15, z, z + 3, PAL.berry, {bounce: 17.5})); z += 5.5; y += 3.5; },
+    finale() { cp(); const z0 = z; floor(28, PAL.white); C.spinners.push({x: 0, z: z0 + 9, y0: y + 0.12, y1: y + 0.82, len: 8.4, w: -2.1, acc: 0, kb: 0.9, ph: rnd() * 6.28, col: PAL.berry}); C.finishZ = z0 + 18; C.decor.push({kind: 'arch', z: z0 + 18, y}); },
+  };
+  const plans = [
+    ['sweep', 'sliders', 'landing', 'gate', 'hammers', 'landing', 'blink', 'landing', 'stairs', 'wind', 'finale'],
+    ['conveyor', 'punch', 'gate', 'landing', 'bounce', 'landing', 'blink', 'landing', 'sliders', 'landing', 'hammers', 'finale'],
+    ['blink', 'landing', 'wind', 'landing', 'gate', 'sweep', 'landing', 'bounce', 'landing', 'hammers', 'landing', 'conveyor', 'finale'],
+  ];
+  for (const s of plans[map]) S[s]();
 }
 function moveOff(b, t) { const m = b.move; if (!m) return {x: 0, z: 0, vx: 0, vz: 0}; const s = Math.sin(m.w * t + m.ph), c = Math.cos(m.w * t + m.ph); return {x: m.ax * m.amp * s, z: m.az * m.amp * s, vx: m.ax * m.amp * m.w * c, vz: m.az * m.amp * m.w * c}; }
 function spinAngle(s, t) { const tt = Math.max(0, t); return s.ph + s.w * tt + 0.5 * s.acc * tt * tt; }
@@ -115,6 +160,7 @@ function stepBody(p, inp, C, t, dt, speedK) {
 // Ledge hang: holding grab while falling next to a platform edge catches it (jump to climb up).
 function findLedge(p, C, t) {
   for (const b of C.boxes) {
+    if (!boxSolid(C, b, t) || b.bounce) continue;
     const top = b.y + b.hy, up = top - p.y; if (up < 0.85 || up > 1.6 || b.hy < 0.25) continue;
     const o = moveOff(b, t), bx = b.x + o.x, bz = b.z + o.z, cx = clamp(p.x, bx - b.hx, bx + b.hx), cz = clamp(p.z, bz - b.hz, bz + b.hz), d = Math.hypot(p.x - cx, p.z - cz);
     if (d > 0.05 && d < R + 0.35) return {b, cx, cz};
@@ -150,6 +196,8 @@ function subStep(p, inp, C, t, dt, speedK) {
   if (inp.dive && p.dive <= 0 && p.stun <= 0) { const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); p.vx = fx * 12.5; p.vz = fz * 12.5; p.vy = Math.max(p.vy, p.ground ? 5.2 : 3.2); p.dive = 0.8; p.ground = false; p.gref = null; p.ev = 'dive'; }
   p.dive = Math.max(0, p.dive - dt); p.stun = Math.max(0, p.stun - dt);
   if (p.ground && p.gref && p.gref.move) { const m = moveOff(p.gref, t); p.x += m.vx * dt; p.z += m.vz * dt; }
+  if (p.ground && p.gref && p.gref.conv) p.z += p.gref.conv * dt;
+  if (C.winds) for (const w of C.winds) if (p.x > w.x0 && p.x < w.x1 && p.z > w.z0 && p.z < w.z1 && p.y > w.y0 && p.y < w.y1 && windOn(w, t)) p.x += w.push * (p.brace || 1) * dt;
   if (p.ground && p.dive > 0) { p.vx *= 1 - Math.min(1, dt * 2.5); p.vz *= 1 - Math.min(1, dt * 2.5); }
   // short hop when the jump key is released early, slightly heavier fall
   const gk = p.vy > 0 ? (inp.jumpHeld === false && p.dive <= 0 ? 2.1 : 1) : 1.15;
@@ -160,6 +208,10 @@ function subStep(p, inp, C, t, dt, speedK) {
   for (const c of C.cyls) resolveCyl(p, c, prevY, wasGround);
   for (const s of C.spinners) hitSpinner(p, s, t);
   for (const b of C.balls) { const q = ballPos(C, b, t); if (!q) continue; const dx = p.x - q.x, dy = p.y + 0.6 - q.y, dz = p.z - q.z, d = Math.hypot(dx, dy, dz); if (d < R + b.r + 0.08) { const fl = Math.hypot(dx, dz) || 1, br = p.brace || 1; p.vx = dx / fl * 6 * br; p.vz = (-10 + (dz / fl) * 2) * br; p.vy = 7.5 * br; p.stun = 0.85; p.dive = 0; p.ground = false; p.ev = 'bonk'; } }
+  if (C.pends) for (const d of C.pends) {
+    const q = pendPos(d, t), dx = p.x - q.x, dy = p.y + 0.6 - q.y, dz = p.z - q.z;
+    if (Math.hypot(dx, dy, dz) < R + d.r + 0.05) { const dir = Math.abs(q.vx) > 0.5 ? Math.sign(q.vx) : Math.sign(dx) || 1, br = p.brace || 1; p.vx = dir * Math.max(10, Math.abs(q.vx) * 1.25) * br; p.vz = Math.sign(dz || 1) * 2.5; p.vy = 7 * br; p.stun = 0.85; p.dive = 0; p.ground = false; p.hang = null; p.ev = 'bonk'; }
+  }
   if (inp.grab && !p.ground && p.vy < 0 && !p.hang && !p.hangCd && p.stun <= 0 && p.dive <= 0) { const l = findLedge(p, C, t); if (l) { p.hang = l.b; p.hangT = 2.6; p.yaw = Math.atan2(l.cx - p.x, l.cz - p.z); p.ev = 'hang'; } }
   if (p.y < C.fallY) return 'fall';
   return '';
@@ -171,7 +223,11 @@ function resolveBox(p, b, t, prevY, wasGround) {
   const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
   if (d2 >= R * R) return;
   const stepUp = wasGround ? 0.62 : 0.3;
-  if (p.vy <= 0.01 && (prevY >= top - 0.02 || p.y >= top - stepUp)) { p.y = top; p.vy = 0; p.ground = true; p.gref = b; return; }
+  if (p.vy <= 0.01 && (prevY >= top - 0.02 || p.y >= top - stepUp)) {
+    p.y = top;
+    if (b.bounce) { p.vy = b.bounce; p.vz = Math.max(p.vz, 7.5); p.ground = false; p.gref = null; p.coy = 0; p.ev = 'boing'; return; }
+    p.vy = 0; p.ground = true; p.gref = b; return;
+  }
   if (p.vy > 0 && prevY + H <= bot + 0.05) { p.y = bot - H; p.vy = 0; return; }
   let nx, nz;
   if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (R - d) / d; p.x += dx * k; p.z += dz * k; nx = dx / d; nz = dz / d; }
@@ -209,6 +265,7 @@ function supportAt(C, x, z, y, t) {
 }
 
 // ------------------------------------------------------------------ bots
+function blinkAt(C, x, z, y) { for (const b of C.boxes) if (b.blink && Math.abs(b.y + b.hy - y) < 0.7 && Math.abs(x - b.x) < b.hx + 0.25 && Math.abs(z - b.z) < b.hz + 0.25) return b; return null; }
 const BOT_LEVEL = {low: {speed: 0.8, react: 0.45, slip: 0.28}, mid: {speed: 0.9, react: 0.25, slip: 0.14}, high: {speed: 0.97, react: 0.1, slip: 0.05}};
 function botInput(bot, p, C, t, rnd) {
   const L = BOT_LEVEL[bot.level] || BOT_LEVEL.mid, inp = {mx: 0, mz: 0, jump: false, dive: false};
@@ -235,6 +292,11 @@ function botInput(bot, p, C, t, rnd) {
     tx = lanes[li] + 1.6;
     if (p.z > 61) tx = C.crown.x;
   }
+  if (C.paths) for (const pa of C.paths) if (p.z > pa.z0 - 4 && p.z < pa.z1) {
+    if (bot.path !== pa) { bot.path = pa; bot.px = pa.xs.reduce((a, x) => Math.abs(x - p.x) < Math.abs(a - p.x) ? x : a, pa.xs[0]); }
+    tx = bot.px;
+    if (p.z < pa.z0 && Math.abs(p.x - tx) > 0.7) { inp.mx = clamp((tx - p.x) * 0.6, -1, 1); inp.mz = 0.15; return inp; }
+  }
   if (C.gate && p.z > C.gate.z - 14 && p.z < C.gate.z + GATE.depth) {
     // bots read the question too; lower levels sometimes pick a wrong door
     const q = gateQuiz(C, t + 0.5);
@@ -242,7 +304,23 @@ function botInput(bot, p, C, t, rnd) {
     tx = GATE.lanes[bot.gateLane];
     if (p.z < C.gate.z - 1 && Math.abs(p.x - tx) > 0.8) { inp.mx = clamp((tx - p.x) * 0.6, -1, 1); inp.mz = 0.25; return inp; }
   }
-  inp.mx = clamp((tx - p.x) * 0.35, -0.8, 0.8); inp.mz = 1;
+  inp.mx = clamp((tx - p.x) * (bot.path && p.z < bot.path.z1 && p.z > bot.path.z0 - 4 ? 0.7 : 0.35), -0.8, 0.8); inp.mz = 1;
+  // hammers: wait for the head to swing away
+  if (C.pends) for (const d of C.pends) {
+    const dz = d.z - p.z; if (dz < 0.4 || dz > 3.2) continue;
+    let hit = false; for (let k = 0; k <= 5; k++) { const q = pendPos(d, t + k * 0.12 + L.react * 0.3); if (Math.abs(q.x - p.x) < d.r + 1.0) { hit = true; break; } }
+    if (hit && rnd() > L.slip * 0.5) { inp.mz = -0.15; inp.mx *= 0.5; }
+  }
+  // vanishing tiles: wait (or sidestep) when the tile ahead is about to disappear
+  const onBlink = p.gref && p.gref.blink, bl = blinkAt(C, p.x, p.z + 1.6, p.y);
+  if (bl || onBlink) {
+    if (bl && !boxSolid(C, bl, t + 0.5)) {
+      const alt = [-4.2, 4.2].map(d => blinkAt(C, p.x + d, p.z + 1.6, p.y)).filter(b => b && boxSolid(C, b, t + 0.8))[0];
+      inp.mz = 0; inp.mx = alt ? clamp((alt.x - p.x) * 0.8, -1, 1) : 0;
+    }
+    for (const s of C.spinners) if (p.z < s.z + 0.8 && s.z - p.z < 3.2 && p.ground && danger(s, 0.18 + L.react * 0.35) && rnd() > L.slip) inp.jump = true;
+    return inp;
+  }
   for (const s of C.spinners) if (p.z < s.z + 0.8 && s.z - p.z < 3.2 && p.ground && danger(s, 0.18 + L.react * 0.35) && rnd() > L.slip) inp.jump = true;
   if (p.ground) {
     const ahead = supportAt(C, p.x, p.z + 1.3, p.y, t);
@@ -256,7 +334,7 @@ function botInput(bot, p, C, t, rnd) {
     }
   }
   if (C.crown && Math.hypot(p.x - C.crown.x, p.z - C.crown.z) < 3 && p.ground) inp.mx = (C.crown.x - p.x) * 0.5, inp.mz = (C.crown.z - p.z) * 0.5;
-  if (C.type === 'race' && p.ground && p.z > 120 && rnd() < 0.004) inp.dive = true;
+  if (C.type === 'race' && p.ground && p.z > C.finishZ - 25 && rnd() < 0.004) inp.dive = true;
   return inp;
 }
 
@@ -277,7 +355,8 @@ class JellyEngine {
     if (this.idx >= ORDER.length) { this._finishBy(now); return; }
     const type = ORDER[this.idx], n = alive.length;
     for (const p of alive) { p.s = null; p.best = -1e9; p.finishMs = 0; }
-    this.round = {idx: this.idx, type, seed: (this.seed + this.idx * 7919) >>> 0, startAt: now + COUNTDOWN, endsAt: now + COUNTDOWN + ROUNDS[type].ms, participants: alive.map(p => p.sid), qualified: [], elim: [], ended: false, nextAt: 0, target: type === 'race' ? (n <= 2 ? n : n - Math.max(1, Math.floor(n / 4))) : type === 'final' ? 1 : n};
+    const seed = (this.seed + this.idx * 7919) >>> 0, lead = COUNTDOWN + (type === 'race' ? ROULETTE_MS : 0);
+    this.round = {idx: this.idx, type, seed, finishZ: type === 'race' ? buildCourse(type, seed).finishZ : 0, startAt: now + lead, endsAt: now + lead + ROUNDS[type].ms, participants: alive.map(p => p.sid), qualified: [], elim: [], ended: false, nextAt: 0, target: type === 'race' ? (n <= 2 ? n : n - Math.max(1, Math.floor(n / 4))) : type === 'final' ? 1 : n};
     this.events.push({kind: 'round', round: this.publicRound(now)});
   }
   _inRound(p) { const r = this.round; return r && !r.ended && p.alive && !p.left && r.participants.includes(p.sid); }
@@ -290,7 +369,7 @@ class JellyEngine {
       return true;
     }
     if (!this._inRound(p) || now < r.startAt || r.qualified.includes(p.sid)) return false;
-    if (m.kind === 'finish' && r.type === 'race' && p.s && p.s.z >= 148 && now - r.startAt >= 10000) { r.qualified.push(p.sid); p.finishMs = now - r.startAt; this.events.push({kind: 'qualified', sid: p.sid, place: r.qualified.length}); return true; }
+    if (m.kind === 'finish' && r.type === 'race' && p.s && p.s.z >= r.finishZ - 4 && now - r.startAt >= 10000) { r.qualified.push(p.sid); p.finishMs = now - r.startAt; this.events.push({kind: 'qualified', sid: p.sid, place: r.qualified.length}); return true; }
     if (m.kind === 'fell' && r.type === 'survive') { this._elim(p, 'fall'); return true; }
     if (m.kind === 'crown' && r.type === 'final' && p.s && p.s.y > 10 && Math.hypot(p.s.x, p.s.z - 69.5) < 3.2 && now - r.startAt >= 6000) { r.qualified.push(p.sid); this._endRound(now); return true; }
     return false;
@@ -330,5 +409,5 @@ class JellyEngine {
   _win(p) { if (this.result) return; this.result = {winnerSid: p.sid, winnerNick: p.nick}; this.events.push({kind: 'win', sid: p.sid, nick: p.nick}); }
 }
 
-root.JellyCore = {GATE, gateQuiz, boxSolid, R, H, RUN, ROUNDS, ORDER, COUNTDOWN, BETWEEN, PAL, rng, buildCourse, moveOff, spinAngle, ballPos, spawnPoint, checkpointFor, makeBody, stepBody, supportAt, botInput, JellyEngine, stairTop};
+root.JellyCore = {GATE, MAPS, ROULETTE_MS, raceMap, blinkPhase, pendPos, windOn, gateQuiz, boxSolid, R, H, RUN, ROUNDS, ORDER, COUNTDOWN, BETWEEN, PAL, rng, buildCourse, moveOff, spinAngle, ballPos, spawnPoint, checkpointFor, makeBody, stepBody, supportAt, botInput, JellyEngine, stairTop};
 })(typeof globalThis !== 'undefined' ? globalThis : this);
