@@ -133,7 +133,7 @@
 #brSpectate{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--chatH) + 80px + var(--safeB));z-index:45;display:none;align-items:center;gap:14px;padding:8px;border:1px solid #f5d98366;border-radius:12px;background:#1b211fee;color:#fff0bd;font-size:13px}#brSpectate button{border:1px solid #b8d9cf55;border-radius:8px;background:#263e39;color:#effff8;font-size:26px;width:38px;height:36px;cursor:pointer}
 @media(max-width:600px){#brRoster{left:8px;top:110px;width:148px;padding:6px;max-height:30vh}.br-player{font-size:10px;padding:6px;min-height:34px}.br-player small{font-size:9px}#brDoorNotice{font-size:15px;padding:12px 16px}#brSpectate{font-size:11px;gap:8px;white-space:nowrap}}
 </style>
-<script src="../../js/games/solo-ai.js?v=20261002-solo1"></script><script src="../../js/games/mobile-viewport.js?v=20261002-controls3"></script><link rel="stylesheet" href="../../js/games/mobile-portrait.css?v=20261002-controls3"><script defer src="../../js/core/game-context-menu.js?v=20261012-context-menu-v11"></script>
+<script src="../../js/games/solo-ai.js?v=20261218-skin1"></script><script src="../../js/games/mobile-viewport.js?v=20261002-controls3"></script><link rel="stylesheet" href="../../js/games/mobile-portrait.css?v=20261002-controls3"><script defer src="../../js/core/game-context-menu.js?v=20261012-context-menu-v11"></script>
 </head>
 <body>
   <div id="loading"><div class="box"><div class="spin"></div><div class="t">로딩 중…</div><div class="s" id="loadingSub">three.js 준비</div></div></div>
@@ -211,7 +211,7 @@
     <div class="rbtn" id="btnE"><span id="btnELabel">E</span><div class="meter" id="sprintMeter"></div><div class="meterEdge" id="sprintMeterEdge"></div></div>
   </div>
 
-<script src="layout.js?v=20261212-review3"></script>
+<script src="layout.js?v=20261218-compact1"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>
 with(window){
@@ -495,6 +495,35 @@ function hidePrompt(){ promptEl.style.display="none"; }
       o.start(t); o.stop(t+dur+0.02);
     }catch(e){}
   }
+  // ---------------- New synthesized SFX (no audio files) ----------------
+  // Carpet footsteps, fluorescent hum, key chime, door unlock, shelf crash, capture sting,
+  // monster stomps and a distance heartbeat. All generated with WebAudio at runtime.
+  const SFX=(()=>{
+    let noise=null,hum=null;
+    const ctx=()=>{ensureAudio();if(master.gain.value<0.5)master.gain.value=0.5;return audioCtx;};
+    const noiseBuf=()=>{const c=ctx();if(noise)return noise;noise=c.createBuffer(1,c.sampleRate*1.2|0,c.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return noise;};
+    function burst({vol=.3,dur=.12,freq=800,q=.8,type='lowpass',delay=0,pan=0}={}){try{const c=ctx(),t=c.currentTime+delay,s=c.createBufferSource();s.buffer=noiseBuf();s.playbackRate.value=.8+Math.random()*.4;const f=c.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;const g=c.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);let out=g;if(c.createStereoPanner){const p=c.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));g.connect(p);out=p;}s.connect(f);f.connect(g);out.connect(master);s.start(t,Math.random()*.8,dur+.05);}catch(_){}}
+    function tone({f=440,f2=0,vol=.2,dur=.2,type='sine',delay=0}={}){try{const c=ctx(),t=c.currentTime+delay,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.03);}catch(_){}}
+    return {
+      step(vol=.22,pan=0,wet=false){burst({vol,dur:wet?.16:.09,freq:wet?1600:420,q:wet?2:.7,pan});if(wet)burst({vol:vol*.5,dur:.12,freq:3000,type:'bandpass',q:3,delay:.03,pan});},
+      stomp(vol=.4,pan=0){tone({f:70,f2:38,vol,dur:.22,type:'sine'});burst({vol:vol*.6,dur:.16,freq:240,pan});},
+      key(){tone({f:988,vol:.18,dur:.16});tone({f:1319,vol:.16,dur:.22,delay:.07});tone({f:1976,vol:.08,dur:.3,delay:.13,type:'triangle'});},
+      unlock(){burst({vol:.4,dur:.08,freq:2200,type:'bandpass',q:4});tone({f:220,f2:110,vol:.25,dur:.18,type:'square',delay:.06});burst({vol:.3,dur:.25,freq:500,delay:.12});},
+      doorOpen(){tone({f:110,f2:70,vol:.25,dur:.9,type:'sawtooth'});burst({vol:.3,dur:.9,freq:350});tone({f:523,vol:.12,dur:.4,delay:.5});tone({f:784,vol:.12,dur:.6,delay:.65});},
+      crash(){burst({vol:.6,dur:.5,freq:900,q:.5});tone({f:90,f2:40,vol:.4,dur:.35});burst({vol:.25,dur:.3,freq:3000,type:'bandpass',q:2,delay:.08});},
+      caught(){tone({f:300,f2:90,vol:.3,dur:.5,type:'sawtooth'});tone({f:311,f2:95,vol:.2,dur:.5,type:'square'});burst({vol:.3,dur:.3,freq:700});},
+      ok(){tone({f:784,vol:.18,dur:.12});tone({f:1047,vol:.16,dur:.18,delay:.08});},
+      bad(){tone({f:196,vol:.18,dur:.16,type:'square'});tone({f:165,vol:.16,dur:.22,type:'square',delay:.1});},
+      seal(){tone({f:160,f2:80,vol:.3,dur:.6,type:'sawtooth'});burst({vol:.3,dur:.4,freq:400});},
+      whoosh(){burst({vol:.3,dur:.45,freq:1200,type:'bandpass',q:1.2});},
+      heartbeat(k){tone({f:60,f2:42,vol:.35*k,dur:.14});tone({f:55,f2:40,vol:.25*k,dur:.14,delay:.2});},
+      escape(){[523,659,784,1047].forEach((f,i)=>tone({f,vol:.15,dur:.3,delay:i*.09,type:'triangle'}));},
+      // Constant low fluorescent hum: the backrooms' signature sound.
+      humOn(){try{const c=ctx();if(hum)return;const g=c.createGain();g.gain.value=.035;const a=c.createOscillator(),b=c.createOscillator();a.type='sawtooth';a.frequency.value=60;b.type='sine';b.frequency.value=120;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=380;a.connect(f);b.connect(f);f.connect(g);g.connect(master);a.start();b.start();hum={g};}catch(_){}},
+    };
+  })();
+  addEventListener("pointerdown", ()=>SFX.humOn(), {passive:true,once:true});
+  addEventListener("keydown", ()=>SFX.humOn(), {passive:true,once:true});
   // monster sprint loop
   let mLoop=null, mLoopGain=null;
   function monsterSprintSfx(on){
@@ -688,12 +717,14 @@ function run3D(){
   const ceilMat=new THREE.MeshBasicMaterial({map:ceilingTex,color:0xb6b29f});
 
   const CELL = 3.2;
-  const WALL_H = 11.2;
-  const CEIL_Y = 11.2;
+  // Low office ceiling: the classic backrooms feel, and lights close enough to read the space.
+  const WALL_H = 6.0;
+  const CEIL_Y = 6.0;
   const GW = 115, GH = 115;
 
   setSub("맵 생성…");
-  const {grid,rooms}=BackroomsLayout.buildBackroomsLayout(window.__BR_MAP_SEED__);
+  const {grid,rooms,monster:mRoomCells}=BackroomsLayout.buildBackroomsLayout(window.__BR_MAP_SEED__);
+  const inMonsterRoom=(gx,gy)=>gx>=mRoomCells.x-1&&gx<=mRoomCells.x+mRoomCells.n&&gy>=mRoomCells.y-1&&gy<=mRoomCells.y+mRoomCells.n;
   // 실제 생성된 격자 서명. 멀티 테스트에서 seed뿐 아니라 맵 결과까지 같은지 검증한다.
   let mapGridHash=0x811c9dc5;
   for(let gy=0;gy<GH;gy++) for(let gx=0;gx<GW;gx++){
@@ -834,6 +865,35 @@ function collidesWalls(nx,nz,rad){
   }
 
   
+  // Ambient detail: a regular grid of ceiling light panels, wall vents and outlets, carpet
+  // stains and damp patches. Pure decoration (no collision, no server state), all instanced:
+  // a few draw calls for the whole map.
+  (function decorate(){
+    let s=(Number(window.__BR_MAP_SEED__)^0x9e3779b9)>>>0;const rnd=()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296);
+    const panels=[],vents=[],outlets=[],stains=[],damp=[];
+    for(let gy=2;gy<GH-2;gy++)for(let gx=2;gx<GW-2;gx++){
+      if(grid[gy][gx]!==0||inMonsterRoom(gx,gy))continue;
+      const w=cellToWorld(gx,gy);
+      if(gx%4===0&&gy%4===0)panels.push([w.x,w.z]);
+      if(rnd()<.035)stains.push([w.x+(rnd()-.5)*2,w.z+(rnd()-.5)*2,.6+rnd()*1.4,rnd()*Math.PI]);
+      if(rnd()<.008)damp.push([w.x,w.z,1.2+rnd()*1.6,rnd()*Math.PI]);
+      for(const [dx,dz,ry] of [[1,0,-Math.PI/2],[-1,0,Math.PI/2],[0,1,Math.PI],[0,-1,0]]){
+        if(grid[gy+dz]?.[gx+dx]!==1)continue;
+        const r=rnd(),px=w.x+dx*(CELL/2-.02),pz=w.z+dz*(CELL/2-.02);
+        if(r<.05)vents.push([px,WALL_H-1.1,pz,ry]);else if(r<.09)outlets.push([px,.38,pz,ry]);
+      }
+    }
+    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),sc=new THREE.Vector3();
+    function inst(geo,mat,list,fn){if(!list.length)return;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((it,i)=>{fn(it);m4.compose(v,q,sc);im.setMatrixAt(i,m4);});im.instanceMatrix.needsUpdate=true;im.frustumCulled=false;scene.add(im);}
+    // ceiling panels: lit diffuser with a dark frame
+    inst(new THREE.BoxGeometry(1.9,.06,1.1),new THREE.MeshBasicMaterial({color:0xfff6d8}),panels,([x,z])=>{v.set(x,CEIL_Y-.04,z);q.identity();sc.set(1,1,1);});
+    inst(new THREE.BoxGeometry(2.1,.05,1.3),new THREE.MeshBasicMaterial({color:0x5c5846}),panels,([x,z])=>{v.set(x,CEIL_Y-.015,z);q.identity();sc.set(1,1,1);});
+    inst(new THREE.BoxGeometry(1.1,.55,.05),new THREE.MeshBasicMaterial({color:0x4d4a3d}),vents,([x,y,z,ry])=>{v.set(x,y,z);q.setFromEuler(e.set(0,ry,0));sc.set(1,1,1);});
+    inst(new THREE.BoxGeometry(.16,.24,.03),new THREE.MeshBasicMaterial({color:0xe9e3cf}),outlets,([x,y,z,ry])=>{v.set(x,y,z);q.setFromEuler(e.set(0,ry,0));sc.set(1,1,1);});
+    const stainGeo=new THREE.CircleGeometry(.5,10);stainGeo.rotateX(-Math.PI/2);
+    inst(stainGeo,new THREE.MeshBasicMaterial({color:0x3e3626,transparent:true,opacity:.35,depthWrite:false}),stains,([x,z,r,ry])=>{v.set(x,.015,z);q.setFromEuler(e.set(0,ry,0));sc.set(r,1,r*.6);});
+    inst(stainGeo,new THREE.MeshBasicMaterial({color:0x2c3a3a,transparent:true,opacity:.42,depthWrite:false}),damp,([x,z,r,ry])=>{v.set(x,.018,z);q.setFromEuler(e.set(0,ry,0));sc.set(r,1,r*.8);});
+  })();
   // Room-number landmarks make callouts useful without revealing the exit or key.
   const labels=['HUB','POOL','PLAY','BALL','STORE','EAST','WEST','HALL','SECTOR','SERVICE','ARCHIVE'];
   for(let i=0;i<rooms.length;i++){
@@ -841,7 +901,7 @@ function collidesWalls(nx,nz,rad){
     g.fillStyle='#4b4838';g.fillRect(0,0,256,80);g.strokeStyle='#c3b483';g.lineWidth=4;g.strokeRect(3,3,250,74);g.fillStyle='#f0e1a7';g.font='bold 28px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(String(i).padStart(2,'0')+' / '+labels[i],128,40);
     const tex=new THREE.CanvasTexture(sign);tex.colorSpace=THREE.SRGBColorSpace;
     const mat=new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide});const c=cellToWorld(Math.floor(r.cx),Math.floor(r.cy));
-    const board=new THREE.Mesh(new THREE.PlaneGeometry(4.2,1.3),mat);board.position.set(c.x,4.3,c.z);scene.add(board);
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(4.2,1.3),mat);board.position.set(c.x,3.6,c.z);scene.add(board);
   }
   // Cage rebuilt as a real-bar structure (frame + bars + door + lock)
   function makeCage(){
@@ -1025,7 +1085,7 @@ function collidesWalls(nx,nz,rad){
     const n = Number(String(mathInput.value).trim());
     if(Number.isFinite(n) && Math.abs(n-currentMathAnswer) < 1e-9){
       cageEscapeSolved++;
-      beep(880,0.06,'sine',0.24);
+      SFX.ok();
       if(cageEscapeSolved>=cageEscapeNeed){
         cageEscapeSolved = 0;
         addChat("["+playerName+"]이 탈출했다!");
@@ -1036,7 +1096,7 @@ function collidesWalls(nx,nz,rad){
         showMathModal();
       }
     }else{
-      beep(180,0.08,'square',0.18);
+      SFX.bad();
       addChat("오답! 다시 시도하세요. ("+cageEscapeSolved+"/"+cageEscapeNeed+")");
       showMathModal();
     }
@@ -1304,7 +1364,7 @@ const countdownEl = $("countdown");
 
 let monsterReleaseLeft = 10.0; // seconds
 let monsterGate = null; // collider object for the temporary gate
-const monsterRoom = { cx: 0, cz: -(GH/2 - 7) * CELL, w: CELL*9, d: CELL*9, h: 3.2, wallT: 0.35, doorW: 2.0 };
+const monsterRoom = { cx: 0, cz: (BackroomsLayout.MONSTER_ROOM_Y + 4.5 - GH/2) * CELL, w: CELL*9, d: CELL*9, h: 3.2, wallT: 0.35, doorW: 2.0 };
 function buildMonsterRoom(){
   const g = new THREE.Group();
   const wallMat = new THREE.MeshStandardMaterial({color:0x343a46, roughness:0.95, metalness:0.05});
@@ -1390,7 +1450,7 @@ g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   const keys = [];
   const pickupCells=[],exitCells=[];
   for(let gy=3;gy<GH-3;gy++)for(let gx=3;gx<GW-3;gx++){
-    if(grid[gy][gx]!==0||gy<14||Math.hypot(gx-GW/2,gy-GH/2)<8)continue;
+    if(grid[gy][gx]!==0||inMonsterRoom(gx,gy)||Math.hypot(gx-GW/2,gy-GH/2)<8)continue;
     const dirs=[[1,0,Math.PI/2],[-1,0,-Math.PI/2],[0,1,0],[0,-1,Math.PI]];
     if(dirs.every(([dx,dy])=>grid[gy+dy][gx+dx]===0))pickupCells.push({gx,gy});
     for(const [dx,dy,rot] of dirs)if(grid[gy+dy][gx+dx]===1&&grid[gy-dy][gx-dx]===0)exitCells.push({gx,gy,rot});
@@ -2297,7 +2357,7 @@ function spawnShelfPillar(wx,wz, idx=0){
       if(rabbitGhost){ addChat('유령 상태에서는 열쇠를 들 수 없습니다.'); hidePrompt(); return; }
       scene.remove(k);
       keys.splice(keys.indexOf(k),1);
-      keyCount = 1; beep(660,0.06,'sine',0.35); $("pKey").textContent="🔑 "+keyCount; updateKeyIndicator();
+      keyCount = 1; SFX.key(); $("pKey").textContent="🔑 "+keyCount; updateKeyIndicator();
       addChat("["+playerName+"]가 열쇠를 먹었습니다.");
       hidePrompt(); return;
     }
@@ -2851,7 +2911,7 @@ function pushOutWalls(px,pz,rad){
           doorState.openT = 0;
           sealSprite.visible = true;
           updateSealSprite(10);
-          beep(180,0.12,'sawtooth',0.30);
+          SFX.seal();
           addChat('[싱글] 괴물이 탈출문을 10초간 봉인했다!');
         }
       }
@@ -2860,9 +2920,9 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
       vign.style.opacity=String(vignette*0.9);
       if(!rabbitGhost && !player.userData.trapped && !rabbitInCage && d<7.0){
         monster.userData.warnBeepAt = monster.userData.warnBeepAt || 0;
-        if(nowMs - monster.userData.warnBeepAt >= 420){
+        if(nowMs - monster.userData.warnBeepAt >= 380 + d*90){
           monster.userData.warnBeepAt = nowMs;
-          beep(180+brRandom()*30,0.03,"sine",0.045);
+          SFX.heartbeat(Math.max(.35, 1 - d/7));
         }
       }
       // Bookshelf stun + clear
@@ -2880,7 +2940,7 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
             s.userData.stunArmed = false;
             monster.userData.stunT = 1.0;
             if(monster.userData.stunRing){ monster.userData.stunRing.visible = true; }
-            beep(90,0.10,'square',0.22);
+            SFX.crash();
             addChat("[싱글] 괴물이 쓰러진 책장에 부딪혀 잠깐 기절했다!");
             return; // stunned immediately, skip catch this frame
           }
@@ -2933,6 +2993,25 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
   const _camPos  = new THREE.Vector3();
   const _camUp   = new THREE.Vector3();
 
+  // Footsteps of other players (heavy stomps for the hunter), panned and faded by distance,
+  // plus a heartbeat when the hunter is close to me as a rabbit.
+  const _sfxPos=new Map();let _beatAt=0;
+  function remoteSfx(dt){
+    const nowMs=performance.now(),me=player.position;let hunterD=Infinity;
+    const list=[...bridge.remotes];if(monster&&monsterAI&&playerRole!=='monster')list.push(['__ai',{obj:monster,role:'monster',ai:true}]);
+    for(const [sid,r] of list){
+      const o=r.obj;if(!o||!o.visible)continue;
+      const last=_sfxPos.get(sid)||{x:o.position.x,z:o.position.z,acc:0};
+      const moved=Math.hypot(o.position.x-last.x,o.position.z-last.z);last.x=o.position.x;last.z=o.position.z;
+      const d=Math.hypot(o.position.x-me.x,o.position.z-me.z),hunter=r.role==='monster';
+      if(hunter&&!r.ai)hunterD=Math.min(hunterD,d);
+      if(moved>0.002&&moved<2&&d<26){last.acc+=moved;const stride=hunter?2.2:1.5;if(last.acc>stride){last.acc=0;
+        const right=Math.cos(yaw),rz=-Math.sin(yaw),pan=((o.position.x-me.x)*right+(o.position.z-me.z)*rz)/Math.max(1,d);
+        const k=Math.max(0,1-d/26);if(hunter)SFX.stomp(.45*k,pan);else SFX.step(.16*k,pan,false);}}
+      _sfxPos.set(sid,last);
+    }
+    if(playerRole==='rabbit'&&!rabbitGhost&&hunterD<9&&nowMs>_beatAt){_beatAt=nowMs+380+hunterD*90;SFX.heartbeat(Math.max(.35,1-hunterD/9));}
+  }
   function updateCamera(dt){
     if(updateSpectatorCamera(dt))return;
     // Apply role-based camera profile (rabbit: narrower, monster: wider)
@@ -2972,22 +3051,24 @@ const v=Math.max(0, Math.min(1,(12-d)/10));
   }
   resizeMinimap();
 
+  // The minimap frames only the walkable area, so the compact map fills it.
+  const mmB=(()=>{let x0=GW,y0=GH,x1=0,y1=0;for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++)if(grid[gy][gx]===0){x0=Math.min(x0,gx);y0=Math.min(y0,gy);x1=Math.max(x1,gx);y1=Math.max(y1,gy);}return {x0,y0,w:x1-x0+1,h:y1-y0+1};})();
   function drawMinimap(){
     const w=mm.getBoundingClientRect().width, h=mm.getBoundingClientRect().height;
     mmCtx.clearRect(0,0,w,h);
     const pad=10;
-    const sc=Math.min((w-2*pad)/(GW*CELL),(h-2*pad)/(GH*CELL));
+    const sc=Math.min((w-2*pad)/(mmB.w*CELL),(h-2*pad)/(mmB.h*CELL));
     const cacheKey=w+':'+h+':'+mm.width+':'+mm.height;
     if(mmStaticKey!==cacheKey){mmStaticKey=cacheKey;mmStatic=document.createElement('canvas');mmStatic.width=mm.width;mmStatic.height=mm.height;
       const g=mmStatic.getContext('2d');g.scale(mm.width/Math.max(1,w),mm.height/Math.max(1,h));g.fillStyle='rgba(10,12,18,.75)';g.fillRect(0,0,w,h);
-      g.fillStyle='rgba(233,222,172,.25)';for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++)if(grid[gy][gx]===0)g.fillRect(pad+(gx*CELL)*sc,pad+(gy*CELL)*sc,CELL*sc+.25,CELL*sc+.25);
-      g.font='bold 9px sans-serif';g.textAlign='center';g.fillStyle='#e7d8a1';rooms.forEach((r,i)=>g.fillText(String(i).padStart(2,'0'),pad+r.cx*CELL*sc,pad+r.cy*CELL*sc+3));
+      g.fillStyle='rgba(233,222,172,.25)';for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++)if(grid[gy][gx]===0)g.fillRect(pad+((gx-mmB.x0)*CELL)*sc,pad+((gy-mmB.y0)*CELL)*sc,CELL*sc+.25,CELL*sc+.25);
+      g.font='bold 9px sans-serif';g.textAlign='center';g.fillStyle='#e7d8a1';rooms.forEach((r,i)=>g.fillText(String(i).padStart(2,'0'),pad+(r.cx-mmB.x0)*CELL*sc,pad+(r.cy-mmB.y0)*CELL*sc+3));
     }
     if(mmStatic)mmCtx.drawImage(mmStatic,0,0,w,h);
     function worldToMM(wx,wz){
       const gx=(wx/CELL + GW/2);
       const gy=(wz/CELL + GH/2);
-      return {x: pad+(gx*CELL)*sc, y: pad+(gy*CELL)*sc};
+      return {x: pad+((gx-mmB.x0)*CELL)*sc, y: pad+((gy-mmB.y0)*CELL)*sc};
     }
     const c=worldToMM(cage.position.x,cage.position.z);
     mmCtx.fillStyle="rgba(120,200,255,0.95)"; mmCtx.beginPath(); mmCtx.arc(c.x,c.y,4.2,0,Math.PI*2); mmCtx.fill();
@@ -3252,8 +3333,7 @@ if(monsterReleaseLeft>0 && !gameOver){
       stepAcc += dt * (sprint.active?1.6:1.0) * (isInPool(player.position.x,player.position.z)?0.55:1.0);
       if(stepAcc>0.38){
         stepAcc=0;
-        const f = isInPool(player.position.x,player.position.z)? 220 : 320;
-        beep(f+brRandom()*30, 0.035, "square", 0.12);
+        SFX.step(playerRole==='monster'?.3:.18, 0, isInPool(player.position.x,player.position.z));
       }
     }else{
       stepAcc = Math.max(0, stepAcc - dt*2.0);
@@ -3295,6 +3375,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     }catch(e){}
 
     updatePrompt();
+    remoteSfx(dt);
     updateCamera(dt);
     updateMonster(dt);
 
@@ -3736,7 +3817,7 @@ if(monsterReleaseLeft>0 && !gameOver){
   function openExitDoor(){
     if(doorProg<3)return;
     doorState.open=true;doorState.sealedUntil=0;sealSprite.visible=false;
-    if(!doorNoticeShown){doorNoticeShown=true;doorNotice.textContent='문이 열렸습니다! 문을 찾아 탈출하세요';doorNotice.classList.add('show');setTimeout(()=>doorNotice.classList.remove('show'),4200);beep(740,.1,'sine',.25);addChat('🚪 문이 열렸습니다! 모두 문을 찾아 탈출하세요.');}
+    if(!doorNoticeShown){doorNoticeShown=true;doorNotice.textContent='문이 열렸습니다! 문을 찾아 탈출하세요';doorNotice.classList.add('show');setTimeout(()=>doorNotice.classList.remove('show'),4200);SFX.doorOpen();addChat('🚪 문이 열렸습니다! 모두 문을 찾아 탈출하세요.');}
   }
   function acceptHumanUnlock(sid,m){
     if(!bridge.isHost||gameOver||doorProg>=3||sid.startsWith('ai-rabbit-')||exitUnlockSeen.has(m.id))return;
@@ -4040,7 +4121,7 @@ if(monsterReleaseLeft>0 && !gameOver){
     const previous=local?rabbitCaughtCount:Number(r?.state?.caught||0),count=Number(rec.count);
     if(count===0){if(local&&!rabbitGhost){rabbitCaughtCount=0;updateCaughtCloud();sendState(true);}if(r?.state&&!r.state.ghost)r.state.caught=0;return;}
     if(count<=previous||(local&&playerRole==='monster'))return;
-    captureEffect(target,Number(rec.x)||0,Number(rec.z)||0);
+    captureEffect(target,Number(rec.x)||0,Number(rec.z)||0);SFX.caught();
     const dropped=local?keyCount>0:!!r?.state?.hasKey;
     if(count===1){cage.userData.locked=true;cage.userData.doorOpen=0;cage.userData.autoCloseT=0;}
     if(local){rabbitCaughtCount=count;keyCount=0;q('pKey').textContent='🔑 0';updateKeyIndicator();updateCaughtCloud();syncUiState();
@@ -4228,6 +4309,16 @@ if(monsterReleaseLeft>0 && !gameOver){
     bridge.lastWorldReceivedAt = performance.now();
     if(w.serverObjectives){
       if(w.exitZone){doorG.position.x=Number(w.exitZone.x);doorG.position.z=Number(w.exitZone.z);doorG.rotation.y=Number(w.exitZone.rot)||0;exitShield.position.set(doorG.position.x,1.7,doorG.position.z);exitRing.position.set(doorG.position.x,.12,doorG.position.z);}
+      // Event sounds for server-run objectives (online play had none before).
+      const prevW=bridge._sfxWorld;
+      if(prevW){
+        if(w.keyHolder&&w.keyHolder!==prevW.keyHolder)(w.keyHolder===bridge.sid?SFX.key():SFX.ok());
+        if(Number(w.doorProg)>Number(prevW.doorProg)&&Number(w.doorProg)<3)SFX.unlock();
+        if((w.escaped||[]).length>(prevW.escaped||0))SFX.escape();
+        if((w.shelves||[]).length>(prevW.shelves||0))SFX.crash();
+        if(w.sealUsed&&!prevW.sealUsed)SFX.seal();
+      }
+      bridge._sfxWorld={keyHolder:w.keyHolder||'',doorProg:Number(w.doorProg)||0,escaped:(w.escaped||[]).length,shelves:(w.shelves||[]).length,sealUsed:!!w.sealUsed};
       keyCount=w.keyHolder===bridge.sid?1:0;updateKeyIndicator();q('pKey').textContent='🔑 '+keyCount;
       for(const [sid,r] of bridge.remotes)if(r.state)r.state.hasKey=w.keyHolder===sid;
     }

@@ -1,4 +1,4 @@
-import {buildBackroomsLayout,backroomsClearLine} from './backrooms-layout.mjs';
+import {buildBackroomsLayout,backroomsClearLine,MONSTER_ROOM_Y} from './backrooms-layout.mjs';
 import { Room } from "@colyseus/core";
 import { GameState, PlayerState } from "../state/GameState.js";
 
@@ -52,7 +52,7 @@ function buildBackroomsStartPayload(room){
     roles[String(monsterSid)] = {
       role: "monster",
       // Spawn in the dedicated north monster room, not near the central cage.
-      spawn: { x: 0, y: 0.05, z: -161.6, yaw: 0 },
+      spawn: { x: 0, y: 0.05, z: (MONSTER_ROOM_Y + 4.5 - 57.5) * 3.2 - 1.6, yaw: 0 },
     };
   }
   return {

@@ -1,4 +1,6 @@
 // Deterministic map shared by browser and authoritative catch checks. No runtime RNG or DOM.
+// Top row of the hunter's locked spawn room (9x9 cells). Clients place the room mesh from it.
+const MONSTER_ROOM_Y=20;
 function buildBackroomsLayout(seed){
   const GW=115,GH=115;let rng=Number(seed)>>>0;
   const random=()=>((rng=(Math.imul(rng,1664525)+1013904223)>>>0)/4294967296);
@@ -11,9 +13,11 @@ function buildBackroomsLayout(seed){
   const hubSize=14,hubX0=Math.floor(GW/2-hubSize/2),hubY0=Math.floor(GH/2-hubSize/2);
   const rooms=[{cx:GW/2,cy:GH/2,rx:hubX0,ry:hubY0,rw:hubSize,rh:hubSize,theme:'hub'}];
   carveRect(hubX0,hubY0,hubSize,hubSize);
-  const roomSlots=[[18,22],[43,25],[80,25],[100,22],[18,57],[99,57],[18,94],[43,90],[80,90],[100,94]];
+  // Compact town: the ten wings sit closer to the hub (factor .56) so corridors are short
+  // enough to break line of sight and actually escape, instead of 100 m straight halls.
+  const K=.56,C=GW/2,roomSlots=[[18,22],[43,25],[80,25],[100,22],[18,57],[99,57],[18,94],[43,90],[80,90],[100,94]].map(([x,y])=>[Math.round(C+(x-C)*K),Math.round(C+(y-C)*K)]);
   for(const [sx,sy] of roomSlots){
-    const rw=12+Math.floor(random()*5),rh=12+Math.floor(random()*5);
+    const rw=9+Math.floor(random()*4),rh=9+Math.floor(random()*4);
     const rx=Math.round(sx-rw/2+random()*4-2),ry=Math.round(sy-rh/2+random()*4-2);
     carveRect(rx,ry,rw,rh);rooms.push({cx:rx+rw/2,cy:ry+rh/2,rx,ry,rw,rh,theme:'plain'});
   }
@@ -37,13 +41,13 @@ function buildBackroomsLayout(seed){
   for(const [a,b] of [[1,2],[2,3],[3,4],[4,6],[6,10],[10,9],[9,8],[8,7],[7,5],[5,1],[0,8],[0,9]]){
     carveHall(rooms[a].cx,rooms[a].cy,rooms[b].cx,rooms[b].cy,random()<.5);
   }
-  const mCells=9,mRx=Math.floor(GW/2-mCells/2),mRy=3,mDoorX=Math.floor(GW/2),mDoorY=mRy+mCells-1;
+  const mCells=9,mRx=Math.floor(GW/2-mCells/2),mRy=MONSTER_ROOM_Y,mDoorX=Math.floor(GW/2),mDoorY=mRy+mCells-1;
   carveRect(mRx,mRy,mCells,mCells);carveHall(mDoorX,mDoorY,mDoorX,GH/2);
   const themePool = ["pool","play","ball","storage","plain","plain","plain","plain","plain","plain"];
   for(let i=1;i<rooms.length;i++){
     rooms[i].theme = themePool[(i-1) % themePool.length];
   }
-  return {grid,rooms};
+  return {grid,rooms,monster:{x:mRx,y:mRy,n:mCells}};
 }
 function backroomsClearLine(grid,a,b){
   const cell=3.2,gw=115,gh=115,dx=b.x-a.x,dz=b.z-a.z,steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.2));
@@ -53,4 +57,4 @@ function backroomsClearLine(grid,a,b){
   }
   return true;
 }
-export {buildBackroomsLayout,backroomsClearLine};
+export {buildBackroomsLayout,backroomsClearLine,MONSTER_ROOM_Y};

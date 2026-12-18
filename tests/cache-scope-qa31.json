@@ -1,8 +1,8 @@
 {
     "room.js":  {
                     "path":  "js/pages/room.js",
-                    "version":  "20261217-rules2",
-                    "sha256":  "072baa4df541c7352b440e6733c89e4dc374d194ee235e96e5355dd4aac68fae"
+                    "version":  "20261218-room1",
+                    "sha256":  "f65e1cf4ae93f63c407c8f3200bb16808775ad79ea7a2b2aa257eddf1c9dafb2"
                 },
     "game.js":  {
                     "path":  "games/soccer/game.js",
@@ -11,8 +11,8 @@
                 },
     "registry.js":  {
                         "path":  "js/games/registry.js",
-                        "version":  "20261218-ux3",
-                        "sha256":  "8d022fe097f433b72136d34b62bca64a5a9d1e8633a8f4056d9cf52d4675e42c"
+                        "version":  "20261218-room1",
+                        "sha256":  "6e1e24be3a57500c32486b3bba8ee92cc588989f4da96ae8df1ec928c0dbcc32"
                     },
     "lobby.js":  {
                      "path":  "js/pages/lobby.js",
@@ -21,8 +21,8 @@
                  },
     "games/starpaint/index.html":  {
                                        "path":  "games/starpaint/index.html",
-                                       "version":  "20261217-rules2",
-                                       "sha256":  "73d8d9820da77846e0eb91b1104bad38d96f79af54c2871ac3becca32820a157"
+                                       "version":  "20261218-skin1",
+                                       "sha256":  "7f4a9693287a402442144f631bfbf9a343c1d7dfdd7e7b25f27a4ec028466ed0"
                                    },
     "net.js":  {
                    "path":  "js/core/net.js",

@@ -7,7 +7,7 @@ import {SnakeTailEngine} from './authority/snaketail.mjs';
 import {createTogesterPuzzle,TG_LEVEL_COUNT} from './authority/togester.mjs';
 import {createMalrangEngine} from './authority/malrang-engine.mjs';
 import {AuthoritativeRoom,SERVER_MODES,AUTH_VERSION,nativeMeta} from './authority/room-runtime.mjs';
-import {buildBackroomsLayout,backroomsClearLine} from './backrooms-layout.mjs';
+import {buildBackroomsLayout,backroomsClearLine,MONSTER_ROOM_Y} from './backrooms-layout.mjs';
 import {createMalrang,malrangPublic,cleanMalrangInput} from "./malrang.mjs";
 import {ForbiddenRound} from './forbidden-round.mjs';
 import {DungeonRoomRuntime} from './dungeon/room-runtime.mjs';
@@ -102,7 +102,7 @@ function buildBackroomsStartPayload(rosterInput, seedInput, startedAtInput){
     roles[String(r.sid)]={role:'rabbit',seat:Number(r.seat??-1),spawn:{x:slot.x,y:0.05,z:slot.z,yaw:Math.PI}};
   });
   if(monsterSid){
-    roles[monsterSid]={role:'monster',seat:monsterSeat,spawn:{x:0,y:0.05,z:-161.6,yaw:0}};
+    roles[monsterSid]={role:'monster',seat:monsterSeat,spawn:{x:0,y:0.05,z:(MONSTER_ROOM_Y+4.5-57.5)*3.2-1.6,yaw:0}};
   }
   return {
     mode:'backrooms3d',layoutVersion:3,seed,startedAt,releaseAt:startedAt+10000,

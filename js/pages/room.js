@@ -1311,7 +1311,7 @@ function updatePreview(modeId){
 
     // Local practice owns its simulation. Do not relay practice game packets to the room server.
     if(coop.practice&&(fromMain||(!srcWin&&e.origin===location.origin&&d.gameId===activeGameId))&&localSoloModes.has(coop.meta?.id)){
-      if(d.type==='solo_quit'||/(_quit|_exit)$/.test(d.type||'')){
+      if(d.type==='solo_quit'||/(_quit|_exit|_exit_to_lobby)$/.test(d.type||'')){
         try{exitGameFullscreen();}catch(_){};return;
       }
       if(/(_over|_end)$/.test(d.type||'')){

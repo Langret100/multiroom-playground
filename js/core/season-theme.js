@@ -41,7 +41,7 @@ function attachSeasonMotion(theme){
 }
 attachSeasonMotion(id);
 
-if(id==='spring')return;
+if(id==='spring'){const s=document.createElement('style');s.id='season-theme-style';s.textContent='body:not(.in-game) .topbar .actions :is(.btn,.iconbtn){background:#fffdf6!important;color:#2f4a2a!important;border:1.5px solid #6aa35a!important;box-shadow:0 2px 0 #e58fab,0 3px 10px #2f4a2a22!important;font-weight:800;opacity:1}body:not(.in-game) .topbar .actions :is(.btn,.iconbtn):hover{background:#6aa35a!important;color:#fff!important}body:not(.in-game) .topbar .actions .roomNavIcon{color:#d9668c}body:not(.in-game) .topbar .actions :is(.btn,.iconbtn):hover .roomNavIcon{color:#fff}';document.head.append(s);return;}
 const themes={
  summer:{name:'여름',accent:'#168a9c',ink:'#183f49',paper:'#f2fcff',line:'#95ced4',radius:20,motif:'◌',tile:[1,0]},
  autumn:{name:'가을',accent:'#a76537',ink:'#49362b',paper:'#fff8ed',line:'#ddbc92',radius:13,motif:'❧',tile:[2,0]},
@@ -80,7 +80,14 @@ body[data-season=seollal]:not(.in-game) :is(.panel,.modal),body[data-season=chus
 body[data-season=winter]:not(.in-game) :is(.panel,.modal){border-top-color:#fff!important;}
 body[data-season][data-season=christmas]:not(.in-game) :is(.btn.primary,button.primary){background-color:#a82735!important;border-color:#bc3941!important;}
 body[data-season][data-season=christmas]:not(.in-game) .topbar{background-color:#17452dd9!important;color:white!important;}
-body[data-season][data-season=christmas]:not(.in-game) .topbar .iconbtn{background:#fff8!important;border-color:#fff8!important;}
+${selector} .topbar .actions :is(.btn,.iconbtn){background:${t.paper}!important;color:${t.ink}!important;border:1.5px solid ${t.accent}!important;box-shadow:0 2px 0 ${t.accent}55,0 3px 10px ${t.ink}22!important;font-weight:800;opacity:1;}
+${selector} .topbar .actions :is(.btn,.iconbtn):hover{background:${t.accent}!important;color:#fff!important;}
+${selector} .topbar .actions .roomNavIcon{color:${t.accent};}
+${selector} .topbar .actions :is(.btn,.iconbtn):hover .roomNavIcon{color:#fff;}
+body[data-season][data-season=christmas]:not(.in-game) .topbar .actions :is(.btn,.iconbtn){background:#fffaf0!important;color:#17452d!important;border-color:#c9a24a!important;box-shadow:0 2px 0 #a82735,0 3px 10px #0005!important;}
+body[data-season][data-season=christmas]:not(.in-game) .topbar .actions .roomNavIcon{color:#a82735;}
+body[data-season][data-season=halloween]:not(.in-game) .topbar .actions :is(.btn,.iconbtn){background:#30251e!important;color:#ffe3c2!important;border-color:#d96d1a!important;box-shadow:0 2px 0 #8a3e0a,0 3px 10px #0004!important;}
+body[data-season][data-season=halloween]:not(.in-game) .topbar .actions .roomNavIcon{color:#f49e48;}
 body[data-season][data-season=halloween]:not(.in-game) :is(.panelHeader,.lobbySectionHead,.modalHeader){background-color:#30251edf!important;color:#fff1dc!important;}
 body[data-season][data-season=halloween]:not(.in-game) :is(.panelHeader h2,.lobbySectionHead h1,.lobbySectionHead p,.modalHeader){color:#fff1dc!important;}
 body[data-season][data-season=halloween]:not(.in-game) .btn.primary{background:#d96d1a!important;color:#21170d!important;border-color:#f49e48!important;}

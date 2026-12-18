@@ -14,7 +14,7 @@
     },
     {
       id:'starpaint', name:'스타페인트', category:'액션 · 점령', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/starpaint/index.html?v=20261217-rules2', cardImage:'assets/images/game_cards/starpaint.webp',
+      embedPath:'games/starpaint/index.html?v=20261218-skin1', cardImage:'assets/images/game_cards/starpaint.webp',
       lobbyDesc:'최대 8명이 말랑한 별빛 블록을 뛰어다니며 자기 색으로 칠하고 아이템으로 상대를 밀쳐내는 점령전.',
       descLines:['3개의 60초 라운드 동안 더 많은 블록을 자기 색으로 칠하세요.','1~4인은 기본 맵, 5~8인은 확장 맵에서 시작하며 10초마다 인원수에 맞춰 아이템이 보급됩니다.','아이템으로 상대를 밀치거나 바닥을 부수세요. 빙결 아이템은 X를 짧게 누르면 바로 앞에 던집니다. 3라운드에는 보스가 등장합니다.'],
       pcHint:'PC: ←→ 이동 · Z 점프 · X 액션 · 폭탄/로켓/대포는 X 길게 조준(↑↓ 각도) · C 아이템 교체',
@@ -93,7 +93,7 @@
     },
     {
       id:'backrooms3d', name:'백룸3d', category:'공포 · 탐험', type:'coop', badgeClass:'coop', maxClients:8,
-      embedPath:'games/backrooms3d/embed.html?v=20261217-rules2', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
+      embedPath:'games/backrooms3d/embed.html?v=20261218-br1', cardImage:'assets/images/game_cards/backrooms3d.webp?v=20260831-cards7',
       lobbyDesc:'미로를 탐색해 열쇠를 모으고 잠금을 풀어 탈출하는 3D 협동 공포 게임.',
       descLines:['토끼는 열쇠를 모아 탈출문의 잠금 3개를 풀고 탈출하세요.','2명 이상이면 무작위 1명이 괴물! 12시 방향 방에 갇혔다가 10초 후 출발합니다.'],
       pcHint:'PC: WASD 이동 · Shift 질주 · E 상호작용 · Enter 채팅',
@@ -142,7 +142,7 @@
       mobileControls:[['왼쪽 조이스틱','이동'],['Z · 설치 버튼','슬라임 설치'],['X · 밀기 버튼','자기 슬라임 밀기'],['제거 포션 버튼','갇힘/기절 중 사용 · 최대 1개']]
     },
 {"id": "dungeonwarden", "name": "던전 아레나", "category": "액션 · 던전", "type": "coop", "badgeClass": "coop", "maxClients": 8, "embedPath": "games/dungeonwarden/index.html?gameId=dungeonwarden&v=20261216-qa25", "cardImage": "assets/images/game_cards/dungeonwarden.webp?v=20261005", "lobbyDesc": "최대 8인 던전 액션. 방 안에서 아레나 생존전 또는 방장이 마스터가 되는 던전 모드를 선택하세요.", "descLines": ["방 안에서 아레나 모드 또는 던전 모드를 선택합니다.", "아레나 개인전/팀전: 시작 위치를 고르고 용암을 피해 생존합니다.", "던전: 방장은 던전마스터, 나머지는 모험가입니다. 장비를 모아 던전을 공략하세요."], "pcHint": "WASD 이동 · Shift 질주 · 클릭/Space 공격 · Q 특수 · E 줍기/상자 · I 장비 · M 지도", "mobileHint": "왼쪽 조이스틱 이동 · 오른쪽 공격/특수/상호작용 버튼", "pcControls": [["WASD", "이동"], ["SHIFT", "질주"], ["CLICK / SPACE", "일반 공격"], ["Q", "특수 공격"], ["E", "줍기 / 상자"], ["I / TAB", "장비"], ["M", "지도"]], "mobileControls": [["조이스틱", "이동"], ["공격", "일반 공격"], ["특수", "무기 고유 공격"], ["상호작용", "줍기 / 상자"]]},
-{ id:'mathfront',name:'매스프론트',category:'3D FPS · 거점 점령',type:'coop',badgeClass:'coop',maxClients:8,embedPath:'games/mathfront/index.html?v=20261218-ux3',cardImage:'games/mathfront/assets/card.webp',lobbyDesc:'최대 4 VS 4 · 3분 사막 시가전 FPS. 처치 1점 · 거점 점령 5점, 50점 선득점 승리. 퇴장한 자리는 AI가 이어받습니다. 플레이어는 구구단 문제로, AI는 거점 접촉으로 A·B·C를 점령합니다.',descLines:['2·4·6·8인 팀전 · 싱글 AI 훈련','반동 패턴 · 멈춰 쏘기 정확도 · Shift 달리기 · 달리며 Ctrl 슬라이드'],pcHint:'WASD 이동 · Shift 달리기 · Ctrl 앉기/슬라이드 · 좌클릭 사격 · 우클릭 조준 · R 재장전 · E 보급 · G 투척 · 1~4 문제 답',mobileHint:'왼쪽 스틱 이동 · 오른쪽 드래그 시점 · FIRE 누른 채 끌면 조준 이동',pcControls:[['WASD','이동'],['SHIFT','걷기'],['좌클릭','사격'],['우클릭','조준'],['R','재장전'],['E','보급 무기'],['G / T','투척 / 종류'],['1~4','문제 답']],mobileControls:[['스틱','이동'],['드래그','시점'],['FIRE','사격'],['조준·점프·앉기','버튼']]}
+{ id:'mathfront',name:'매스프론트',category:'3D FPS · 거점 점령',type:'coop',badgeClass:'coop',maxClients:8,embedPath:'games/mathfront/index.html?v=20261218-ux3',cardImage:'games/mathfront/assets/card.webp',lobbyDesc:'최대 4 VS 4 · 3분 사막 시가전 FPS. 처치 1점 · 거점 점령 5점, 50점 선취 또는 3분 뒤 점수가 높은 팀 승리. 거점(A·B·C) 안에 들어가면 구구단 문제가 뜨고, 맞히면 점령합니다. 퇴장한 자리는 AI가 이어받습니다.',descLines:['거점(A·B·C)에 들어가 구구단 정답 → 점령 +5점 · 처치 +1점 · 50점 선취 승리','쓰러지면 30초 뒤 기지·아군 거점에서 부활, F로 문제를 풀면 즉시 부활','멈춰 쏘면 정확, 달리면 탄이 퍼짐 · 보급 상자(E)로 MP9·NOVA·AWP·RPG 교체'],pcHint:'게임 화면을 한 번 클릭하면 마우스 조준이 켜집니다 · Esc로 해제',mobileHint:'왼쪽 스틱 이동 · 오른쪽 화면 드래그로 시점 · FIRE를 누른 채 끌면 쏘면서 조준',pcControls:[['WASD','이동'],['SHIFT','달리기'],['CTRL / C','앉기 · 달리며 누르면 슬라이드'],['SPACE','점프'],['좌클릭','사격'],['우클릭 / Q','조준 (Q는 켜고 끄기)'],['R','재장전'],['E','보급 무기 줍기'],['G / T','수류탄 던지기 / 종류 바꾸기'],['1~4','문제 답 · 사망 시 부활 위치'],['F','문제 풀고 즉시 부활'],['TAB','점수판']],mobileControls:[['왼쪽 스틱','이동'],['오른쪽 드래그','시점'],['FIRE','사격'],['조준','조준 켜기/끄기'],['점프 · 앉기','점프 / 앉기'],['장전 · 수류탄 · 획득','재장전 / 투척 / 보급']]}
   ];
 
   function gameById(id){ return GAME_REGISTRY.find(g => g.id === (id==='math-explorer'?'mathexplorer':id)) || null; }
