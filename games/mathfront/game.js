@@ -131,7 +131,7 @@ function handle(m) {
     case 'kill': return onKill(m, t);
     case 'quiz': { if (m.quiz) showQuiz(m.quiz); return; }
     case 'quiz_result': { if (!m.accepted) { toast('오답 · 부활 대기는 계속됩니다'); hideQuiz(); } return; }
-    case 'capture_result': { captureWait = null; toast(m.accepted ? m.flag + ' 거점 점령!' : '점령 실패 · 거점 안에서 정답을 골라야 합니다'); return; }
+    case 'capture_result': { captureWait = null; if (m.accepted) popup('+5', m.flag + ' 거점 점령'); else toast('점령 실패 · 거점 안에서 정답을 골라야 합니다', '#ff8a7a'); return; }
     case 'captured': { st.flags[m.flag] = m.team; toast(m.flag + ' 거점 ' + (m.team === me.team ? '아군' : '적군') + ' 점령', m.team === me.team ? '#8fd0ff' : '#ff8a7a'); play('pin', {rate: m.team === me.team ? 1.4 : .8, vol: .7}); updateTop(); return; }
     case 'respawn_result': { if (m.target === st.mySid && m.accepted && m.lifeSeq > me.lifeSeq) respawnLocal(m.point, m.lifeSeq, m.spawnRemaining); return; }
     case 'position_sync': { if (m.lifeSeq === me.lifeSeq && m.point && (m.stateSeq == null || m.stateSeq === st.stateSeq)) { me.x = m.point.x; me.y = m.point.y; me.z = m.point.z; me.vx = me.vy = me.vz = 0; } return; }
@@ -141,7 +141,7 @@ function handle(m) {
       if (m.target === st.mySid) { if (m.accepted && me.alive) { equip(m.weapon); toast(W[m.weapon].name + ' 획득'); } else toast('다른 플레이어가 먼저 가져갔습니다'); }
       return;
     }
-    case 'heal': { if (m.target === st.mySid) { play('pin', {rate: 1.8, vol: .5}); toast('+35 체력', '#7dff9a'); } return; }
+    case 'heal': { if (m.target === st.mySid) { play('pin', {rate: 1.8, vol: .5}); popup('+35', '체력 회복'); } return; }
     case 'grenade': { nades.push({x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, type: m.type, owner: m.from, t: 0, id: m.id}); if (m.from !== st.mySid) play('pin', {x: m.x, z: m.z, vol: .6, range: 30}); return; }
     case 'fx': return onFx(m);
     case 'peer_left': { const a = actors.get(m.sid); if (a) toast(a.nick + ' 연결 끊김 · AI가 대신합니다'); return; }
@@ -198,11 +198,16 @@ function onKill(m, t) {
   kd(m.target).d++;
   addFeed(m);
   const a = actors.get(m.target); if (a) { a.alive = false; a.hp = 0; }
-  if (m.target === st.mySid) { me.streak = 0; die(m.killerNick || '', t); }
+  if (m.target === st.mySid) {
+    me.streak = 0; die(m.killerNick || '', t);
+    const killer = actors.get(m.killer), wname = m.weapon === 'grenade' ? '수류탄' : m.weapon != null && W[m.weapon] ? W[m.weapon].name : '';
+    $('deathInfo').textContent = killer && m.killer !== st.mySid ? [wname, m.head ? '헤드샷' : '', killer.alive ? '상대 체력 ' + Math.max(0, Math.ceil(killer.hp)) + ' 남음' : ''].filter(Boolean).join(' · ') : (m.killer === st.mySid ? '자폭' : '');
+  }
   if (m.killer === st.mySid && m.target !== st.mySid) {
     me.streak = t - me.streakAt < 4500 ? me.streak + 1 : 1; me.streakAt = t;
     const multi = ['', '', '더블 킬', '트리플 킬', '쿼드라 킬', '에이스'][Math.min(5, me.streak)];
-    toast((multi ? multi + ' · ' : '') + (m.head ? '헤드샷 처치 +1' : '처치 +1'), m.head ? '#ff6b5a' : '#ffd36b');
+    popup('+1', (m.head ? '헤드샷 · ' : '') + (actors.get(m.target)?.nick || '적') + ' 처치', m.head ? 'head' : '');
+    if (multi) toast(multi, '#ffd25a');
     play('hit', {vol: 1, rate: m.head ? .62 : .75, jitter: 0}); me.fov *= .985;
   }
 }
@@ -529,8 +534,20 @@ const hud = {hpN: $('hpN'), hpI: $('hpI'), hp: $('hp'), ammoN: $('ammoN'), ammoM
 const xl = hud.cross.querySelector('.l'), xr = hud.cross.querySelector('.r'), xt = hud.cross.querySelector('.t'), xb = hud.cross.querySelector('.b'), xd = hud.cross.querySelector('.d');
 let lastHud = '';
 function updateTop() {
-  hud.sB.textContent = st.scores.blue; hud.sR.textContent = st.scores.red;
-  for (const f of ['A', 'B', 'C']) { const el = $('f' + f); el.className = st.flags[f] === 'neutral' ? '' : st.flags[f]; }
+  const sb = st.scores.blue, sr = st.scores.red;
+  hud.sB.textContent = sb; hud.sR.textContent = sr;
+  $('pBlue').style.width = Math.min(100, sb / 50 * 100) + '%'; $('pRed').style.width = Math.min(100, sr / 50 * 100) + '%';
+  const zone = me.alive ? flagZone() : null;
+  for (const f of ['A', 'B', 'C']) { const el = $('f' + f); el.className = (st.flags[f] === 'neutral' ? '' : st.flags[f]) + (zone === f ? ' here' : ''); }
+  // Match point: announce once per team when it gets within one capture of the win.
+  const mp = Math.max(sb, sr) >= 45; $('matchpt').classList.toggle('on', mp);
+  for (const [team, s] of [['blue', sb], ['red', sr]]) if (s >= 45 && st.live && !st.matchPoint?.[team]) { (st.matchPoint ||= {})[team] = true; toast(team === me.team ? '매치 포인트 · 한 번만 더!' : '적 매치 포인트 · 막아야 합니다', team === me.team ? '#ffd25a' : '#ff8a7a'); }
+}
+// Small score popups under the crosshair (+1 처치, +5 점령 ...), newest on top, at most 4.
+function popup(points, text, cls) {
+  const box = $('pops'), d = document.createElement('div'); if (cls) d.className = cls;
+  const b = document.createElement('b'); b.textContent = points; d.append(b, text);
+  box.prepend(d); while (box.children.length > 4) box.lastChild.remove(); setTimeout(() => d.remove(), 1700);
 }
 function updateAmmo() {
   const w = W[me.weaponId];
@@ -563,7 +580,12 @@ function hudFrame(t, dt) {
   if (sig !== lastHud) { lastHud = sig; hud.hpN.textContent = Math.max(0, Math.ceil(me.hp)); hud.hpI.style.width = Math.max(0, me.hp) + '%'; hud.hp.classList.toggle('low', me.hp <= 30); updateAmmo(); }
   hud.reloadI.style.width = me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) * 100 + '%' : '0';
   const remain = st.mode === 'solo' ? Math.max(0, st.engine.start + Lib.MATCH_MS - st.clock) : Math.max(0, st.endsAt - t), s = Math.ceil(remain / 1000), label = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  if (hud.clock.textContent !== label) hud.clock.textContent = label;
+  if (hud.clock.textContent !== label) {
+    hud.clock.textContent = label; hud.clock.classList.toggle('warn', s <= 30);
+    if ((s === 60 || s === 30) && st.timeCall !== s) { st.timeCall = s; toast(s + '초 남음 · ' + (st.scores.blue === st.scores.red ? '동점' : (st.scores.blue > st.scores.red) === (me.team === 'blue') ? '앞서는 중' : '뒤지는 중'), s === 30 ? '#ff8a7a' : '#fff'); }
+  }
+  $('ammo').classList.toggle('low', me.ammo <= Math.ceil(w.mag * .25));
+  $('shield').classList.toggle('on', me.alive && me.protectUntil > t);
   // Dynamic crosshair: gap follows the real bullet spread.
   const px = Math.tan(spread(w, t)) / Math.tan(me.fov / 2) * innerHeight / 2, gap = 4 + px * .9;
   const scopeView = !!(w.scope && me.ads && me.adsT > .8); document.body.classList.toggle('scoped', scopeView);
@@ -577,6 +599,7 @@ function hudFrame(t, dt) {
     const ci = nearestCrate(); if (ci >= 0) prompt = (touch.active ? '획득' : 'E') + ' · ' + W[st.crates[ci].weapon].name + ' 보급';
     const z = flagZone(); if (z && st.flags[z] !== me.team && !quiz) prompt = z + ' 거점 · 문제를 기다리는 중';
     if (me.reloadUntil) prompt = '재장전 중';
+    else if (me.ammo === 0) prompt = touch.active ? '장전 버튼으로 재장전' : 'R 재장전';
   }
   if (hud.prompt.textContent !== prompt) { hud.prompt.textContent = prompt; hud.prompt.style.opacity = prompt ? 1 : 0; }
   hud.flash.style.opacity = clamp(me.flash, 0, 1);
@@ -654,7 +677,7 @@ function showResult(r) {
 const BOT_NAMES = ['알파', '브라보', '찰리', '델타', '에코', '폭스', '골프', '호텔'];
 function resetMatch() {
   actors.clear(); st.kd.clear(); st.spotted.clear(); tracers.length = particles.length = nades.length = rockets.length = smokes.length = 0;
-  Object.assign(st, {flags: {A: 'neutral', B: 'neutral', C: 'neutral'}, scores: {blue: 0, red: 0}, over: false, stateSeq: 0, shotSeq: 0, crates: [], heals: []});
+  Object.assign(st, {flags: {A: 'neutral', B: 'neutral', C: 'neutral'}, scores: {blue: 0, red: 0}, over: false, matchPoint: null, timeCall: 0, stateSeq: 0, shotSeq: 0, crates: [], heals: []});
   me.lifeSeq = -1; me.alive = false; quiz = null;
 }
 function startSolo() {
