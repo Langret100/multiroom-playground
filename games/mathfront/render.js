@@ -349,7 +349,8 @@ function createRenderer(canvas) {
   const cloth = (() => { const mb = new MeshBuilder(), w = [255, 255, 255, 255]; for (let i = 0; i < 6; i++) { const x0 = i / 6 * 1.6, x1 = (i + 1) / 6 * 1.6; mb.quad([x0, 0, 0], [x1, 0, 0], [x1, 1, 0], [x0, 1, 0], [0, 0, 1], [w, w, w, w], [0, 0, 1, 0, 1, 1, 0, 1]); } return propMesh(mb); })();
 
   // ---------------- soldier
-  const VM_SCALE = .42;
+  const VM_RIFLE_LEN = .62;
+  R.vmInfo = k => (S && S.vm && (S.vm.info[k] || S.vm.info.rifle)) || {top: .07, muzzle: .62};
   let S = null; const skinCpu = gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 150;
   R.cpuSkinning = skinCpu;
   R.loadSoldier = function (buf) {
@@ -388,9 +389,24 @@ function createRenderer(canvas) {
     // basis: model -> gun frame (x=right, y=up, z=-D)
     const B = M.ident(); B[0] = Rt[0]; B[4] = Rt[1]; B[8] = Rt[2]; B[1] = U[0]; B[5] = U[1]; B[9] = U[2]; B[2] = -D[0]; B[6] = -D[1]; B[10] = -D[2];
     const tB = M.ident(); tB[12] = -hand[0]; tB[13] = -hand[1]; tB[14] = -hand[2];
-    S.vm = {W, basis: M.mul(M.ident(), B, tB), bones: bonesFrom(W, new Float32Array(J * 12)), muzzle: far * VM_SCALE, gunFrame: {}};
+    // First-person size is fixed in view space, whatever units the model was authored in:
+    // the rifle reaches VM_RIFLE_LEN from the grip to the muzzle.
+    const scale = VM_RIFLE_LEN / (far || 1);
+    S.vm = {W, basis: M.mul(M.ident(), B, tB), bones: bonesFrom(W, new Float32Array(J * 12)), scale, muzzle: far * scale, gunFrame: {}, info: {}};
     // Gun-only frames centred on the grip for pickups lying on crates.
     for (const k of Object.keys(S.weapons)) S.vm.gunFrame[k] = M.mul(M.ident(), S.vm.basis, W.subarray(wj * 16, wj * 16 + 16));
+    // Per-weapon extents in the gun frame (x right, y up, z forward = -z), scaled to view space.
+    // `top` is the highest point of the sight line, used to put the sights on the screen centre when aiming.
+    for (const [k, w] of Object.entries(S.weapons)) {
+      const Wk = W.subarray(w.joint * 16, w.joint * 16 + 16), p = w.pos; let top = -1e9, front = 0;
+      for (let i = 0; i < p.length; i += 3) {
+        const x = p[i], y = p[i + 1], z = p[i + 2];
+        const q = [Wk[0] * x + Wk[4] * y + Wk[8] * z + Wk[12] - hand[0], Wk[1] * x + Wk[5] * y + Wk[9] * z + Wk[13] - hand[1], Wk[2] * x + Wk[6] * y + Wk[10] * z + Wk[14] - hand[2]];
+        const gy = q[0] * U[0] + q[1] * U[1] + q[2] * U[2], gz = q[0] * D[0] + q[1] * D[1] + q[2] * D[2];
+        if (gy > top) top = gy; if (gz > front) front = gz;
+      }
+      S.vm.info[k] = {top: Math.min(.12, Math.max(.015, top * scale)), muzzle: Math.max(.2, front * scale)};
+    }
     R.muzzleDistance = S.vm.muzzle;
   };
   const fkTmp = M.ident();
@@ -588,7 +604,7 @@ function createRenderer(canvas) {
       const local = M.ident(); M.model(local, vm.x, vm.y, vm.z, vm.yaw || 0);
       if (vm.pitch) M.mul(local, local, M.aroundPoint(M.ident(), [1, 0, 0], vm.pitch, [0, 0, 0]));
       if (vm.roll) M.mul(local, local, M.aroundPoint(M.ident(), [0, 0, 1], vm.roll, [0, 0, 0]));
-      const sc = M.ident(); sc[0] = sc[5] = sc[10] = VM_SCALE;
+      const sc = M.ident(); sc[0] = sc[5] = sc[10] = S.vm.scale;
       const m1 = M.mul(M.ident(), camW, local), m2 = M.mul(M.ident(), m1, sc), vmModel = M.mul(M.ident(), m2, S.vm.basis);
       const vpm = M.mul(M.ident(), vP, V);
       // First person shows the weapon only (no arms).
@@ -597,7 +613,7 @@ function createRenderer(canvas) {
       M.mul(mtmp, vmModel, S.vm.W.subarray(w.joint * 16, w.joint * 16 + 16)); drawWeaponMesh(P.prop, w, mtmp);
       // muzzle flash in viewmodel space
       if (vm.flash > 0) {
-        const mz = [0, .015, -S.vm.muzzle - .03];
+        const vi = R.vmInfo(vm.weapon), mz = [0, vi.top * .45, -vi.muzzle - .03];
         const px = m1[0] * mz[0] + m1[4] * mz[1] + m1[8] * mz[2] + m1[12], py = m1[1] * mz[0] + m1[5] * mz[1] + m1[9] * mz[2] + m1[13], pz = m1[2] * mz[0] + m1[6] * mz[1] + m1[10] * mz[2] + m1[14];
         const saveVP = VP.slice(); VP.set(vpm);
         const s = vm.flash * (.75 + Math.random() * .45);

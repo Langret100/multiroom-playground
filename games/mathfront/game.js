@@ -413,6 +413,7 @@ function lookBy(dx, dy) {
 document.addEventListener('mousemove', e => { if (locked && st.live) lookBy(e.movementX || 0, e.movementY || 0); });
 canvas.addEventListener('mousedown', e => {
   if (!st.live) return;
+  initAudio();
   if (!locked && !touch.active) { lockPointer(); return; }
   if (e.button === 0) triggerHeld = true; if (e.button === 2) adsHeld = true;
 });
@@ -424,7 +425,9 @@ function lockPointer() {
 }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas; document.body.classList.toggle('locked', locked);
-  if (!locked && st.live && !st.over && !touch.active) { triggerHeld = adsHeld = false; showPause(); }
+  if (locked) setClickHint(false);
+  // Online matches keep running: a light hint instead of a full-screen menu over the fight.
+  if (!locked && st.live && !st.over && !touch.active) { triggerHeld = adsHeld = false; if (st.mode === 'online') setClickHint(true); else showPause(); }
 });
 document.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); document.body.classList.add('board'); renderBoard(); return; }
@@ -564,9 +567,10 @@ function hudFrame(t, dt) {
   // Dynamic crosshair: gap follows the real bullet spread.
   const px = Math.tan(spread(w, t)) / Math.tan(me.fov / 2) * innerHeight / 2, gap = 4 + px * .9;
   const scopeView = !!(w.scope && me.ads && me.adsT > .8); document.body.classList.toggle('scoped', scopeView);
-  const sniperHip = !!(w.scope && !me.ads);
-  for (const [el, x, y] of [[xl, -gap - 9, 0], [xr, gap, 0], [xt, 0, -gap - 9], [xb, 0, gap]]) { el.style.transform = `translate(${x}px,${y - (el === xl || el === xr ? 0 : 0)}px)`; el.style.display = sniperHip ? 'none' : ''; }
-  xd.style.display = sniperHip || w.pellets ? '' : 'none';
+  // Sniper at the hip: dot only. Aiming down iron sights: the sights are the crosshair, keep a dot.
+  const sniperHip = !!(w.scope && !me.ads), sights = !w.scope && me.adsT > .6, linesOff = sniperHip || sights;
+  for (const [el, x, y] of [[xl, -gap - 9, 0], [xr, gap, 0], [xt, 0, -gap - 9], [xb, 0, gap]]) { el.style.transform = `translate(${x}px,${y}px)`; el.style.display = linesOff ? 'none' : ''; }
+  xd.style.display = linesOff || w.pellets ? '' : 'none';
   // prompts
   let prompt = '';
   if (me.alive) {
@@ -612,6 +616,15 @@ function showOverlay(title, text, button, enabled = true) {
   overlay.classList.remove('hidden'); document.body.classList.remove('board');
 }
 function showPause() { if (st.mode === 'solo') st.paused = true; showOverlay('일시정지', st.mode === 'solo' ? '연습 경기가 멈췄습니다.' : '온라인 경기는 계속 진행 중입니다. 빨리 돌아가세요!', '계속하기'); }
+// Room matches start the moment the host presses start: no extra menu. The browser only
+// allows mouse capture after a click inside the game, so the first click captures the mouse.
+function beginLive() {
+  if (!assetsReady || st.live || st.over || disposed) return;
+  initAudio();
+  overlay.classList.add('hidden'); st.paused = false; st.live = true; document.body.classList.add('playing'); $('hud').classList.remove('hidden');
+  setClickHint(!touch.active && !locked);
+}
+function setClickHint(on) { $('clickHint').classList.toggle('hidden', !on); }
 goBtn.onclick = () => {
   initAudio();
   if (st.over) { if (!embedded) location.reload(); return; }
@@ -686,7 +699,7 @@ window.addEventListener('message', e => {
     if (st.mode === 'online' && st.startId === startId) { if (Number.isFinite(Number(q.remainingMs))) st.endsAt = now() + Number(q.remainingMs); parent.postMessage({type: 'mf_ack', gameId: 'mathfront'}, '*'); return; }
     clearTimeout(readyTimer); st.startId = startId; startOnline(q);
     parent.postMessage({type: 'mf_ack', gameId: 'mathfront'}, '*');
-    showOverlay('MATHFRONT · ' + (me.team === 'blue' ? 'BLUE' : 'RED') + ' 팀', q.roster.length / 2 + ' 대 ' + q.roster.length / 2 + ' 팀전 · 퇴장한 자리는 AI가 이어받습니다.', assetsReady ? '클릭하여 전투 시작' : '불러오는 중…', assetsReady);
+    if (assetsReady) beginLive(); else showOverlay('MATHFRONT · ' + (me.team === 'blue' ? 'BLUE' : 'RED') + ' 팀', '경기 준비 중…', '불러오는 중…', false);
     return;
   }
   if (d.type === 'mf_msg') { const m = d.msg || {}; if (st.mode === 'online') handle(m); }
@@ -696,9 +709,10 @@ window.addEventListener('message', e => {
 let assetsReady = false;
 fetch('assets/soldier.bin?v=20261217-cs3').then(r => { if (!r.ok) throw new Error('soldier'); return r.arrayBuffer(); }).then(buf => {
   R.loadSoldier(buf); assetsReady = true;
-  if (st.mode === 'online') { goBtn.disabled = false; goBtn.textContent = '클릭하여 전투 시작'; }
+  if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
-  else { goBtn.disabled = false; goBtn.textContent = autoPractice ? '클릭하여 연습 시작' : '봇 연습 시작'; }
+  else if (autoPractice && embedded) { startSolo(); beginLive(); }
+  else { goBtn.disabled = false; goBtn.textContent = '봇 연습 시작'; }
 }).catch(() => fail('캐릭터 데이터를 불러오지 못했습니다. 새로고침해 주세요.'));
 applySettings();
 if (networkExpected) { showOverlay('룸 경기 연결 중', '팀과 참가자 정보를 기다리고 있습니다.', '연결 중…', false); }
@@ -901,11 +915,15 @@ function loop(t) {
   for (const a of actors.values()) if (a.ch && a.deadFor < 5) chars.push({ch: a.ch, x: a.x, y: a.y - a.eyeHeight - (a.deadFor > 3.5 ? (a.deadFor - 3.5) * .6 : 0), z: a.z, yaw: a.yaw, team: a.team, visible: true, weapon: W[a.weaponId]?.key || 'rifle', flash: a.hitT > 0});
   const reloadP = me.reloadUntil ? clamp((t - me.reloadStart) / (me.reloadUntil - me.reloadStart), 0, 1) : 0, dip = Math.sin(reloadP * Math.PI);
   const ads = me.adsT * (w.scope ? 0 : 1), sp = Math.min(1, Math.hypot(me.vx, me.vz) / 5);
+  // CS-style viewmodel: at the hip the gun sits close in the lower-right corner with the stock
+  // running off-screen. Aiming brings it to the middle with the top of the sights just under the
+  // screen centre, so the sight line points at the aim point and never hides it.
+  const vi = R.vmInfo(w.key), free = 1 - ads * .85, e = ads * ads * (3 - 2 * ads);
+  const hipX = .135, hipY = -.135, hipZ = -.19, adsY = -vi.top - .003, adsZ = -.14;
   const vm = {visible: assetsReady && me.alive && !scoped, team: me.team, weapon: w.key, fov: 1.05,
-    // Aiming pulls the gun in and down-right, so it never covers the centre of the screen.
-    x: .2 - .05 * ads + Math.sin(me.bob) * .012 * sp * (1 - ads * .7) + me.swayX * -1 - me.sprintT * .04,
-    y: -.22 - .05 * ads - Math.abs(Math.cos(me.bob)) * .012 * sp * (1 - ads * .7) - dip * .14 - (1 - me.equipT) * .3 - me.landT * .03 + me.swayY - me.sprintT * .06,
-    z: -.42 + me.kick * .05 + ads * .05, yaw: .06 * (1 - ads) + me.sprintT * .7, pitch: me.kick * .06 - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35, roll: dip * .35 + me.sprintT * .25, flash: me.muzzle > 0 ? 1 : 0};
+    x: hipX * (1 - e) + (Math.sin(me.bob) * .01 * sp - me.swayX) * free - me.sprintT * .03,
+    y: hipY + (adsY - hipY) * e - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free - dip * .12 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .05,
+    z: hipZ + (adsZ - hipZ) * e + me.kick * .035, yaw: .05 * (1 - e) + me.sprintT * .7, pitch: me.kick * .05 * free - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35, roll: dip * .35 + me.sprintT * .25, flash: me.muzzle > 0 ? 1 : 0};
   R.render({dt, characters: chars, props: sceneProps(t), fx: drawFx, viewmodel: vm});
   if (st.live) { hudFrame(t, dt); if (t - radarT > 66) { radarT = t; drawRadar(t); } }
   drawTags(t);

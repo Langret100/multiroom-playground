@@ -42,29 +42,30 @@ body.playing #hud{display:block}
 #dmg i{position:absolute;left:50%;top:50%;width:170px;height:170px;margin:-85px;border-radius:50%;border-top:6px solid rgba(255,40,30,.85);opacity:0;transition:opacity .9s}
 #flash{position:absolute;inset:0;background:#fff;opacity:0}
 #hurt{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(170,0,0,.55) 100%)}
+#clickHint{position:absolute;left:50%;top:calc(50% + 46px);transform:translateX(-50%);background:rgba(10,12,16,.62);padding:7px 14px;border-radius:8px;font-weight:700;font-size:14px;white-space:nowrap}
 #scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at center,rgba(0,0,0,0) 0,rgba(0,0,0,0) calc(min(46vw,46vh) - 1px),#000 min(46vw,46vh))}
 #scope:before,#scope:after{content:"";position:absolute;background:#000}#scope:before{left:0;right:0;top:50%;height:1px}#scope:after{top:0;bottom:0;left:50%;width:1px}
 body.scoped #scope{display:block}body.scoped #cross{display:none}
-#feed{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-#feed div{background:rgba(10,12,16,.62);padding:4px 10px;border-radius:6px;font-weight:700;font-size:13px;white-space:nowrap}
+#feed{position:absolute;right:12px;top:52px;max-width:42vw;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+#feed div{background:rgba(10,12,16,.62);padding:4px 10px;border-radius:6px;font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #feed div.mine{border:1px solid #ff5a4a}
 #feed .blue{color:#7cc0ff}#feed .red{color:#ff8170}#feed em{font-style:normal;opacity:.85;margin:0 6px;font-weight:600}
 #radar{position:absolute;left:12px;top:12px;width:190px;height:190px;border-radius:12px;background:rgba(10,12,16,.45)}
-#notice{position:absolute;left:50%;top:26%;transform:translateX(-50%);font-size:22px;font-weight:800;opacity:0;transition:opacity .25s;white-space:nowrap}
+#notice{position:absolute;left:50%;top:24%;max-width:90vw;overflow:hidden;text-overflow:ellipsis;transform:translateX(-50%);font-size:22px;font-weight:800;opacity:0;transition:opacity .25s;white-space:nowrap}
 #prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);background:rgba(10,12,16,.6);padding:6px 14px;border-radius:8px;font-weight:700;opacity:0;transition:opacity .15s}
-#quiz{position:absolute;left:50%;bottom:100px;transform:translateX(-50%);background:rgba(16,20,26,.86);border:1px solid rgba(255,255,255,.15);padding:12px 16px;border-radius:14px;text-align:center;pointer-events:auto;min-width:340px}
+#quiz{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);background:rgba(16,20,26,.86);border:1px solid rgba(255,255,255,.15);padding:12px 16px;border-radius:14px;text-align:center;pointer-events:auto;min-width:min(340px,92vw)}
 #quiz .k{font-size:12px;opacity:.8;letter-spacing:.08em}
 #quiz .q{font-size:30px;font-weight:900;margin:2px 0 8px}
 #quiz .c{display:flex;gap:8px;justify-content:center}
 #quiz button{font:800 20px system-ui;min-width:70px;padding:9px 10px;border-radius:10px;border:0;background:#f1ece2;color:#1d1a16;cursor:pointer}
 #quiz button small{display:block;font-size:10px;opacity:.55;font-weight:700}
 #quiz .m{font-size:12px;opacity:.75;margin-top:7px}
-#death{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(16,20,26,.82);padding:18px 22px;border-radius:16px;text-align:center;pointer-events:auto;min-width:320px}
+#death{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);max-width:92vw;background:rgba(16,20,26,.82);padding:18px 22px;border-radius:16px;text-align:center;pointer-events:auto;min-width:320px}
 #death h2{margin:0 0 4px;font-size:26px;color:#ff6e5e}
 #death p{margin:4px 0}#death .row{display:flex;gap:6px;justify-content:center;margin:10px 0}
 #death button{font:700 14px system-ui;padding:8px 12px;border-radius:9px;border:2px solid transparent;background:#3a3f47;color:#fff;cursor:pointer}
 #death button.sel{border-color:#ffd36b}#death button.quizbtn{background:#f1ece2;color:#1d1a16;font-weight:800}
-#board{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(12,14,18,.88);padding:14px 18px;border-radius:14px;min-width:520px;display:none}
+#board{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(12,14,18,.88);padding:14px 18px;border-radius:14px;width:min(520px,94vw);display:none}
 body.board #board{display:block}
 #board table{width:100%;border-collapse:collapse}#board td,#board th{padding:4px 8px;text-align:left}#board th{font-size:12px;opacity:.7}
 #board tr.blue td:first-child{color:#7cc0ff}#board tr.red td:first-child{color:#ff8170}#board tr.me td{font-weight:800}#board tr.dead td{opacity:.5}
@@ -79,25 +80,30 @@ body.board #board{display:block}
 #overlay button.go{font:800 17px system-ui;padding:12px 22px;border-radius:12px;border:0;background:#ffcf5a;color:#1d1a16;cursor:pointer;margin-top:6px}
 #overlay button.go:disabled{opacity:.5}
 #error{color:#ff8a7a;font-weight:700}
-#actions{position:fixed;right:12px;bottom:110px;display:flex;flex-direction:column;gap:6px;z-index:6}
+#actions{position:fixed;right:12px;top:12px;display:flex;flex-direction:row;gap:6px;z-index:6}
 #actions button{font:700 12px system-ui;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:rgba(16,18,22,.7);color:#fff;cursor:pointer}
 body.playing.locked #actions{opacity:.35}
-#perf{position:fixed;left:210px;top:12px;font:11px/1.3 ui-monospace,monospace;background:rgba(0,0,0,.5);padding:4px 6px;border-radius:6px;white-space:pre;display:none;pointer-events:none}
+#perf{position:fixed;left:12px;top:212px;font:11px/1.3 ui-monospace,monospace;background:rgba(0,0,0,.5);padding:4px 6px;border-radius:6px;white-space:pre;display:none;pointer-events:none}
 /* touch */
 #touch{position:fixed;inset:0;display:none;z-index:4}
 body.touch #touch{display:block}
-body.touch #actions{bottom:auto;top:210px;right:10px}
-#stick{position:absolute;left:5vw;bottom:6vh;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.18)}
-#stick i{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(255,255,255,.3)}
+#stick{position:absolute;left:4vw;bottom:5vh;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.18)}
+#stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.3)}
 #look{position:absolute;right:0;top:0;width:58%;height:100%}
-.tb{position:absolute;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.25);color:#fff;font:800 12px system-ui;display:grid;place-items:center;width:64px;height:64px}
+.tb{position:absolute;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.25);color:#fff;font:800 12px system-ui;display:grid;place-items:center;width:60px;height:60px}
 .tb.on{background:rgba(255,210,90,.45)}
-#tFire{right:6vw;bottom:24vh;width:92px;height:92px;font-size:15px;background:rgba(255,80,60,.3)}
-#tAds{right:calc(6vw + 104px);bottom:32vh}#tJump{right:3vw;bottom:8vh}#tCrouch{right:calc(3vw + 76px);bottom:5vh}
-#tReload{right:calc(6vw + 110px);bottom:16vh}#tNade{right:calc(6vw + 10px);bottom:40vh}#tUse{right:calc(6vw + 190px);bottom:24vh}
-body.touch #quiz{bottom:auto;top:90px}
-body.touch #hp{bottom:auto;top:210px;left:12px;padding:5px 10px}body.touch #hp b{font-size:22px}
-body.touch #ammo{bottom:auto;top:60px;right:12px}body.touch #feed{top:150px}
+#tFire{right:28px;bottom:104px;width:86px;height:86px;font-size:15px;background:rgba(255,80,60,.3)}
+#tJump{right:24px;bottom:22px}#tCrouch{right:96px;bottom:22px}#tReload{right:168px;bottom:22px}
+#tAds{right:126px;bottom:114px}#tUse{right:126px;bottom:186px}#tNade{right:40px;bottom:202px}
+body.touch #radar{width:112px;height:112px}
+body.touch #top{top:6px;padding:4px 10px;gap:7px}body.touch #top .score{font-size:18px}body.touch #clock{font-size:15px}body.touch #flags span{width:22px;height:22px;font-size:11px}
+body.touch #hp{bottom:auto;top:132px;left:12px;padding:5px 10px;gap:7px}body.touch #hp b{font-size:20px;min-width:40px}body.touch #hpbar{width:64px}
+body.touch #ammo{bottom:auto;top:50px;right:12px;min-width:120px;padding:5px 10px}body.touch #ammo .n{font-size:20px}body.touch #ammo .nade{display:none}
+body.touch #actions{top:6px;right:12px}body.touch #actions button{padding:5px 8px;font-size:11px}
+body.touch #feed{right:auto;left:12px;top:178px;align-items:flex-start;max-width:34vw}body.touch #feed div:nth-child(n+3){display:none}body.touch #feed div{font-size:11px;padding:3px 7px}
+body.touch #quiz{bottom:8px;padding:8px 12px;min-width:0;width:min(320px,46vw)}body.touch #quiz .q{font-size:22px;margin:0 0 5px}body.touch #quiz button{font-size:16px;min-width:0;flex:1;padding:7px 4px}
+body.touch #clickHint{display:none}
+body.touch #perf{top:auto;bottom:12px}
 </style>
 </head>
 <body>
@@ -107,7 +113,7 @@ body.touch #ammo{bottom:auto;top:60px;right:12px}body.touch #feed{top:150px}
   <canvas id="radar" width="380" height="380"></canvas>
   <div id="top" class="shadow"><span class="score blue" id="sBlue">0</span><div id="flags"><span id="fA">A</span><span id="fB">B</span><span id="fC">C</span></div><span id="clock">3:00</span><span class="score red" id="sRed">0</span></div>
   <div id="feed"></div>
-  <div id="scope"></div>
+  <div id="scope"></div><div id="clickHint" class="hidden shadow">화면을 클릭하면 마우스 조준이 켜집니다</div>
   <div id="flash"></div><div id="hurt"></div>
   <div id="dmg"></div>
   <div id="cross"><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i><i class="d"></i></div>
@@ -141,9 +147,9 @@ body.touch #ammo{bottom:auto;top:60px;right:12px}body.touch #feed{top:150px}
     <button type="button" class="go" id="go" disabled>불러오는 중…</button>
   </div>
 </div>
-<script src="core.js?v=20261217-cs3"></script>
-<script src="engine.js?v=20261217-cs3"></script>
-<script src="render.js?v=20261217-cs3"></script>
-<script src="game.js?v=20261217-cs3"></script>
+<script src="core.js?v=20261218-ux1"></script>
+<script src="engine.js?v=20261218-ux1"></script>
+<script src="render.js?v=20261218-ux1"></script>
+<script src="game.js?v=20261218-ux1"></script>
 </body>
 </html>
