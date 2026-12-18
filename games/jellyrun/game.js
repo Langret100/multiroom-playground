@@ -230,7 +230,7 @@ function groundBelow(x, z, y) {
 // ------------------------------------------------------------------ jelly characters
 const shadowGeo = new THREE.CircleGeometry(0.5, 16), shadowMat = new THREE.MeshBasicMaterial({color: 0x3a1a40, transparent: true, opacity: 0.28, depthWrite: false});
 // Flat painted face (no protruding eyeballs): oval eyes with a highlight and blush, sitting on the body surface.
-const bodyGeo = new THREE.CapsuleGeometry(0.46, 0.33, 6, 16), eyeGeo = new THREE.CircleGeometry(0.075, 16), glintGeo = new THREE.CircleGeometry(0.026, 10), cheekGeo = new THREE.CircleGeometry(0.07, 14), footGeo = new THREE.SphereGeometry(0.17, 10, 8), handGeo = new THREE.SphereGeometry(0.13, 12, 10), antGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.32, 6), bobGeo = new THREE.SphereGeometry(0.11, 10, 8);
+const bodyGeo = new THREE.CapsuleGeometry(0.46, 0.33, 6, 16), eyeGeo = new THREE.CircleGeometry(0.075, 16), glintGeo = new THREE.CircleGeometry(0.026, 10), cheekGeo = new THREE.CircleGeometry(0.07, 14), footGeo = new THREE.SphereGeometry(0.17, 10, 8), armGeo = new THREE.CylinderGeometry(0.065, 0.075, 1, 8).translate(0, 0.5, 0), handGeo = new THREE.SphereGeometry(0.13, 12, 10), antGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.32, 6), bobGeo = new THREE.SphereGeometry(0.11, 10, 8);
 const whiteMat = new THREE.MeshBasicMaterial({color: 0xffffff}), darkMat = new THREE.MeshBasicMaterial({color: 0x2a1530}), cheekMat = new THREE.MeshBasicMaterial({color: 0xff7aa8, transparent: true, opacity: 0.55, depthWrite: false});
 function nameSprite(text, color) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d');
@@ -252,15 +252,25 @@ function makeJelly(color, nick, showName) {
   const bob = new THREE.Mesh(bobGeo, light); bob.position.set(0, 1.53, -0.1); inner.add(bob);
   const feet = [-1, 1].map(sx => { const f = new THREE.Mesh(footGeo, mat); f.scale.set(1, 0.6, 1.3); f.position.set(sx * 0.2, 0.07, 0.04); inner.add(f); return f; });
   // stubby arms: a pivot at the shoulder, a soft round hand at the end
-  const arms = [-1, 1].map(sx => { const pivot = new THREE.Group(); pivot.position.set(sx * 0.44, 0.7, 0); const h = new THREE.Mesh(handGeo, light); h.scale.set(0.9, 1, 1.1); h.position.set(sx * 0.12, -0.16, 0.02); pivot.add(h); inner.add(pivot); return pivot; });
+  // stretchy arms: shoulder pivot, a soft tube and a round hand at the end. The tube stretches so a
+  // grabbing jelly visibly reaches out and holds the other jelly's body with both hands.
+  const arms = [-1, 1].map(sx => {
+    const pivot = new THREE.Group(); pivot.position.set(sx * 0.4, 0.72, 0);
+    const rest = new THREE.Vector3(sx * 0.6, -0.8, 0.08).normalize();
+    const tube = new THREE.Mesh(armGeo, mat); tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), rest); pivot.add(tube);
+    const hand = new THREE.Mesh(handGeo, light); hand.scale.set(0.9, 1, 1.1); pivot.add(hand); inner.add(pivot);
+    return {pivot, tube, hand, rest, len: 0.22, sx};
+  });
   const shadow = new THREE.Mesh(shadowGeo, shadowMat); shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
   let label = null; if (showName) { label = nameSprite(nick, color); label.position.y = 2.05; g.add(label); }
   scene.add(g);
   // squish springs: vertical stretch (s) and inertia lean (lx, lz)
   return {g, inner, feet, arms, bob, shadow, label, phase: 0, lastAir: false, s: 1, sv: 0, lx: 0, lxv: 0, lz: 0, lzv: 0, pvx: 0, pvz: 0, px: null, pz: 0, py: 0, pvy: 0};
 }
-function removeJelly(v) { if (!v) return; scene.remove(v.g); scene.remove(v.shadow); v.g.traverse(o => { if (o.material && ![whiteMat, darkMat, cheekMat].includes(o.material)) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.geometry && ![bodyGeo, eyeGeo, glintGeo, cheekGeo, footGeo, handGeo, antGeo, bobGeo].includes(o.geometry)) o.geometry.dispose(); }); }
-function poseJelly(v, x, y, z, yaw, anim, speed, dt, visible, grabbing) {
+function removeJelly(v) { if (!v) return; scene.remove(v.g); scene.remove(v.shadow); v.g.traverse(o => { if (o.material && ![whiteMat, darkMat, cheekMat].includes(o.material)) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.geometry && ![bodyGeo, eyeGeo, glintGeo, cheekGeo, footGeo, handGeo, armGeo, antGeo, bobGeo].includes(o.geometry)) o.geometry.dispose(); }); }
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+// grabbing: false | true (reaching, nothing in range) | Vector3 world position of the held jelly. held: someone holds this jelly.
+function poseJelly(v, x, y, z, yaw, anim, speed, dt, visible, grabbing, held) {
   v.g.visible = v.shadow.visible = visible; if (!visible) { v.px = null; return; }
   v.g.position.set(x, y, z); v.g.rotation.y = yaw;
   // velocity from rendered motion drives the jelly springs (works for local, bots and remote players)
@@ -279,25 +289,44 @@ function poseJelly(v, x, y, z, yaw, anim, speed, dt, visible, grabbing) {
   v.lxv += ((-fwdA * 0.006 - v.lx) * 120 - v.lxv * 8) * step; v.lx += v.lxv * step;
   v.lzv += ((sideA * 0.006 - v.lz) * 120 - v.lzv * 8) * step; v.lz += v.lzv * step;
   v.phase += dt * (anim === 'r' ? 13 * Math.min(1.3, 0.4 + speed / 8) : 3);
-  const run = anim === 'r', wide = 1 / Math.sqrt(v.s);
-  v.inner.position.y = run ? Math.abs(Math.sin(v.phase)) * 0.06 : 0;
+  const run = anim === 'r', wide = 1 / Math.sqrt(v.s), ph = v.phase, stride = Math.min(1, speed / 8);
+  // run cycle: two bounces per stride, side-to-side sway, forward lean with speed, feet lift on the forward swing
+  v.inner.position.y = run ? Math.abs(Math.sin(ph)) * 0.09 * stride : 0;
   v.inner.scale.set(wide, v.s, wide);
-  const lean = anim === 'd' ? 1.25 : run ? 0.1 : 0;
+  const lean = anim === 'd' ? 1.25 : run ? 0.08 + 0.14 * stride : 0;
   v.inner.rotation.x = lean + Math.max(-0.45, Math.min(0.45, v.lx));
-  v.inner.rotation.z = (anim === 's' ? Math.sin(v.phase * 3) * 0.5 : 0) + Math.max(-0.4, Math.min(0.4, v.lz));
-  v.feet[0].position.z = 0.04 + (run ? Math.sin(v.phase) * 0.18 : 0); v.feet[1].position.z = 0.04 - (run ? Math.sin(v.phase) * 0.18 : 0);
-  v.bob.position.x = Math.sin(v.phase * 0.5) * 0.05 - v.lz * 0.3; v.bob.position.z = -0.1 + v.lx * 0.3;
-  // arms: swing while running, up in the air, straight forward while grabbing
-  v.arms.forEach((a, i) => {
-    const side = i ? 1 : -1;
-    let rx = run ? Math.sin(v.phase + i * Math.PI) * 0.8 : Math.sin(v.phase * 0.7 + i) * 0.08, rz = side * 0.25;
-    if (air) { rx = -0.4; rz = side * 2.2; }
-    if (anim === 'd') { rx = -2.6; rz = side * 0.3; }
-    if (anim === 'h') { rx = -3.0; rz = side * 0.2; }
-    else if (grabbing) { rx = -1.55; rz = side * 0.15; }
-    a.rotation.x += (rx - a.rotation.x) * Math.min(1, dt * 14); a.rotation.z += (rz - a.rotation.z) * Math.min(1, dt * 14);
+  v.inner.rotation.z = (anim === 's' ? Math.sin(ph * 3) * 0.5 : 0) + (run ? Math.sin(ph) * 0.09 * stride : 0) + (held ? Math.sin(ph * 4) * 0.12 : 0) + Math.max(-0.4, Math.min(0.4, v.lz));
+  v.inner.rotation.y = run ? Math.sin(ph) * 0.07 * stride : 0;
+  v.feet.forEach((f, i) => {
+    const s = i ? -1 : 1, sw = Math.sin(ph) * s, lift = Math.max(0, Math.cos(ph) * s);
+    f.position.z = 0.04 + (run ? sw * 0.24 * stride : 0); f.position.y = 0.07 + (run ? lift * 0.14 * stride : 0);
+    f.rotation.x = run ? -sw * 0.5 : 0;
+    if (air && anim !== 'h') { f.position.y = 0.04 + i * 0.05; f.position.z = 0.04 + (i ? -0.08 : 0.1); }
   });
-  const gy = groundBelow(x, z, y + 0.1), h = y - gy; v.shadow.visible = gy > -40 && h < 12;
+  v.bob.position.x = Math.sin(ph * 0.5) * 0.05 - v.lz * 0.3; v.bob.position.z = -0.1 + v.lx * 0.3 - (run ? 0.06 * stride : 0);
+  // arms
+  const ak = Math.min(1, dt * 14);
+  let tgtLocal = null;
+  if (grabbing && grabbing.isVector3) { v.g.updateMatrixWorld(true); tgtLocal = v.inner.worldToLocal(_w.copy(grabbing).setY(grabbing.y + 0.62)); }
+  v.arms.forEach((a, i) => {
+    const side = a.sx; let len = run ? 0.34 : 0.24;
+    if (tgtLocal) {
+      // reach both hands to the sides of the held jelly's body
+      _v.copy(tgtLocal).add(_w.set(side * 0.3, 0, 0)).sub(a.pivot.position); len = Math.max(0.22, Math.min(1.35, _v.length() - 0.12));
+      _q.setFromUnitVectors(a.rest, _v.normalize());
+    } else {
+      let rx = run ? Math.sin(ph + (i ? Math.PI : 0)) * 0.95 * stride : Math.sin(ph * 0.7 + i) * 0.08, rz = side * 0.2;
+      if (air) { rx = -0.3; rz = side * 2.1; }
+      if (anim === 'd') { rx = -2.7; rz = side * 0.35; }
+      if (anim === 'h') { rx = -3.0; rz = side * 0.25; len = 0.4; }
+      else if (grabbing) { rx = -1.5; rz = -side * 0.35; len = 0.5; }
+      if (held && !grabbing && anim !== 'h') { rx = -1.2 + Math.sin(ph * 5 + i * 2) * 0.9; rz = side * (1 + Math.cos(ph * 5 + i) * 0.5); }
+      _q.setFromEuler(_e.set(rx, 0, rz));
+    }
+    a.pivot.quaternion.slerp(_q, ak);
+    a.len += (len - a.len) * ak;
+    a.hand.position.copy(a.rest).multiplyScalar(a.len); a.tube.scale.set(1, a.len, 1);
+  });  const gy = groundBelow(x, z, y + 0.1), h = y - gy; v.shadow.visible = gy > -40 && h < 12;
   v.shadow.position.set(x, gy + 0.03, z); v.shadow.scale.setScalar(Math.max(0.35, 1 - h * 0.08));
 }
 // ------------------------------------------------------------------ sound (synth only)
@@ -563,7 +592,7 @@ function frame() {
     }
     if (st.mode === 'practice') stepBots(t, dt);
     // draw own jelly
-    const v = myView(); poseJelly(v, me ? me.x : 0, me ? me.y : 0, me ? me.z : 0, me ? me.yaw : 0, me ? anim(me) : 'i', me ? Math.hypot(me.vx, me.vz) : 0, dt, !!me && st.myAlive && r.participants.includes(st.mySid), !!st.grabHeld);
+    const v = myView(); poseJelly(v, me ? me.x : 0, me ? me.y : 0, me ? me.z : 0, me ? me.yaw : 0, me ? anim(me) : 'i', me ? Math.hypot(me.vx, me.vz) : 0, dt, !!me && st.myAlive && r.participants.includes(st.mySid), grabVis(st.mySid, !!st.grabHeld), isHeld(st.mySid));
     drawOthers(dt);
     updateCamera(dt);
     $('spec').style.display = spectating() && !st.winner ? 'block' : 'none';
@@ -573,6 +602,10 @@ function frame() {
   updateHud();
   renderer.render(scene, camera);
 }
+// what a jelly's arms should do: hold a live target's body with both hands, or reach out empty-handed
+const _gv = new THREE.Vector3();
+function grabVis(sid, reaching) { const g = grabOf(sid), b = g && bodyOf(g); if (b) return _gv.set(b.x, b.y, b.z).clone(); return reaching; }
+function isHeld(sid) { for (const s of activeSids()) if (s !== sid && grabOf(s) === sid) return true; return false; }
 function othersList() {
   const out = [];
   if (st.mode === 'practice') { for (const b of st.bots) if (b.body) out.push([b.sid, b.body.x, b.body.y, b.body.z, b.body.yaw, anim(b.body), Math.hypot(b.body.vx, b.body.vz), !!b.grab]); }
@@ -594,7 +627,7 @@ function drawOthers(dt) {
   for (const [sid, x, y, z, yaw, a, sp, gr] of othersList()) {
     const p = st.players.get(sid); if (!p) continue; seen.add(sid);
     let v = st.views.get(sid); if (!v) { v = makeJelly(COLORS[p.color], p.nick, true); st.views.set(sid, v); }
-    poseJelly(v, x, y, z, yaw, a, sp, dt, p.alive && !p.left && r.participants.includes(sid) && y > -30, gr);
+    poseJelly(v, x, y, z, yaw, a, sp, dt, p.alive && !p.left && r.participants.includes(sid) && y > -30, grabVis(sid, gr), isHeld(sid));
   }
   for (const [sid, v] of st.views) if (!seen.has(sid)) { v.g.visible = v.shadow.visible = false; }
 }
