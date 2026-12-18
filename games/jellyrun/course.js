@@ -87,31 +87,60 @@ function checkpointFor(C, best) { let cp = C.checkpoints[0]; for (const c of C.c
 function makeBody(x, y, z, yaw) { return {x, y, z, vx: 0, vy: 0, vz: 0, yaw: yaw || 0, ground: false, gref: null, dive: 0, stun: 0, ev: '', best: z}; }
 function stepBody(p, inp, C, t, dt, speedK) {
   const steps = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / steps; let out = '';
-  for (let i = 0; i < steps; i++) { const r = subStep(p, inp, C, t - dt + h * (i + 1), h, speedK || 1); if (r) out = r; if (i === 0) inp = {mx: inp.mx, mz: inp.mz}; }
+  // edge inputs (jump / dive) only on the first sub-step; held inputs stay
+  for (let i = 0; i < steps; i++) { const r = subStep(p, inp, C, t - dt + h * (i + 1), h, speedK || 1); if (r) out = r; if (i === 0) inp = {mx: inp.mx, mz: inp.mz, slow: inp.slow, grab: inp.grab, jumpHeld: inp.jumpHeld}; }
   if (C.type !== 'survive') p.best = Math.max(p.best, p.z);
   return out;
 }
+// Ledge hang: holding grab while falling next to a platform edge catches it (jump to climb up).
+function findLedge(p, C, t) {
+  for (const b of C.boxes) {
+    const top = b.y + b.hy, up = top - p.y; if (up < 0.85 || up > 1.6 || b.hy < 0.25) continue;
+    const o = moveOff(b, t), bx = b.x + o.x, bz = b.z + o.z, cx = clamp(p.x, bx - b.hx, bx + b.hx), cz = clamp(p.z, bz - b.hz, bz + b.hz), d = Math.hypot(p.x - cx, p.z - cz);
+    if (d > 0.05 && d < R + 0.35) return {b, cx, cz};
+  }
+  return null;
+}
 function subStep(p, inp, C, t, dt, speedK) {
-  const ctrl = p.stun > 0 ? 0.22 : p.dive > 0 ? 0.08 : 1, acc = (p.ground ? 48 : 16) * ctrl;
+  if (p.hang) {
+    const b = p.hang, o = moveOff(b, t); p.hangT -= dt;
+    if (b.move) { p.x += o.vx * dt; p.z += o.vz * dt; }
+    p.vx = p.vz = p.vy = 0; p.y = b.y + b.hy - 1.15; p.ground = false;
+    if (inp.jump) { const ox = b.x + o.x - p.x, oz = b.z + o.z - p.z, ol = Math.hypot(ox, oz) || 1; p.hang = null; p.vy = JUMP * 0.86; p.vx = ox / ol * 3.2; p.vz = oz / ol * 3.2; p.ev = 'jump'; p.coy = 0; p.jbuf = 0; }
+    else if (!inp.grab || p.hangT <= 0) { p.hang = null; p.hangCd = 0.4; }
+    else { for (const s of C.spinners) if (hitSpinner(p, s, t)) { p.hang = null; break; } if (p.hang) return ''; }
+  }
+  const ctrl = p.stun > 0 ? 0.22 : p.dive > 0 ? 0.08 : 1;
   let mx = inp.mx || 0, mz = inp.mz || 0; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-  let dvx = mx * RUN * speedK - p.vx, dvz = mz * RUN * speedK - p.vz;
-  if (!p.ground && ml < 0.1) { dvx *= 0.15; dvz *= 0.15; }
-  const dl = Math.hypot(dvx, dvz), mxd = acc * dt; if (dl > mxd) { dvx *= mxd / dl; dvz *= mxd / dl; }
+  // grabbing / being grabbed: slower run (inp.slow) and resistance to knockback (p.brace)
+  const run = RUN * speedK * (inp.slow == null ? 1 : inp.slow);
+  let dvx = mx * run - p.vx, dvz = mz * run - p.vz;
+  // momentum: build up speed, brake firmly, skid-turn faster, keep air momentum without input
+  let acc;
+  if (p.ground) acc = ml < 0.1 ? 40 : (p.vx * mx + p.vz * mz < 0 ? 78 : 34);
+  else acc = ml < 0.1 ? 2 : 13;
+  const dl = Math.hypot(dvx, dvz), mxd = acc * ctrl * dt; if (dl > mxd) { dvx *= mxd / dl; dvz *= mxd / dl; }
   p.vx += dvx; p.vz += dvz;
   if (ml > 0.1 && p.dive <= 0 && p.stun <= 0) { const want = Math.atan2(mx, mz); let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, dt * 14); }
-  if (inp.jump && p.ground && p.stun <= 0 && p.dive <= 0) { p.vy = JUMP; p.ground = false; p.gref = null; p.ev = 'jump'; }
+  // jump buffer + coyote time make jumps forgiving
+  if (inp.jump) p.jbuf = 0.13;
+  if (p.ground) p.coy = 0.11;
+  if (p.jbuf > 0 && (p.ground || p.coy > 0) && p.stun <= 0 && p.dive <= 0) { p.vy = JUMP * (inp.slow != null && inp.slow < 0.6 ? 0.7 : 1); p.ground = false; p.gref = null; p.ev = 'jump'; p.jbuf = 0; p.coy = 0; }
+  p.jbuf = (p.jbuf || 0) - dt; p.coy = (p.coy || 0) - dt; p.hangCd = Math.max(0, (p.hangCd || 0) - dt);
   if (inp.dive && p.dive <= 0 && p.stun <= 0) { const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw); p.vx = fx * 12.5; p.vz = fz * 12.5; p.vy = Math.max(p.vy, p.ground ? 5.2 : 3.2); p.dive = 0.8; p.ground = false; p.gref = null; p.ev = 'dive'; }
   p.dive = Math.max(0, p.dive - dt); p.stun = Math.max(0, p.stun - dt);
   if (p.ground && p.gref && p.gref.move) { const m = moveOff(p.gref, t); p.x += m.vx * dt; p.z += m.vz * dt; }
   if (p.ground && p.dive > 0) { p.vx *= 1 - Math.min(1, dt * 2.5); p.vz *= 1 - Math.min(1, dt * 2.5); }
-  p.vy = Math.max(-30, p.vy - G * dt);
-  const prevY = p.y, wasGround = p.ground;
+  // short hop when the jump key is released early, slightly heavier fall
+  const gk = p.vy > 0 ? (inp.jumpHeld === false && p.dive <= 0 ? 2.1 : 1) : 1.15;
+  p.vy = Math.max(-30, p.vy - G * gk * dt);  const prevY = p.y, wasGround = p.ground;
   p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   p.ground = false; p.gref = null;
   for (const b of C.boxes) resolveBox(p, b, t, prevY, wasGround);
   for (const c of C.cyls) resolveCyl(p, c, prevY, wasGround);
   for (const s of C.spinners) hitSpinner(p, s, t);
-  for (const b of C.balls) { const q = ballPos(C, b, t); if (!q) continue; const dx = p.x - q.x, dy = p.y + 0.6 - q.y, dz = p.z - q.z, d = Math.hypot(dx, dy, dz); if (d < R + b.r + 0.08) { const fl = Math.hypot(dx, dz) || 1; p.vx = dx / fl * 6; p.vz = -10 + (dz / fl) * 2; p.vy = 7.5; p.stun = 0.85; p.dive = 0; p.ground = false; p.ev = 'bonk'; } }
+  for (const b of C.balls) { const q = ballPos(C, b, t); if (!q) continue; const dx = p.x - q.x, dy = p.y + 0.6 - q.y, dz = p.z - q.z, d = Math.hypot(dx, dy, dz); if (d < R + b.r + 0.08) { const fl = Math.hypot(dx, dz) || 1, br = p.brace || 1; p.vx = dx / fl * 6 * br; p.vz = (-10 + (dz / fl) * 2) * br; p.vy = 7.5 * br; p.stun = 0.85; p.dive = 0; p.ground = false; p.ev = 'bonk'; } }
+  if (inp.grab && !p.ground && p.vy < 0 && !p.hang && !p.hangCd && p.stun <= 0 && p.dive <= 0) { const l = findLedge(p, C, t); if (l) { p.hang = l.b; p.hangT = 2.6; p.yaw = Math.atan2(l.cx - p.x, l.cz - p.z); p.ev = 'hang'; } }
   if (p.y < C.fallY) return 'fall';
   return '';
 }
@@ -128,7 +157,7 @@ function resolveBox(p, b, t, prevY, wasGround) {
   if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (R - d) / d; p.x += dx * k; p.z += dz * k; nx = dx / d; nz = dz / d; }
   else { const e = [bx + b.hx - p.x, p.x - (bx - b.hx), bz + b.hz - p.z, p.z - (bz - b.hz)]; let m = 0; for (let i = 1; i < 4; i++) if (e[i] < e[m]) m = i; nx = m === 0 ? 1 : m === 1 ? -1 : 0; nz = m === 2 ? 1 : m === 3 ? -1 : 0; p.x += nx * (e[m] + R); p.z += nz * (e[m] + R); }
   const vn = p.vx * nx + p.vz * nz; if (vn < 0) { p.vx -= vn * nx; p.vz -= vn * nz; }
-  if (b.move) { const pn = o.vx * nx + o.vz * nz; if (pn > 0.5) { p.vx += nx * pn * 1.7; p.vz += nz * pn * 1.7; p.vy = Math.max(p.vy, 4.5); p.stun = Math.max(p.stun, 0.4); p.ev = 'bonk'; } }
+  if (b.move) { const pn = o.vx * nx + o.vz * nz; if (pn > 0.5) { const br = p.brace || 1; p.vx += nx * pn * 1.7 * br; p.vz += nz * pn * 1.7 * br; p.vy = Math.max(p.vy, 4.5); p.stun = Math.max(p.stun, 0.4); p.ev = 'bonk'; } }
 }
 function resolveCyl(p, c, prevY, wasGround) {
   if (p.y > c.y1 + 0.02 || p.y + H < c.y0) return;
@@ -149,7 +178,7 @@ function hitSpinner(p, s, t) {
   let nx = d > 1e-4 ? qx / d : -uz, nz = d > 1e-4 ? qz / d : ux;
   if (Math.abs(proj) > 0.6 && tvx * nx + tvz * nz < 0) { nx = -nx; nz = -nz; }
   p.x = s.x + proj * ux + nx * (R + 0.24); p.z = s.z + proj * uz + nz * (R + 0.24);
-  const kb = s.kb || 1, sp = Math.max(8.5, Math.hypot(tvx, tvz) * 1.25) * kb;
+  const kb = (s.kb || 1) * (p.brace || 1), sp = Math.max(8.5, Math.hypot(tvx, tvz) * 1.25) * kb;
   p.vx = nx * sp; p.vz = nz * sp; p.vy = Math.max(p.vy, 6.5 * kb); p.stun = 0.7; p.dive = 0; p.ground = false; p.ev = 'bonk';
   return true;
 }
@@ -229,7 +258,7 @@ class JellyEngine {
     const p = this.players.get(String(sid)), r = this.round; if (!p || p.left || !m || typeof m !== 'object' || this.result) return false;
     if (m.kind === 'state') {
       const v = [m.x, m.y, m.z, m.yaw].map(Number); if (v.some(n => !Number.isFinite(n) || Math.abs(n) > 1000)) return false;
-      p.s = {x: v[0], y: v[1], z: v[2], yaw: v[3], a: String(m.a || '').slice(0, 6)}; p.dirty = true;
+      p.s = {x: v[0], y: v[1], z: v[2], yaw: v[3], a: String(m.a || '').slice(0, 6), g: typeof m.g === 'string' && this.players.has(m.g) && m.g !== p.sid ? m.g : ''}; p.dirty = true;
       if (r && r.type !== 'survive' && now >= r.startAt) p.best = Math.max(p.best, v[2]);
       return true;
     }
@@ -246,7 +275,7 @@ class JellyEngine {
     const r = this.round; if (!r) return;
     if (r.ended) { if (now >= r.nextAt) this._next(now); return; }
     if (now - this.lastPos >= POS_MS) {
-      const l = []; for (const p of this.players.values()) if (p.s && p.dirty && !p.left) { p.dirty = false; l.push([p.sid, +p.s.x.toFixed(2), +p.s.y.toFixed(2), +p.s.z.toFixed(2), +p.s.yaw.toFixed(2), p.s.a]); }
+      const l = []; for (const p of this.players.values()) if (p.s && p.dirty && !p.left) { p.dirty = false; l.push([p.sid, +p.s.x.toFixed(2), +p.s.y.toFixed(2), +p.s.z.toFixed(2), +p.s.yaw.toFixed(2), p.s.a, p.s.g]); }
       if (l.length) { this.lastPos = now; this.events.push({kind: 'pos', l}); }
     }
     if (now < r.startAt) return;
