@@ -2,6 +2,7 @@ import {MathExplorerAuthority} from './authority/mathexplorer.mjs';
 import {BackroomsObjectives} from './authority/backrooms-objectives.mjs';
 import {createTokki} from './authority/suhaktokki.mjs';
 import {MathfrontEngine} from './authority/mathfront.mjs';
+import {JellyEngine} from './authority/jellyrun.mjs';
 import {createSoccerEngine} from './authority/soccer.mjs';
 import {SnakeTailEngine} from './authority/snaketail.mjs';
 import {createTogesterPuzzle,TG_LEVEL_COUNT} from './authority/togester.mjs';
@@ -45,12 +46,13 @@ function gameMessageMatches(mode,type){
     case 'br_':return mode==='backrooms3d';
     case 'mx_':return mode==='mathexplorer'||mode==='math-explorer';
     case 'mf_':return mode==='mathfront';
+    case 'jr_':return mode==='jellyrun';
     case 'sg_':case 'stack_':return mode==='stackga';
     case 'duel_':return mode==='stackga'||mode==='suika';
     default:return true;
   }
 }
-const ROOM_MODES = new Set(['bloomshot','waterblast','malrang','snaketail','soccer','starpaint','togester','dungeonwarden','drawanswer','geumchikeo','stackga','suika','backrooms3d','suhaktokki','mathexplorer','math-explorer','mathfront']);
+const ROOM_MODES = new Set(['bloomshot','waterblast','malrang','snaketail','soccer','starpaint','togester','dungeonwarden','drawanswer','geumchikeo','stackga','suika','backrooms3d','suhaktokki','mathexplorer','math-explorer','mathfront','jellyrun']);
 
 function corsHeaders(){
   return {
@@ -655,7 +657,7 @@ export class LobbyDO{
 function isDuelMode(mode){
   // Co-op/real-time shared iframe modes (not tournament/duel)
   const m = String(mode || "");
-  return !(SERVER_MODES.has(m) || m === "malrang" || m === "togester" || m === "snaketail" || m === "suhaktokki" || m === "drawanswer" || m === "mathexplorer" || m === "math-explorer" || m === "backrooms3d" || m === "mathfront" || m === "soccer" || m === "geumchikeo" || m === "dungeonwarden");
+  return !(SERVER_MODES.has(m) || m === "malrang" || m === "togester" || m === "snaketail" || m === "suhaktokki" || m === "drawanswer" || m === "mathexplorer" || m === "math-explorer" || m === "backrooms3d" || m === "mathfront" || m === "jellyrun" || m === "soccer" || m === "geumchikeo" || m === "dungeonwarden");
 }
 
 function roundLabelFor(nPlayers, roundIdx, matchIdx){
@@ -1218,7 +1220,7 @@ export class RoomDO{
 
     const message=async (ev)=>{
       if(ev.data==='room_ping'){if(!this._hibernatingSockets)this._send(ws,'room_pong',{});return;}
-      if (typeof ev.data!=='string'||ev.data.length>((SERVER_MODES.has(this.meta.mode)||['malrang','snaketail','soccer','togester','suhaktokki','mathfront','backrooms3d','mathexplorer','math-explorer'].includes(this.meta.mode))?16384:65536)) return;
+      if (typeof ev.data!=='string'||ev.data.length>((SERVER_MODES.has(this.meta.mode)||['malrang','snaketail','soccer','togester','suhaktokki','mathfront','jellyrun','backrooms3d','mathexplorer','math-explorer'].includes(this.meta.mode))?16384:65536)) return;
       let msg;
       try{ msg = JSON.parse(ev.data); }catch(_){ return; }
       if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;
@@ -1267,7 +1269,7 @@ export class RoomDO{
         // Existing uid reconnects are still allowed; only brand-new entrants are blocked.
         if (this.meta.phase === "playing" && !this.users.has(wantUid)) {
           const duel = isDuelMode(this.meta.mode);
-          const matchLocked = (this.meta.mode==='suhaktokki'&&this.sk?.departed?.has(wantUid))|| (['backrooms3d','mathexplorer','math-explorer'].includes(this.meta.mode))||(this.meta.mode==='mathfront'&&!this.mf?.roster?.some(p=>p.sid===wantUid))||(this.meta.mode==="togester"&&!this.tg?.roster?.has(wantUid))||["soccer","malrang","snaketail","geumchikeo"].includes(this.meta.mode)||(SERVER_MODES.has(this.meta.mode)&&!this.authority?.member(wantUid));
+          const matchLocked = (this.meta.mode==='suhaktokki'&&this.sk?.departed?.has(wantUid))|| (['backrooms3d','mathexplorer','math-explorer'].includes(this.meta.mode))||(this.meta.mode==='mathfront'&&!this.mf?.roster?.some(p=>p.sid===wantUid))||(this.meta.mode==='jellyrun'&&!this.jr?.engine?.players?.has(wantUid))||(this.meta.mode==="togester"&&!this.tg?.roster?.has(wantUid))||["soccer","malrang","snaketail","geumchikeo"].includes(this.meta.mode)||(SERVER_MODES.has(this.meta.mode)&&!this.authority?.member(wantUid));
           if (duel || matchLocked) {
             const text = this.meta.mode === "soccer"
               ? "수학축구 경기 중에는 새로 참가할 수 없습니다. 다음 경기에서 입장해 주세요."
@@ -1647,6 +1649,12 @@ export class RoomDO{
           this.mf.startPayload={mode:'mathfront',serverRelease:'20261216-mf-authority1',serverAuthority:true,roster,host:'server',seed,startedAt:stamp,serverNow:stamp,remainingMs:180000,endsAt:stamp+180000,matchId:'mf:'+stamp+':'+seed};
           this.mf.endTimer=setTimeout(()=>this._finishMathfront(),180000);
         }
+        if(this.meta.mode==='jellyrun'){
+          const roster=Array.from(this.users.entries()).filter(([id])=>id!==this._cpuUid()).map(([sid,u])=>({sid:String(sid),nick:safeNick(u.nick),seat:u.seat})).sort((a,b)=>a.seat-b.seat);
+          if(roster.length>8||roster.length<2)return;
+          const stamp=now(),seed=Math.floor(Math.random()*0xffffffff);
+          this.jr={roster,engine:new JellyEngine(roster,seed,stamp),tickTimer:null,ended:false,startPayload:{mode:'jellyrun',serverAuthority:true,roster,seed,startedAt:stamp,serverNow:stamp,matchId:'jr:'+stamp+':'+seed}};
+        }
         if(this.meta.mode==='malrang'){
           const roster=Array.from(this.users,([sid,u])=>({sid:String(sid),nick:safeNick(u.nick)}));
           this.ml=createMalrang(roster,"server");this.ml.mode=this.meta.malrangMode==='hard'?'hard':'normal';
@@ -1656,6 +1664,7 @@ export class RoomDO{
         this._guardActiveMatch();
         if(this.mx?.engine&&['mathexplorer','math-explorer'].includes(this.meta.mode))this._startExplorer();
         if(this.meta.mode==='mathfront')this._startMathfront();
+        if(this.meta.mode==='jellyrun')this._startJelly();
         if(this.meta.mode==='suhaktokki')this._startTokki();
         if(this.meta.mode==='backrooms3d'){this._scheduleBackroomsClock();this._startBackroomsObjectives();}
         if(this.meta.mode==='togester')this._startTogester();
@@ -1664,7 +1673,7 @@ export class RoomDO{
         this.meta.status = "playing";
         this._scheduleLobbyUpdate();
         if(this.meta.mode==='malrang'){this._broadcast('started',{mode:'malrang',startPayload:malrangPublic(this.ml),protocolVersion:PROTOCOL_VERSION});}
-        else if(this.meta.mode==='mathfront'){this._broadcast('started',{mode:'mathfront',startPayload:this.mf.startPayload,protocolVersion:PROTOCOL_VERSION});}else if (this.meta.mode === "suhaktokki"){
+        else if(this.meta.mode==='mathfront'){this._broadcast('started',{mode:'mathfront',startPayload:this.mf.startPayload,protocolVersion:PROTOCOL_VERSION});}else if(this.meta.mode==='jellyrun'){this._broadcast('started',{mode:'jellyrun',startPayload:this.jr.startPayload,protocolVersion:PROTOCOL_VERSION});}else if (this.meta.mode === "suhaktokki"){
           this._broadcast("started", { mode: this.meta.mode, startPayload: skStartPayload, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
         } else if (this.meta.mode === "mathexplorer" || this.meta.mode === "math-explorer"){
           this._broadcast("started", { mode: this.meta.mode, startPayload: mxStartPayload, protocolVersion:PROTOCOL_VERSION, nativeStateRelay:true });
@@ -1799,6 +1808,11 @@ export class RoomDO{
       }
 
       // ----- Backrooms3d relay (generic packet) -----
+      if(t==='jr_sync'){this._syncJelly(ws,uid);return;}
+      if(t==='jr_msg'){
+        const jr=this.jr,m=d?.msg;if(this.meta.mode!=='jellyrun'||this.meta.phase!=='playing'||!jr?.engine||jr.ended||!this.users.has(uid)||!m||typeof m!=='object'||m.matchId!==jr.startPayload.matchId||!['state','finish','fell','crown'].includes(m.kind))return;
+        jr.engine.input(String(uid),m,now());if(m.kind!=='state')this._flushJelly();return;
+      }
       if(t==='mf_sync'){this._syncMathfront(ws,uid);return;}
       if(t==='mf_msg'){
         const mf=this.mf,m=d?.msg;if(this.meta.mode!=='mathfront'||this.meta.phase!=='playing'||!mf?.engine||mf.ended||!this.users.has(uid)||!m||typeof m!=='object'||JSON.stringify(m).length>16000||m.matchId!==mf.startPayload.matchId)return;
@@ -2306,6 +2320,7 @@ export class RoomDO{
       // reconnecting/late-joining clients receive a ghost player forever.
       try{
         if (this.br && this.br.latestStates) delete this.br.latestStates[String(uid)];
+        if(this.meta.mode==='jellyrun'&&this.meta.phase==='playing'&&this.jr?.engine&&!this.jr.ended){this.jr.engine.leave(String(uid),now());this._flushJelly();}
         if(this.meta.mode==='mathfront'&&this.meta.phase==='playing'&&this.mf){const slot=this.mf.roster.find(p=>p.sid===String(uid));const changed=slot&&!slot.ai;if(slot)slot.ai=true;this.mf.engine?.offline(String(uid),true);if(changed)this._broadcast('mf_msg',{msg:{kind:'peer_left',from:'server',matchId:this.mf.startPayload?.matchId||'',sid:String(uid),host:'server'}});}
         if (this.meta.mode === "backrooms3d" && this.meta.phase === "playing"){
           this.br.objectives?.leave(String(uid));this._flushBackroomsObjectives();
@@ -2383,7 +2398,7 @@ export class RoomDO{
     }
     this._stopTokki();
     this._stopTogester();this._stopSnake();this._stopAuthority();this._stopMalrangEngine();this._stopDungeon();this._stopForbiddenRound();this._stopSoccerEngine();
-    this.ml=null;this.mf=null;
+    this.ml=null;this.mf=null;if(this.jr)clearInterval(this.jr.tickTimer);this.jr=null;
     this.tour=null;
     this.tg={players:{},floors:{},buttons:{},boxes:{},level:1,floorUsed:{},itemOwners:{},puzzle:null,lastBroadcast:0,timer:null};
     this.pb={state:null};
@@ -2977,6 +2992,23 @@ export class RoomDO{
     if(quiz&&stamp-quiz.at<60000)this._send(ws,'mf_msg',{msg:{kind:'quiz',quiz:quiz.public,from:'server',matchId}});
     if(returning)this._broadcast('mf_msg',{msg:{kind:'peer_return',from:'server',matchId,sid:String(uid),host:'server'}});
   }
+  _syncJelly(ws,uid){
+    const jr=this.jr;if(this.meta.mode!=='jellyrun'||this.meta.phase!=='playing'||!jr?.engine||this.userSockets.get(uid)!==ws||!jr.engine.players.has(String(uid)))return;
+    const stamp=now();if(ws._jrSyncAt&&stamp-ws._jrSyncAt<400)return;ws._jrSyncAt=stamp;
+    this._send(ws,'jr_start',{startPayload:{...jr.startPayload,serverNow:stamp}});
+    this._send(ws,'jr_msg',{msg:{...jr.engine.snapshot(stamp),from:'server',matchId:jr.startPayload.matchId}});
+  }
+  _startJelly(){
+    const jr=this.jr;if(!jr?.engine||jr.tickTimer)return;
+    jr.tickTimer=setInterval(()=>{if(this.jr!==jr||this.meta.phase!=='playing'||jr.ended){clearInterval(jr.tickTimer);jr.tickTimer=null;return;}try{jr.engine.step(now());this._flushJelly();}catch(error){console.error('Jelly room tick',error);jr.ended=true;clearInterval(jr.tickTimer);jr.tickTimer=null;this._broadcast('system',{text:'게임 서버 오류로 종료되었습니다. 다시 시작해 주세요.'});this._endAndBackToLobby(0);}},33);
+    this._flushJelly();
+  }
+  _flushJelly(){
+    const jr=this.jr;if(!jr?.engine||jr.ended)return;const stamp=now(),matchId=jr.startPayload.matchId;
+    for(const m of jr.engine.events.splice(0)){const msg={...m,from:'server',matchId};if(m.kind==='round')msg.round={...m.round,serverNow:stamp};this._broadcast('jr_msg',{msg});}
+    const res=jr.engine.result;if(res){jr.ended=true;clearInterval(jr.tickTimer);jr.tickTimer=null;this._broadcast('result',{mode:'jellyrun',matchId,done:true,winnerSid:res.winnerSid,winnerNick:res.winnerNick,returnDelayMs:5000});this._endAndBackToLobby(5000);}
+    else if(![...jr.engine.players.values()].some(p=>!p.left)){jr.ended=true;clearInterval(jr.tickTimer);jr.tickTimer=null;this._endAndBackToLobby(0);}
+  }
   _startMathfront(){
     const mf=this.mf;if(!mf?.engine||mf.tickTimer)return;
     mf.tickTimer=setInterval(()=>{if(this.mf!==mf||this.meta.phase!=='playing'||mf.ended){clearInterval(mf.tickTimer);mf.tickTimer=null;return;}try{mf.engine.step(now());this._flushMathfront();}catch(error){console.error('Mathfront room tick',error);mf.ended=true;clearInterval(mf.tickTimer);clearTimeout(mf.endTimer);mf.tickTimer=null;this._broadcast('system',{text:'게임 서버 오류로 종료되었습니다. 다시 시작해 주세요.'});this._endAndBackToLobby(0);}},33);
@@ -3565,7 +3597,7 @@ export class RoomDO{
     this._stopActiveMatchGuard();
     // Keep the last authoritative snapshot until the result screen ends. Do not
     // destroy engines here; reconnect/read-only sync may still need their state.
-    const intervals=[[this,'authorityTimer'],[this,'dwTimer'],[this,'gkTimer'],[this.tg,'engineTimer'],[this.st,'tick'],[this.sc,'engineTimer'],[this.ml,'engineTimer'],[this.mf,'tickTimer'],[this.sk,'timer'],[this.mx,'timer'],[this.br,'objectiveTimer']];
+    const intervals=[[this,'authorityTimer'],[this,'dwTimer'],[this,'gkTimer'],[this.tg,'engineTimer'],[this.st,'tick'],[this.sc,'engineTimer'],[this.ml,'engineTimer'],[this.mf,'tickTimer'],[this.jr,'tickTimer'],[this.sk,'timer'],[this.mx,'timer'],[this.br,'objectiveTimer']];
     const timeouts=[[this,'_duelNextTimer'],[this.tg,'timer'],[this.st,'timer'],[this.st,'_timer'],[this.pb,'playerTimer'],[this.sc,'timer'],[this.sc,'transitionTimer'],[this.sc,'posBroadcastTimer'],[this.ml,'timer'],[this.mf,'endTimer'],[this.br,'clockTimer'],[this.da,'timer']];
     for(const [owner,key] of intervals)if(owner?.[key]!=null){clearInterval(owner[key]);owner[key]=null;}
     for(const [owner,key] of timeouts)if(owner?.[key]!=null){clearTimeout(owner[key]);owner[key]=null;}

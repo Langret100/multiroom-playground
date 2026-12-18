@@ -16,6 +16,7 @@
  // Practice badge (bottom-right): styled per game so it reads as part of that game's HUD.
  const skins={
   backrooms3d:['#1f1c10e6','#efe2a8','#c9b46a99','#e9d77a','#221d08','2px','"Courier New",monospace'],
+  jellyrun:['#ffffffee','#7a2f6b','#ff8fb8','#ff5f8f','#fff','999px','800 11px system-ui'],
   mathfront:['#0b0f14d9','#e8eef5','#ffffff33','#f5b52e','#16110a','3px','700 11px system-ui'],
   bloomshot:['#2b1838e0','#ffe8fb','#ff9ad566','#ff8ac9','#3a0b27','14px',''],
   starpaint:['#151a3ae0','#eef0ff','#8ea2ff77','#ffd34d','#2a2100','14px',''],

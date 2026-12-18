@@ -278,7 +278,7 @@ function setupBgm(audioElId, btnId){
 
   // CPU difficulty (solo duel: 1 human + CPU)
   // Stored locally so the choice persists.
-  const localSoloModes=new Set(["malrang","dungeonwarden","mathfront","backrooms3d","soccer","geumchikeo","drawanswer","waterblast","starpaint","stackga","bloomshot","suhaktokki"]);
+  const localSoloModes=new Set(["malrang","dungeonwarden","mathfront","backrooms3d","soccer","geumchikeo","drawanswer","waterblast","starpaint","stackga","bloomshot","suhaktokki","jellyrun"]);
   let dungeonMode='arena',dungeonModeWrap=null,dungeonModeSelect=null,bloomModeWrap=null,bloomModeSelect=null,mlModeWrap=null,mlModeSelect=null;
   let stackMode='items',stackModeWrap=null,stackModeSelect=null;
   let cpuDifficulty = (localStorage.getItem("cpu_difficulty") || "low").toLowerCase();
@@ -1105,6 +1105,7 @@ function updatePreview(modeId){
     case 'br_':if(!(mode==='backrooms3d'))return;break;
     case 'mx_':if(!(mode==='mathexplorer'||mode==='math-explorer'))return;break;
     case 'mf_':if(!(mode==='mathfront'))return;break;
+    case 'jr_':if(!(mode==='jellyrun'))return;break;
     case 'sg_':case 'stack_':if(!(mode==='stackga'))return;break;
     case 'duel_':if(!(mode==='stackga'||mode==='suika'))return;break;
     default:break;
@@ -1307,6 +1308,13 @@ function updatePreview(modeId){
       return;
     }
     if (!room) return;
+    if(d.gameId==='jellyrun'&&activeGameId==='jellyrun'&&(fromMain||(!srcWin&&e.origin===location.origin))){
+      if(d.type==='jr_ready'){coop.iframeReady=true;coop.iframeLoaded=true;if(!coop.practice&&!coop._jrGameStartAck){coop.sentGameStart=false;room.send('jr_sync',{});maybeSendCoopGameStart();}return;}
+      if(d.type==='jr_ack'){coop._jrGameStartAck=true;if(!coop.practice)room.send('jr_sync',{});return;}
+      if(d.type==='jr_msg'){if(!coop.practice)room.send('jr_msg',{msg:d.msg});return;}
+      if(d.type==='jr_boot_error'){setStatus('젤리 런 초기화 오류: '+String(d.message||''),'error');return;}
+      if(d.type==='jr_practice_over'){if(coop.practice)exitGameFullscreen();return;}
+    }
     if(d.gameId==='mathfront'&&activeGameId==='mathfront'&&(fromMain||(!srcWin&&e.origin===location.origin))){if(d.type==='mf_ready'){coop.iframeReady=true;coop.iframeLoaded=true;if(!coop.practice&&!coop._mfGameStartAck){coop.sentGameStart=false;room.send('mf_sync',{});maybeSendCoopGameStart();}return;}if(d.type==='mf_boot_error'){coop._mfBootError=String(d.message||'초기화 실패');setStatus('매스프론트 초기화 오류: '+coop._mfBootError,'error');return;}if(d.type==='mf_ack'){coop._mfGameStartAck=true;installMathfrontNavigationGuard();return;}if(d.type==='mf_msg'){if(!coop.practice)room.send('mf_msg',{msg:d.msg});return;}if(d.type==='mf_practice_over'&&coop.practice){if(!coop.soloReturnTimer)coop.soloReturnTimer=setTimeout(()=>{coop.soloReturnTimer=null;if(coop.practice)exitGameFullscreen();},1500);return;}if(d.type==='mf_quit'){if(coop.practice)exitGameFullscreen();else leaveToLobby();return;}}
 
     // Local practice owns its simulation. Do not relay practice game packets to the room server.
@@ -2743,10 +2751,10 @@ function buildMathExplorerFallbackStartPayload(base){
 function maybeSendCoopGameStart(){
   try{
     if (!coop || !coop.active) return;
-    if (!coop.meta || !["suhaktokki","mathexplorer","math-explorer","backrooms3d","mathfront"].includes(coop.meta.id)) return;
+    if (!coop.meta || !["suhaktokki","mathexplorer","math-explorer","backrooms3d","mathfront","jellyrun"].includes(coop.meta.id)) return;
     if (!coop.startPayload || coop.sentGameStart) return;
     const mode=String(coop.meta.id);
-    if((['mathexplorer','math-explorer'].includes(mode)&&coop._mxGameStartAck)||(mode==='backrooms3d'&&coop._brGameStartAck)||(mode==='mathfront'&&coop._mfGameStartAck))return;
+    if((['mathexplorer','math-explorer'].includes(mode)&&coop._mxGameStartAck)||(mode==='backrooms3d'&&coop._brGameStartAck)||(mode==='mathfront'&&coop._mfGameStartAck)||(mode==='jellyrun'&&coop._jrGameStartAck))return;
     if (!coop.iframeReady && !coop.iframeLoaded) return;
     if (!duel?.iframeEl?.contentWindow) return;
     const mySid = String(mySessionId || '');
@@ -2917,6 +2925,7 @@ function startCoopEmbed(meta){
   coop._mxGameStartAck = false;
   coop._brGameStartAck = false;
   coop._mfGameStartAck = false;
+  coop._jrGameStartAck = false;
   coop.mxFrameWin = null;
   coop.soccerFrameWin = null;
   
@@ -3318,7 +3327,7 @@ try{
           // NOTE: room.state.mode can lag behind the "started" packet in some transports.
           // Accept authoritative startPayload whenever the packet carries one, using m.mode as primary.
           const startedMode = String((m && m.mode) || room?.state?.mode || "");
-          if (["suhaktokki","mathexplorer","math-explorer","backrooms3d","mathfront"].includes(startedMode)){
+          if (["suhaktokki","mathexplorer","math-explorer","backrooms3d","mathfront","jellyrun"].includes(startedMode)){
             let sp = (m && m.startPayload) ? m.startPayload : null;
             if (!sp && (startedMode === 'mathexplorer' || startedMode === 'math-explorer')){
               try{ sp = buildMathExplorerFallbackStartPayload(m || {}); }catch(_){ sp = null; }
@@ -3394,6 +3403,12 @@ try{
         if(coop._mfGameStartAck&&coop.startPayload?.startedAt===m.startPayload.startedAt)return;
         coop.startPayload=m.startPayload;coop._mfStartReceivedAt=Number(m._mfReceivedAt)||performance.now();coop.sentGameStart=false;maybeSendCoopGameStart();
       });
+      room.onMessage('jr_start',m=>{
+        if(!coop.active||coop.practice||coop.meta?.id!=='jellyrun'||!m?.startPayload)return;
+        if(coop._jrGameStartAck&&coop.startPayload?.matchId===m.startPayload.matchId)return;
+        coop.startPayload=m.startPayload;coop.sentGameStart=false;maybeSendCoopGameStart();
+      });
+      room.onMessage('jr_msg',m=>{if(coop.active&&coop.meta?.id==='jellyrun')postToMain({type:'jr_msg',gameId:'jellyrun',msg:m.msg||m});});
       room.onMessage('mf_msg',m=>{if(coop.active&&coop.meta?.id==='mathfront')postToMain({type:'mf_msg',gameId:'mathfront',msg:m.msg||m});});
       room.onMessage("br_msg", (msg)=>{
         const inner = (msg && msg.msg) ? msg.msg : msg;
@@ -3611,7 +3626,7 @@ try{
         try{ stopGameBgm(); }catch(_){ }
         // StarPaint/Bloomshot/Slime Arena own their result presentation.
         const activeEmbeddedId=String(coop?.meta?.id||room?.state?.mode||'');
-        const starpaintResultActive=[r?.mode,activeEmbeddedId].some(id=>id==='malrang'||id==='starpaint'||id==='waterblast'||id==='bloomshot'||id==='mathfront');
+        const starpaintResultActive=[r?.mode,activeEmbeddedId].some(id=>id==='malrang'||id==='starpaint'||id==='waterblast'||id==='bloomshot'||id==='mathfront'||id==='jellyrun');
         if (!starpaintResultActive) showResultOverlay(r);
         // Let embedded games show their own win/lose overlay too.
         postToAllIframes({ type: "duel_result", payload: r });

@@ -129,6 +129,7 @@
     case 'br_':return mode==='backrooms3d';
     case 'mx_':return mode==='mathexplorer'||mode==='math-explorer';
     case 'mf_':return mode==='mathfront';
+    case 'jr_':return mode==='jellyrun';
     case 'sg_':case 'stack_':return mode==='stackga';
     case 'duel_':return mode==='stackga'||mode==='suika';
     default:return true;
@@ -319,7 +320,7 @@ this.state.playerCount = humans.length;
 
 // Host does not need to be ready; only non-host human players must be ready.
 const nonHost = humans.filter(p => !p.isHost);
-const COOP_MODES = new Set(["mathfront","malrang","bloomshot","togester","snaketail","suhaktokki","drawanswer","mathexplorer","math-explorer","backrooms3d","soccer","geumchikeo","starpaint","waterblast","dungeonwarden"]);
+const COOP_MODES = new Set(["mathfront","jellyrun","malrang","bloomshot","togester","snaketail","suhaktokki","drawanswer","mathexplorer","math-explorer","backrooms3d","soccer","geumchikeo","starpaint","waterblast","dungeonwarden"]);
 const isCoop = COOP_MODES.has(String(this.state.mode||""));
 const isDuel = !isCoop;
 const needsEven = ["soccer","mathfront"].includes(String(this.state.mode||""));
@@ -456,7 +457,7 @@ if (isDuel && humans.length === 1){
         "sk_msg",
         // MathExplorer (coop)
         "mx_msg",
-        "mf_msg","mf_start",
+        "mf_msg","mf_start","jr_msg","jr_start",
         // Backrooms3d (coop)
         "br_msg","br_batch",
         // Soccer (coop) — server → client relays (positions/ball/score/timer/roster/end)
