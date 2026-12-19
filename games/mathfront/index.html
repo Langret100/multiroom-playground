@@ -130,6 +130,7 @@ body.board #board{display:block}
 #overlay button.go{font:700 16px var(--f);letter-spacing:.12em;padding:12px 28px;border:0;background:var(--acc);color:#15130f;cursor:pointer;margin-top:6px}
 #overlay button.go:disabled{opacity:.5}
 #error{color:#ff8a7a;font-weight:700}
+.go.exit{margin-top:8px;background:rgba(255,255,255,.1);color:var(--ink)}.go[hidden]{display:none}
 #actions{position:fixed;right:14px;top:14px;display:flex;flex-direction:row;gap:4px;z-index:6;opacity:.75;transition:opacity .15s}
 #actions:hover{opacity:1}
 #actions button{font:600 12px var(--f);padding:5px 10px;border:1px solid var(--line);background:rgba(10,13,18,.6);color:var(--ink);cursor:pointer}
@@ -204,11 +205,12 @@ body.touch #perf{top:auto;bottom:12px}
     </div>
     <p id="error"></p>
     <button type="button" class="go" id="go" disabled>불러오는 중…</button>
+    <button type="button" class="go exit" id="oExit" hidden>나가기</button>
   </div>
 </div>
-<script src="core.js?v=20261219-city3"></script>
-<script src="engine.js?v=20261219-city3"></script>
-<script src="render.js?v=20261219-city3"></script>
-<script src="game.js?v=20261219-city3"></script>
+<script src="core.js?v=20261219-city4"></script>
+<script src="engine.js?v=20261219-city4"></script>
+<script src="render.js?v=20261219-city4"></script>
+<script src="game.js?v=20261219-city4"></script>
 </body>
 </html>

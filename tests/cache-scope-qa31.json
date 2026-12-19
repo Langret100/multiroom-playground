@@ -11,8 +11,8 @@
                 },
     "registry.js":  {
                         "path":  "js/games/registry.js",
-                        "version":  "20261219-mf3",
-                        "sha256":  "765e87ae1dadb50a9abb1cba6ed8f07d54259c84e3fdc225a317f750e1929e07"
+                        "version":  "20261219-mf4",
+                        "sha256":  "c06911b307725deff266f5c3b923b191c263d17aa8a7b140007587124458e8d5"
                     },
     "lobby.js":  {
                      "path":  "js/pages/lobby.js",

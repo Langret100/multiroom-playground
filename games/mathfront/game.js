@@ -455,7 +455,7 @@ function movement(dt, t) {
 
 // ------------------------------------------------------------------ input
 const touch = {active: false, mx: 0, my: 0, fire: false, crouch: false, jump: false, stickId: null, lookId: null, fireId: null, lx: 0, ly: 0, sx: 0, sy: 0};
-let locked = false, freeLook = false, edgeX = 0, triggerHeld = false, adsHeld = false, clickAt = 0;
+let locked = false, freeLook = false, canLock = false, edgeX = 0, triggerHeld = false, adsHeld = false, clickAt = 0;
 function lookBy(dx, dy) {
   const zoom = me.fov / 1.26, k = .0022 * settings.sens * zoom;
   me.yaw = wrap(me.yaw - dx * k); me.pitch = clamp(me.pitch - dy * k, -1.45, 1.45);
@@ -481,19 +481,19 @@ function lockPointer() {
 }
 function useCursor() {
   if (locked || freeLook || touch.active) return;
+  if (canLock) { setClickHint(true); return; }
   freeLook = true; document.body.classList.add('free'); setClickHint(false); toast('마우스를 화면 끝으로 밀면 계속 돌아갑니다');
 }
 document.addEventListener('pointerlockerror', () => setTimeout(useCursor, 400));
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas; document.body.classList.toggle('locked', locked);
-  if (locked) { freeLook = false; edgeX = 0; document.body.classList.remove('free'); setClickHint(false); }
-  // Online matches keep running: a light hint instead of a full-screen menu over the fight.
-  if (!locked && st.live && !st.over && !touch.active) { triggerHeld = adsHeld = false; if (st.mode === 'online') setClickHint(true); else showPause(); }
+  if (locked) { canLock = true; freeLook = false; edgeX = 0; document.body.classList.remove('free'); setClickHint(false); }
+  if (!locked && st.live && !st.over && !touch.active) { triggerHeld = adsHeld = false; showPause(); }
 });
 document.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); document.body.classList.add('board'); renderBoard(); return; }
   if (!st.live) return;
-  if (e.code === 'Escape' && freeLook && !st.paused) { triggerHeld = adsHeld = false; showPause(); return; }
+  if (e.code === 'Escape' && !locked && overlay.classList.contains('hidden')) { triggerHeld = adsHeld = false; showPause(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft', 'KeyC', 'KeyR', 'KeyE', 'KeyG', 'KeyT', 'KeyF', 'KeyQ'].includes(e.code) || /^Digit[1-4]$/.test(e.code)) e.preventDefault();
   if (keys[e.code]) return; keys[e.code] = true;
   const digit = /^(Digit|Numpad)([1-4])$/.exec(e.code);
@@ -701,7 +701,7 @@ function drawRadar(t) {
 function setLoading(text) { const el = $('loading'); el.textContent = text || ''; el.classList.toggle('hidden', !text); }
 function showOverlay(title, text, button, enabled = true, settings = false) {
   setLoading(''); goBtn.dataset.act = ''; $('oSet').classList.toggle('hidden', !settings); $('oText').classList.toggle('hidden', !text);
-  $('oTitle').textContent = title; $('oText').textContent = text; goBtn.textContent = button; goBtn.disabled = !enabled; goBtn.hidden = !button;
+  $('oTitle').textContent = title; $('oText').textContent = text; goBtn.textContent = button; goBtn.disabled = !enabled; goBtn.hidden = !button; $('oExit').hidden = !settings || !st.live;
   overlay.classList.remove('hidden'); document.body.classList.remove('board');
 }
 function showPause() { if (st.mode === 'solo') st.paused = true; showOverlay(st.mode === 'solo' ? '일시정지' : '설정', st.mode === 'solo' ? '' : '경기는 계속 진행 중입니다', '계속하기', true, true); }
@@ -725,9 +725,9 @@ goBtn.onclick = () => {
 $('bSettings').onclick = () => { if (locked) document.exitPointerLock(); if (st.live && !st.over) showPause(); else { showOverlay('설정', '', '닫기', true, true); goBtn.dataset.act = 'close'; } };
 $('bFull').onclick = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (e) { toast('전체화면을 지원하지 않습니다'); } };
 document.addEventListener('fullscreenchange', () => { $('bFull').textContent = document.fullscreenElement ? '⛶ 창 모드' : '⛶ 전체화면'; });
-$('bExit').onclick = () => {
+$('bExit').onclick = $('oExit').onclick = () => {
   if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement) document.exitFullscreen?.();
-  if (embedded) parent.postMessage({type: st.mode === 'online' || networkExpected ? 'mf_quit' : 'solo_quit', gameId: 'mathfront'}, '*');
+  if (embedded) parent.postMessage({type: 'mf_quit', gameId: 'mathfront'}, '*');
   else location.reload();
 };
 function showResult(r) {
@@ -797,7 +797,7 @@ window.addEventListener('message', e => {
 
 // ------------------------------------------------------------------ assets
 let assetsReady = false;
-fetch('assets/runner.bin?v=20261219-city3').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
+fetch('assets/runner.bin?v=20261219-city4').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
   R.loadCharacters(buf); assetsReady = true;
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
