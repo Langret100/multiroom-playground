@@ -64,7 +64,7 @@ class MathfrontEngine {
     if (!a.alive || m.lifeSeq != null && m.lifeSeq !== a.lifeSeq || ![m.x, m.y, m.z].every(finite)) return false;
     const seq = m.seq; if (Number.isSafeInteger(seq) && seq <= a.lastStateSeq) return false;
     const elapsed = a.lastStateAt ? Math.min(1, (t - a.lastStateAt) / 1000) : .4;
-    const next = {x: clamp(m.x, -C.MAP_X, C.MAP_X), z: clamp(m.z, -C.MAP_Z, C.MAP_Z), y: clamp(m.y, .3, 45), eyeHeight: clamp(Number(m.eyeHeight) || 1.68, 1.05, 1.7), crouch: !!m.crouch, act: clamp(m.act | 0, 0, 5)};
+    const next = {x: clamp(m.x, -C.MAP_X, C.MAP_X), z: clamp(m.z, -C.MAP_Z, C.MAP_Z), y: clamp(m.y, .3, 45), eyeHeight: clamp(Number(m.eyeHeight) || 1.68, 1.05, 1.7), crouch: !!m.crouch, act: clamp(m.act | 0, 0, 6)};
     if (dist(a, next) > 8.5 * elapsed + 2 || Math.abs(next.y - a.y) > 45 * elapsed + 3 || this.g.collides(next.x, next.z, next)) {
       this.emit({kind: 'position_sync', point: {x: a.x, y: a.y, z: a.z}, lifeSeq: a.lifeSeq, stateSeq: Number.isSafeInteger(seq) ? seq : null}, a.sid); return false;
     }

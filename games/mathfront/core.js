@@ -246,14 +246,14 @@ function createGeometry() {
     }
     return null;
   }
-  // Flat wall beside a runner moving along (dx,dz): face normal, gap to the body centre and the side (1 = right).
-  function wallBeside(x, z, feet, dx, dz, range = .66) {
+  // Flat wall beside a runner moving along (dx,dz), or straight ahead: face normal, gap to the body centre and the side (1 = right).
+  function wallBeside(x, z, feet, dx, dz, range = .66, ahead = false) {
     let best = null;
     for (const b of query(colliderGrid, x - 1.2, z - 1.2, x + 1.2, z + 1.2, scratch, false)) {
       if (b.stepCollider || b.shape === 'cyl' || b.y - b.sy / 2 > feet + .35 || b.y + b.sy / 2 < feet + 1.5) continue;
       const ox = x - b.x, oz = z - b.z, gx = Math.abs(ox) - b.sx / 2, gz = Math.abs(oz) - b.sz / 2;
       let nx = 0, nz = 0, gap; if (gx > 0 && gz < .02) { nx = Math.sign(ox); gap = gx; } else if (gz > 0 && gx < .02) { nz = Math.sign(oz); gap = gz; } else continue;
-      if (gap > range || best && gap >= best.gap || Math.abs(dx * nx + dz * nz) > .75) continue;
+      if (gap > range || best && gap >= best.gap || (ahead ? dx * nx + dz * nz > -.8 : Math.abs(dx * nx + dz * nz) > .75)) continue;
       best = {nx, nz, gap, side: nx * dz - nz * dx > 0 ? 1 : -1};
     }
     return best;

@@ -450,7 +450,7 @@ function createRenderer(canvas) {
       t: Math.random() * 3, phase: Math.random(), act: '', actT: 0, fade: 1, fadeLen: .2, speed: 0, wMove: 0, wAim: 0, wHold: 1, wSprint: 0, wHit: 0, landT: 9, landPow: 0, legYaw: 0, back: false, pitch: 0, lean: 0, deadT: -1};
   };
   const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
-  const FADE = {ground: .2, crouch: .2, air: .16, slide: .16, climb: .1, wall: .18, roll: .1, dead: .14};
+  const FADE = {ground: .2, crouch: .2, air: .16, slide: .16, climb: .1, scale: .18, wall: .18, roll: .1, dead: .14};
   R.animate = function (ch, dt, s) {
     // s: {speed, moveAngle, act, actP, crouch, air, vy, dead, aiming, sprint, hit, pitch, weapon, wallSide}
     const C1 = S.clips, J = S.J, body = S.bodies[ch.body], P1 = ch.pose, P2 = ch.work;
@@ -464,7 +464,7 @@ function createRenderer(canvas) {
     ch.speed = ease(ch.speed, s.speed, 14, dt);
     const moving = s.speed > .35; ch.wMove = ease(ch.wMove, moving ? 1 : 0, 11, dt);
     // Legs follow the direction of travel (running backwards plays the gait in reverse); the torso keeps aiming.
-    let ang = moving && act !== 'climb' ? s.moveAngle : 0; if (Math.abs(ang) > 2.0) ch.back = true; else if (Math.abs(ang) < 1.7) ch.back = false;
+    let ang = moving && act !== 'climb' && act !== 'scale' ? s.moveAngle : 0; if (Math.abs(ang) > 2.0) ch.back = true; else if (Math.abs(ang) < 1.7) ch.back = false;
     if (ch.back) ang = ang > 0 ? ang - Math.PI : ang + Math.PI; ang = Math.max(-1.35, Math.min(1.35, ang)); if (act === 'wall' || act === 'dead' || act === 'roll') ang = act === 'wall' ? Math.max(-.5, Math.min(.5, ang)) : 0;
     ch.legYaw = ease(ch.legYaw, ang, 10, dt);
     const dir = ch.back ? -1 : 1, v = ch.speed;
@@ -491,6 +491,7 @@ function createRenderer(canvas) {
       if (v > 4.4) { sampleClip(J, C1.tuck, ch.t, P2); blendPose(P1, P2, .55 * Math.sin(Math.min(1, ch.actT / .55) * Math.PI)); }
     } else if (act === 'slide') sampleClip(J, C1.slide, ch.t, P1);
     else if (act === 'climb') sampleClip(J, C1.climb, (s.actP != null ? s.actP : Math.min(1, ch.actT / .5)) * C1.climb.duration, P1, false);
+    else if (act === 'scale') { ch.phase = (ch.phase + dt * .75) % 1; sampleClip(J, C1.run, ch.phase * C1.run.duration, P1); }
     else if (act === 'roll') sampleClip(J, C1.roll, .12 + (s.actP != null ? s.actP : Math.min(1, ch.actT / .7)) * (C1.roll.duration - .3), P1, false);
     else if (act === 'dead') sampleClip(J, C1.death, ch.actT, P1, false);
     ch.landT += dt;
@@ -502,7 +503,7 @@ function createRenderer(canvas) {
 
     // --- whole-body turn, wall-run / slide lean and torso aim
     ch.pitch = ease(ch.pitch, s.dead ? 0 : s.pitch || 0, 14, dt); ch.lean = ease(ch.lean, act === 'wall' ? s.wallSide * .42 : 0, 9, dt);
-    const all = S.sets[0], hold = act === 'dead' || act === 'climb' || act === 'roll' ? 0 : 1; ch.wHold = ease(ch.wHold, hold, hold ? 9 : 16, dt);
+    const all = S.sets[0], hold = act === 'dead' || act === 'climb' || act === 'scale' || act === 'roll' ? 0 : 1; ch.wHold = ease(ch.wHold, hold, hold ? 9 : 16, dt);
     const aim = ch.wHold * (s.aiming ? 1 : 0); ch.wAim = ease(ch.wAim, aim, 12, dt); ch.wSprint = ease(ch.wSprint, s.sprint && !s.aiming && act === 'ground' ? 1 : 0, 9, dt);
     turn(W, all, Q.axis(0, 1, 0, ch.legYaw), [0, 0, 0]);
     if (Math.abs(ch.lean) > .002) turn(W, all, Q.axis(0, 0, 1, -ch.lean), [0, .1, 0]);
@@ -530,6 +531,18 @@ function createRenderer(canvas) {
       armTo(W, BONE.armL, BONE.foreL, BONE.handL, mix(hl, tl), [.55, -1, .05], Q.lerp(ql0, ql, k));
     }
     M.mul(ch.gun, W.subarray(BONE.handR * 16, BONE.handR * 16 + 16), S.gunInHand);
+    ch.wScale = ease(ch.wScale || 0, act === 'scale' ? 1 : 0, 14, dt);
+    if (ch.wScale > .01) {
+      const chest = posOf(W, BONE.chest), k = ch.wScale;
+      for (const [x, up, fore, hand, qh, at] of [[-1, BONE.armR, BONE.foreR, BONE.handR, S.qHandR, 0], [1, BONE.armL, BONE.foreL, BONE.handL, S.qHandL, .5]]) {
+        const h0 = posOf(W, hand), c = Math.cos((ch.phase + at) * Math.PI * 2), to = [chest[0] + x * .2, chest[1] + .3 + c * .24, chest[2] + .34 - Math.max(0, Math.sin((ch.phase + at) * Math.PI * 2)) * .08];
+        armTo(W, up, fore, hand, [0, 1, 2].map(n => h0[n] + (to[n] - h0[n]) * k), [x * .9, -.6, -.2], Q.lerp(Q.fromM(W.subarray(hand * 16, hand * 16 + 16)), Q.mul([], Q.axis(1, 0, 0, -1.2), qh), k));
+      }
+      if (act === 'scale') { // the gun hangs across the back
+        const qr = Q.mul([], Q.mul([], Q.axis(0, 0, 1, .6), Q.axis(1, 0, 0, -1.45)), S.qHandR), p = Q.rot(qr, S.palmR);
+        M.mul(ch.gun, M.trs(tmp2, [chest[0] - p[0], chest[1] - .12 - p[1], chest[2] - .2 - p[2]], qr, one3), S.gunInHand);
+      }
+    }
     bonesFrom(W, body, ch.bones);
   };
 

@@ -100,8 +100,8 @@ function send(m) {
 function stateMsg() {
   return {kind: 'state', seq: ++st.stateSeq, lifeSeq: me.lifeSeq, x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, eyeHeight: me.eyeHeight, yaw: me.yaw, pitch: me.pitch, crouch: me.crouch, weapon: me.weaponId, act: actCode()};
 }
-// What the body is doing, for other players: 1 slide, 2 climb, 3/4 wall run (right/left), 5 landing roll.
-function actCode() { return me.par ? 2 : me.wall ? (me.wall.side > 0 ? 3 : 4) : me.slideT > 0 && me.onGround ? 1 : me.rollT > 0 ? 5 : 0; }
+// What the body is doing, for other players: 1 slide, 2 climb, 3/4 wall run (right/left), 5 landing roll, 6 scaling a high wall.
+function actCode() { return me.par ? (me.par.tall && me.par.t < me.par.up ? 6 : 2) : me.wall ? (me.wall.side > 0 ? 3 : 4) : me.slideT > 0 && me.onGround ? 1 : me.rollT > 0 ? 5 : 0; }
 function sendState(t, force) {
   if (!me.alive || !st.live) return;
   const sig = me.x.toFixed(2) + me.y.toFixed(2) + me.z.toFixed(2) + me.yaw.toFixed(2) + me.pitch.toFixed(2) + me.crouch + actCode();
@@ -353,10 +353,26 @@ function startClimb(l, dx, dz, speed) {
   me.par = {x0: me.x, z0: me.z, f0: me.y - me.eyeHeight, l, dx, dz, t: 0, dur: low ? .2 + l.rise * .1 : .3 + l.rise * .11, up: low ? .52 : .66, out: low ? Math.max(5, Math.min(6.4, speed)) : 3.4};
   me.onGround = false; me.vy = 0; me.wall = null; me.slideT = 0; me.ads = false; play('step', {vol: .5, rate: .8});
 }
-function stepClimb(dt) {
+// High walls are scaled hand over hand. It takes about two seconds without a gun in hand, in plain sight and
+// audible: letting go of forward drops down, jump kicks off backwards.
+function startScale(l, h, t) {
+  startClimb(l, -h.nx, -h.nz, 0);
+  Object.assign(me.par, {tall: true, up: .86, dur: .3 + l.rise * .44, out: 2, nx: h.nx, nz: h.nz, gap: h.gap - .42, pulls: Math.round(l.rise / .7), pull: 0}); me.vx = me.vz = 0;
+}
+function stepClimb(dt, t) {
   const p = me.par; p.t = Math.min(1, p.t + dt / p.dur);
-  const a = Math.min(1, p.t / p.up), b = Math.max(0, (p.t - p.up) / (1 - p.up)), feet = p.f0 + (p.l.top + .02 - p.f0) * (1 - (1 - a) * (1 - a)), f = b * (2 - b) * .4 + b * .6;
-  me.x = p.x0 + (p.l.x - p.x0) * f; me.z = p.z0 + (p.l.z - p.z0) * f; me.y = feet + me.eyeHeight; me.vx = me.vy = me.vz = 0;
+  const a = Math.min(1, p.t / p.up), b = Math.max(0, (p.t - p.up) / (1 - p.up)), f = b * (2 - b) * .4 + b * .6;
+  let rise = 1 - (1 - a) * (1 - a), near = 0;
+  if (p.tall) {
+    const jump = !!(keys.Space || touch.jump), kick = jump && !me.jumpWas; me.jumpWas = jump; touch.jump = false;
+    if (a < 1 && (kick || !(keys.KeyW || keys.ArrowUp || touch.my > .2))) {
+      me.par = null; me.jumpLock = t + 450; if (kick) { me.vx = p.nx * 4.4; me.vz = p.nz * 4.4; me.vy = 4; play('step', {vol: .5, rate: .8}); } return;
+    }
+    const w = a * p.pulls * Math.PI * 2; rise = a - Math.sin(w) / (p.pulls * Math.PI * 2) * .7; near = Math.min(1, a * 8) * p.gap * (1 - f);
+    if (a < 1 && Math.floor(a * p.pulls) >= p.pull) { p.pull++; play('step', {vol: .5, rate: .7}); }
+  }
+  const feet = p.f0 + (p.l.top + .02 - p.f0) * rise;
+  me.x = p.x0 + (p.l.x - p.x0) * f + p.dx * near; me.z = p.z0 + (p.l.z - p.z0) * f + p.dz * near; me.y = feet + me.eyeHeight; me.vx = me.vy = me.vz = 0;
   if (p.t >= 1) { me.par = null; me.vx = p.dx * p.out; me.vz = p.dz * p.out; me.onGround = true; me.landT = .35; me.jumpLock = now() + 120; play('step', {vol: .35}); }
 }
 function stepWall(dt, t, fwdHeld, jump) {
@@ -374,7 +390,7 @@ function movement(dt, t) {
   const w = W[me.weaponId];
   me.parT = clamp(me.parT + (me.par ? dt * 9 : -dt * 5), 0, 1); me.rollT = Math.max(0, me.rollT - dt);
   me.roll += ((me.wall ? me.wall.side * .2 : me.par ? -.05 : me.slideT > 0 ? .05 : 0) - me.roll) * Math.min(1, dt * 10);
-  if (me.par) { stepClimb(dt); return; }
+  if (me.par) { stepClimb(dt, t); return; }
   let fwd = 0, side = 0;
   if (keys.KeyW || keys.ArrowUp) fwd += 1; if (keys.KeyS || keys.ArrowDown) fwd -= 1; if (keys.KeyD || keys.ArrowRight) side += 1; if (keys.KeyA || keys.ArrowLeft) side -= 1;
   fwd += touch.my; side += touch.mx;
@@ -400,6 +416,9 @@ function movement(dt, t) {
     if (me.onGround && jumpDown) l = G.ledge(me.x, me.z, feet0, wx, wz, .55, 2.3);
     else if (!me.onGround && me.vy < 3.2) l = G.ledge(me.x, me.z, feet0, wx, wz, .12, 1.6);
     if (l) { touch.jump = false; startClimb(l, wx, wz, curSp); return; }
+    // Too high for that, but facing it with jump held: scale the wall.
+    const h = jumpDown && !me.wall && me.vy < 3.2 && G.wallBeside(me.x, me.z, feet0, wx, wz, .75, true);
+    if (h && (l = G.ledge(me.x, me.z, feet0, -h.nx, -h.nz, 1.6, 4.9)) && l.top < 6.7) { touch.jump = false; startScale(l, h, t); return; }
     // Wall run: airborne, moving fast along a wall that is right beside us.
     if (!me.onGround && !me.wall && t > me.wallReady && curSp > 3.9 && me.vy < 4.6) {
       const dx = me.vx / curSp, dz = me.vz / curSp, h = G.wallBeside(me.x, me.z, feet0, dx, dz);
@@ -797,7 +816,7 @@ window.addEventListener('message', e => {
 
 // ------------------------------------------------------------------ assets
 let assetsReady = false;
-fetch('assets/runner.bin?v=20261219-city4').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
+fetch('assets/runner.bin?v=20261219-city5').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
   R.loadCharacters(buf); assetsReady = true;
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
@@ -872,13 +891,14 @@ function updateActors(dt, t) {
     const speed = Math.hypot(a.vx, a.vz), feet = a.y - a.eyeHeight;
     a.floor = G.supportFloor(a.x, a.z, feet + .3); const air = a.alive && feet - a.floor > .35;
     a.vyS = (a.vyS || 0) + ((a.alive && a.feetWas != null ? (feet - a.feetWas) / Math.max(dt, .004) : 0) - (a.vyS || 0)) * Math.min(1, dt * 18); a.feetWas = feet;
-    const act = a.act === 1 ? 'slide' : a.act === 2 ? 'climb' : a.act === 3 || a.act === 4 ? 'wall' : a.act === 5 ? 'roll' : null;
+    const act = a.act === 1 ? 'slide' : a.act === 2 ? 'climb' : a.act === 3 || a.act === 4 ? 'wall' : a.act === 5 ? 'roll' : a.act === 6 ? 'scale' : null;
     a.seen = R.sees(a.x, a.y - .7, a.z, 3); a.poseDt = (a.poseDt || 0) + dt; a.poseSkip = a.seen ? 0 : ((a.poseSkip || 0) + 1) % 4;
     if (!a.poseSkip) { R.animate(a.ch, a.poseDt, {act, wallSide: a.act === 4 ? -1 : 1, vy: a.vyS, sprint: speed > 5, weapon: W[a.weaponId]?.key || 'rifle', speed, moveAngle: wrap(Math.atan2(-a.vx, -a.vz) - a.yaw), crouch: a.crouch, air, dead: !a.alive, aiming: t - a.lastFire < 1500 || speed < .3, hit: a.hitT > 0, pitch: a.pitch}); a.poseDt = 0; }
     a.hitT = Math.max(0, a.hitT - dt); a.muzzle = Math.max(0, a.muzzle - dt);
     if (a.alive) a.deadFor = 0; else a.deadFor = (a.deadFor || 0) + dt;
     // Enemy footsteps: running enemies are audible, walking ones are not.
     if (a.alive && (!air || a.act === 3 || a.act === 4) && speed > 3.2) { a.stepAcc += speed * dt; if (a.stepAcc > 2.3) { a.stepAcc = 0; play('step', {x: a.x, z: a.z, vol: a.team === me.team ? .25 : .55, range: 26}); } }
+    if (a.alive && a.act === 6) { a.stepAcc += dt * 6; if (a.stepAcc > 2.3) { a.stepAcc = 0; play('step', {x: a.x, z: a.z, vol: a.team === me.team ? .35 : .8, rate: .7, range: 34}); } }
     // Spotting for the radar: visible enemies in front of me.
     if (a.alive && a.team !== me.team && me.alive && ((st.spottedCheck = (st.spottedCheck || 0) + 1) % 4 === 0)) {
       const dx = a.x - me.x, dz = a.z - me.z, d = Math.hypot(dx, dz), f = R.cam.fwd;
