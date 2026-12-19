@@ -220,11 +220,12 @@ const BONE = {};
 ['pelvis', 'spine1', 'spine2', 'chest', 'neck', 'head', 'clavL', 'armL', 'foreL', 'handL', 'clavR', 'armR', 'foreR', 'handR', 'thighL', 'calfL', 'footL', 'ballL', 'thighR', 'calfR', 'footR', 'ballR'].forEach((n, i) => { BONE[n] = i; });
 function parseAsset(buf) {
   const jsonLen = new DataView(buf).getUint32(4, true), m = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen))), base = 8 + jsonLen;
-  const mesh = (q, skinned) => ({count: q.indexCount, verts: q.vertexCount, q: q.q, pos: new Int16Array(buf, base + q.pos, q.vertexCount * 4), nrm: new Int8Array(buf, base + q.nrm, q.vertexCount * 4), col: new Uint8Array(buf, base + q.col, q.vertexCount * 4), jnt: skinned ? new Uint8Array(buf, base + q.jnt, q.vertexCount * 4) : null, wgt: skinned ? new Uint8Array(buf, base + q.wgt, q.vertexCount * 4) : null, idx: new Uint16Array(buf, base + q.idx, q.indexCount), low: skinned ? new Uint16Array(buf, base + q.low, q.lowCount) : null});
+  const mesh = (q, skinned) => ({count: q.indexCount, verts: q.vertexCount, q: q.q, pos: new Int16Array(buf, base + q.pos, q.vertexCount * 4), nrm: new Int8Array(buf, base + q.nrm, q.vertexCount * 4), col: new Uint8Array(buf, base + q.col, q.vertexCount * 4), jnt: skinned ? new Uint8Array(buf, base + q.jnt, q.vertexCount * 4) : null, wgt: skinned ? new Uint8Array(buf, base + q.wgt, q.vertexCount * 4) : null, idx: new Uint16Array(buf, base + q.idx, q.indexCount), low: q.low != null ? new Uint16Array(buf, base + q.low, q.lowCount) : null});
   const J = m.bones.length, clips = {}, weapons = {};
   for (const [k, c] of Object.entries(m.clips)) clips[k] = {frames: c.frames, fps: c.fps, duration: c.duration, rot: new Int16Array(buf, base + c.rot, c.frames * J * 4), trans: new Float32Array(buf, base + c.trans, c.frames * 3)};
   for (const [k, w] of Object.entries(m.weapons)) weapons[k] = {front: w.front, back: w.back, top: w.top, grip: w.grip, mesh: mesh(w.mesh, false)};
   return {J, parents: m.parents, armature: Float32Array.from(m.armature), clips, weapons, handR: m.handR, handL: m.handL, palmR: m.palmR, palmL: m.palmL,
+    arm: {parent: m.arm.parent, t: m.arm.t, poses: m.arm.poses, invBind: new Float32Array(buf, base + m.arm.invBind, m.arm.t.length * 16), mesh: mesh(m.arm.mesh, true)},
     bodies: m.bodies.map(b => ({t: Float32Array.from(b.t.flat()), invBind: new Float32Array(buf, base + b.invBind, J * 16), mesh: mesh(b.mesh, true)}))};
 }
 
@@ -389,6 +390,16 @@ function createRenderer(canvas) {
     let low = null; if (m.low) { low = {ib: gl.createBuffer(), count: m.low.length}; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, low.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.low, gl.STATIC_DRAW); }
     return {vb, ib, count: m.count, low, q: m.q, stride};
   };
+  // The pieces a reload swaps (magazine, rocket) go to the end of the index list so they can be drawn on their own.
+  // Picked by the bounds of each connected piece: y, then z with the muzzle at -z.
+  const LOOSE = {rifle: (lo, hi) => hi[1] < .07 && hi[2] < -.12 && lo[2] > -.28, smg: (lo, hi) => hi[1] < .035 && hi[2] < -.15, rocket: (lo, hi) => lo[2] < -.32};
+  const splitLoose = (m, pick) => {
+    if (!pick) return 0; const up = new Map(), find = k => { while (up.get(k) !== k) k = up.get(k); return k; }, key = i => [0, 1, 2].map(c => Math.round(m.pos[i * 4 + c] * m.q * 2000)).join(), keys = Array.from({length: m.verts}, (_, i) => { const k = key(i); up.set(k, k); return k; });
+    for (let i = 0; i < m.count; i += 3) { const r = find(keys[m.idx[i]]); up.set(find(keys[m.idx[i + 1]]), r); up.set(find(keys[m.idx[i + 2]]), r); }
+    const box = new Map(), body = [], part = []; for (let i = 0; i < m.verts; i++) { const r = find(keys[i]); if (!box.has(r)) box.set(r, [[9, 9, 9], [-9, -9, -9]]); const [lo, hi] = box.get(r); for (let c = 0; c < 3; c++) { const v = m.pos[i * 4 + c] * m.q; lo[c] = Math.min(lo[c], v); hi[c] = Math.max(hi[c], v); } }
+    for (let i = 0; i < m.count; i += 3) (pick(...box.get(find(keys[m.idx[i]]))) ? part : body).push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
+    m.idx = Uint16Array.from(body.concat(part)); return part.length;
+  };
   // Height of the barrel's mouth: the middle of the foremost slice of the gun mesh.
   const mouthY = m => {
     let z = 0, lo = 1e9, hi = -1e9; for (let i = 0; i < m.verts; i++) z = Math.min(z, m.pos[i * 4 + 2]);
@@ -397,9 +408,9 @@ function createRenderer(canvas) {
   };
   R.loadCharacters = function (buf) {
     S = parseAsset(buf); const J = S.J;
-    S.gpu = S.bodies.map(b => interleave(b.mesh, true));
+    S.gpu = S.bodies.map(b => interleave(b.mesh, true)); S.arm.gpu = interleave(S.arm.mesh, true);
     vmScale = VM_RIFLE_LEN / S.weapons.rifle.front;
-    for (const w of Object.values(S.weapons)) { w.gpu = interleave(w.mesh, false); w.vm = {mouth: mouthY(w.mesh) * vmScale, muzzle: Math.max(.2, w.front * vmScale)}; }
+    for (const [k, w] of Object.entries(S.weapons)) { w.loose = splitLoose(w.mesh, LOOSE[k]); w.gpu = interleave(w.mesh, false); w.vm = {mouth: mouthY(w.mesh) * vmScale, muzzle: Math.max(.2, w.front * vmScale)}; }
     // Bones moved by each joint (itself and everything below it).
     S.sets = Array.from({length: J}, (_, root) => { const m = []; for (let j = root; j < J; j++) if (j === root || m.includes(S.parents[j])) m.push(j); return m; });
     S.masks = S.sets.map(set => { const m = new Float32Array(J); for (const j of set) m[j] = 1; return m; });
@@ -580,13 +591,13 @@ function createRenderer(canvas) {
     if (boundProp !== mesh) { boundProp = mesh; attrib(P.prop, 'aPos', mesh.vb, 3, gl.FLOAT, false, 28, 0); attrib(P.prop, 'aNrm', mesh.vb, 3, gl.BYTE, true, 28, 12); attrib(P.prop, 'aCol', mesh.vb, 4, gl.UNSIGNED_BYTE, true, 28, 16); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib); }
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
   }
-  const WHITE = [1, 1, 1], FLASH_LIT = [2.3, 1.45, .85];
+  const WHITE = [1, 1, 1], FLASH_LIT = [2.3, 1.45, .85], FLASH_ARM = [1.5, 1.2, 1];
   function useProps(vp) { useProgram(P.prop); gl.uniformMatrix4fv(P.prop.u.uVP, false, vp); setLight(P.prop, true); gl.uniform1f(P.prop.u.uTime, time); gl.uniform1f(P.prop.u.uUseShadow, 1); }
-  function drawWeaponMesh(w, m, tint = WHITE) {
+  function drawWeaponMesh(w, m, tint = WHITE, first = 0, count = w.gpu.count) {
     const prog = P.prop; gl.uniform3fv(prog.u.uTint, tint); gl.uniform1f(prog.u.uEmit, 0); gl.uniform1f(prog.u.uWave, 0);
     const g = w.gpu; boundProp = null; gl.uniformMatrix4fv(prog.u.uModel, false, m); gl.uniform1f(prog.u.uQ, g.q);
     attrib(prog, 'aPos', g.vb, 3, gl.SHORT, false, 16, 0); attrib(prog, 'aNrm', g.vb, 3, gl.BYTE, true, 16, 8); attrib(prog, 'aCol', g.vb, 4, gl.UNSIGNED_BYTE, true, 16, 12);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * 2); R.stats.draws++;
   }
   function charModel(o, x, y, z, yaw) { return M.model(o, x, y, z, yaw + Math.PI); }
 
@@ -626,6 +637,81 @@ function createRenderer(canvas) {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawElements(gl.TRIANGLES, fxN / 4 * 6, gl.UNSIGNED_SHORT, 0); R.stats.draws++;
     gl.depthMask(true); gl.disable(gl.BLEND); fxN = 0;
+  }
+
+  // ---------------- first-person arms
+  // One right arm with jointed fingers; the left is the same arm mirrored, so everything below is worked out
+  // for a right arm in view space (x right, y up, -z forward) and left-hand places are given with x flipped.
+  // A hand is {p: middle of the palm, q: rotation, c: finger curl (index..little, thumb): 0 flat, 1 loose, 2 fist}.
+  const PALM = [-.03, .085, 0], ARM_TMP = new Float32Array(18 * 16), ARM_BONES = new Float32Array(18 * 12), armM = M.ident();
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  function axesM(o, x, y, z, p) { o[0] = x[0]; o[1] = x[1]; o[2] = x[2]; o[3] = 0; o[4] = y[0]; o[5] = y[1]; o[6] = y[2]; o[7] = 0; o[8] = z[0]; o[9] = z[1]; o[10] = z[2]; o[11] = 0; o[12] = p[0]; o[13] = p[1]; o[14] = p[2]; o[15] = 1; return o; }
+  // Rotation of a hand whose fingers point along f and whose palm faces n.
+  const facing = (f, n) => { const y = unit3(f), k = n[0] * y[0] + n[1] * y[1] + n[2] * y[2], x = unit3([y[0] * k - n[0], y[1] * k - n[1], y[2] * k - n[2]]); return Q.fromM(axesM(M.ident(), x, y, cross(x, y), [0, 0, 0])); };
+  const hand = (p, f, n, c) => ({p, q: facing(f, n), c: Array.isArray(c) ? c : [c, c, c, c, c]});
+  const mixHand = (a, b, t) => t <= 0 ? a : t >= 1 ? b : {p: mix3(a.p, b.p, t), q: Q.lerp(a.q, b.q, t), c: a.c.map((v, i) => v + (b.c[i] - v) * t)};
+  // Where the hands hold each gun (gun frame in metres), and where the magazine or shell goes in.
+  const hold = (r, l, mag, feeds = 1) => ({r, l, mag, feeds});
+  const HOLD = {
+    rifle: hold(hand([.012, -.03, .012], [-.12, .22, -1], [-1, 0, .1], [1.25, 1.75, 1.75, 1.75, 1.2]), hand([.012, .052, -.345], [-.75, .12, -.62], [-.5, .9, 0], [1.35, 1.4, 1.45, 1.5, .8]), [0, -.06, -.21]),
+    smg: hold(hand([.016, -.03, .012], [-.12, .22, -1], [-1, 0, .1], [1.25, 1.7, 1.7, 1.7, 1.2]), hand([.014, .048, -.3], [-.75, .12, -.62], [-.5, .9, 0], [1.2, 1.25, 1.3, 1.35, .7]), [0, -.09, -.18]),
+    shotgun: hold(hand([.016, -.03, .04], [-.12, .1, -1], [-1, .1, .1], [1.25, 1.75, 1.75, 1.75, 1.2]), hand([.014, -.03, -.39], [-.75, .12, -.62], [-.5, .9, 0], [1.3, 1.35, 1.4, 1.45, .8]), [0, -.02, -.12], 4),
+    sniper: hold(hand([.018, -.03, .04], [-.12, .1, -1], [-1, .1, .1], [1.25, 1.75, 1.75, 1.75, 1.2]), hand([.014, -.024, -.37], [-.75, .12, -.62], [-.5, .9, 0], [1.2, 1.25, 1.3, 1.35, .7]), [0, 0, -.13], 3),
+    rocket: hold(hand([.014, -.02, .012], [-.12, .22, -1], [-1, 0, .1], [1.25, 1.75, 1.75, 1.75, 1.2]), hand([.014, -.02, -.125], [-.2, .15, -1], [-1, .1, 0], [1.7, 1.7, 1.7, 1.7, 1.3]), [0, .04, -.4])
+  };
+  R.HOLD = HOLD; // for layout checks
+  const fpArm = {w: 0, act: null, both: 0};
+  function drawArm(left, h, camW, team) {
+    const A = S.arm, T = A.t, l1 = Math.hypot(T[1][0], T[1][1], T[1][2]), l2 = Math.hypot(T[2][0], T[2][1], T[2][2]), off = Q.rot(h.q, PALM), w = [h.p[0] - off[0], h.p[1] - off[1], h.p[2] - off[2]];
+    // The shoulder follows when the hand is out of reach (it is never in view); the elbow hangs down and out.
+    let s = [.2, -.3, .06], d = [w[0] - s[0], w[1] - s[1], w[2] - s[2]], len = Math.hypot(d[0], d[1], d[2]); d = [d[0] / len, d[1] / len, d[2] / len]; const far = Math.max(0, len - (l1 + l2) * .97); s = [s[0] + d[0] * far, s[1] + d[1] * far, s[2] + d[2] * far]; len -= far;
+    const pole = [.35, -1, .1], k = pole[0] * d[0] + pole[1] * d[1] + pole[2] * d[2], n = unit3([pole[0] - d[0] * k, pole[1] - d[1] * k, pole[2] - d[2] * k]), x = (l1 * l1 - l2 * l2 + len * len) / (2 * len), y = Math.sqrt(Math.max(0, l1 * l1 - x * x)), e = [0, 1, 2].map(i => s[i] + d[i] * x + n[i] * y);
+    const W = ARM_TMP, at = j => W.subarray(j * 16, j * 16 + 16), hz = Q.rot(h.q, [0, 0, 1]), hy = Q.rot(h.q, [0, 1, 0]);
+    const along = (j, a, b) => { const v = unit3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), q = Q.rot(Q.arc(hy, v), hz); axesM(at(j), cross(v, q), v, q, a); }; // no twist between hand and forearm
+    along(0, s, e); along(1, e, w); M.trs(at(2), w, h.q, one3);
+    const F = A.poses;
+    for (let j = 3; j < 18; j++) { const i = j - 3, c = h.c[i / 3 | 0]; M.trs(fkTmp, T[j], c < 1 ? Q.lerp(F.flat[i], F.loose[i], Math.max(0, c)) : Q.lerp(F.loose[i], F.fist[i], Math.min(1, c - 1)), one3); M.mul(at(j), at(A.parent[j]), fkTmp); }
+    for (let j = 0; j < 18; j++) { M.mul(tmp, at(j), A.invBind.subarray(j * 16, j * 16 + 16)); for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) ARM_BONES[j * 12 + r * 4 + c] = tmp[c * 4 + r]; }
+    armM.set(camW); if (left) { armM[0] = -armM[0]; armM[1] = -armM[1]; armM[2] = -armM[2]; gl.frontFace(gl.CW); }
+    gl.uniformMatrix4fv(P.skin.u.uModel, false, armM); gl.uniform4fv(P.skin.u.uBones, ARM_BONES);
+    gl.uniform3fv(P.skin.u.uTeamA, team[0]); gl.uniform3fv(P.skin.u.uTeamB, team[1]);
+    gl.drawElements(gl.TRIANGLES, A.gpu.count, gl.UNSIGNED_SHORT, 0); R.stats.draws++; if (left) gl.frontFace(gl.CCW);
+  }
+  // What the hands do this frame: hold the gun, feed it, throw, push off a ledge, touch the wall, climb.
+  function drawArms(vm, local, camW, vpm, dt) {
+    const H = HOLD[vm.weapon] || HOLD.rifle, a = vm.hands || {}, qg = Q.fromM(local), qm = [qg[0], -qg[1], -qg[2], qg[3]], s = vmScale, team = TEAM[vm.team] || TEAM.blue;
+    const onGun = (h, left, over) => { const p = (over || h.p).map(v => v * s), v = Q.rot(left ? qm : qg, p); return {p: [v[0] + (left ? -local[12] : local[12]), v[1] + local[13], v[2] + local[14]], q: Q.mul([], left ? qm : qg, h.q), c: h.c}; };
+    let R1 = onGun(H.r, false), L1 = onGun(H.l, true), item = null, act = null, loose = null;
+    R1.c = R1.c.slice(); R1.c[0] += vm.flash > 0 ? .3 : 0;
+    const p = a.reload || 0;
+    if (p > 0) {
+      const feed = hand([.012, 0, 0], [-.35, .25, -1], [-1, .15, 0], [1.4, 1.4, 1.45, 1.5, 1]), G = onGun(feed, true, [.02, H.mag[1], H.mag[2]]), D = {...G, p: [.12, -.42, -.3]}, n = H.feeds, u = p < .14 ? 0 : p > .8 ? 1 : (p - .14) / .66, rocket = vm.weapon === 'rocket';
+      let m; // 0 down by the pouch, 1 at the gun
+      if (n > 1) { const v = u * n % 1; m = u >= 1 ? 1 : smooth(.15, .5, v) * (1 - smooth(.72, 1, v) * (u * n < n - 1 ? 1 : 0)); item = m < .97 && u < 1 ? 'shell' : null; }
+      else { m = (rocket ? 0 : 1 - smooth(.08, .34, u)) + smooth(.52, .82, u); item = p < .82 && (rocket || u > .05) ? 'loose' : null; if (item) loose = [0, 1, 2].map(i => (D.p[i] - G.p[i]) * (1 - m) * (i ? 1 : -1)); }
+      L1 = mixHand(mixHand(D, G, m), L1, p < .14 ? 1 - smooth(0, .14, p) : smooth(.82, .97, p));
+    }
+    if (a.throwT > 0) { const u = 1 - a.throwT, f = smooth(0, .28, u); act = hand(mix3([.3, -.2, -.28], u < .28 ? [.14, .0, -.5] : [.06, -.42, -.42], u < .28 ? f : 1), [-.1, .8 - f * .5, -.5 - f * .4], [-.35, -.35 * f, -1], u < .2 ? 1.6 : .4); if (u >= .28) { const v = smooth(.28, .95, u); act.p = mix3([.14, 0, -.5], [.05, -.42, -.4], v); act.c = [.4, .4, .4, .4, .5]; } if (u < .2) item = 'nade'; }
+    else if (a.vault != null && !a.tall) { const v = a.vault; act = hand([.1, -.07 - v * .34, -.46 + v * .16], [-.25, .25, -1], [0, -1, -.15], [.7, .7, .7, .7, .5]); }
+    else if (a.wall > .35) act = hand([.36, .02 + Math.sin(a.bob * 2) * .012, -.5 + Math.cos(a.bob) * .03], [.12, .8, -.6], [1, 0, -.1], [.45, .4, .45, .55, .5]);
+    const k = 1 - Math.exp(-dt * (act ? 22 : 11)); fpArm.w += ((act ? 1 : 0) - fpArm.w) * k; if (act) fpArm.act = act;
+    if (fpArm.w > .01 && fpArm.act) L1 = mixHand(L1, fpArm.act, a.throwT > .72 ? 1 : fpArm.w);
+    fpArm.both += ((a.tall && a.vault != null ? 1 : 0) - fpArm.both) * (1 - Math.exp(-dt * 16));
+    if (fpArm.both > .01) { // hand over hand, then both palms on the edge
+      const up = a.vault != null ? a.up : 1, at = i => { const c = ((a.pull || 0) / 2 + i / 2) % 1, y = c < .36 ? -.3 + smooth(0, .36, c) * .42 : .12 - smooth(.36, 1, c) * .42, out = c < .36 ? Math.sin(c / .36 * Math.PI) * .07 : 0, g = hand([.15, y, -.47 + out], [-.08, 1, -.2], [0, .1, -1], [1.15, 1.1, 1.1, 1.15, .7]); return mixHand(g, hand([.17, -.1 - smooth(.5, 1, up) * .4, -.42], [-.2, .3, -1], [0, -1, -.2], .6), smooth(0, .3, up)); };
+      L1 = mixHand(L1, at(0), fpArm.both); R1 = mixHand(R1, at(1), fpArm.both);
+    }
+    useProgram(P.skin); gl.uniformMatrix4fv(P.skin.u.uVP, false, vpm); setLight(P.skin, true); gl.uniform1f(P.skin.u.uEmit, 0); gl.uniform1f(P.skin.u.uUseShadow, 1); gl.uniform3fv(P.skin.u.uTint, vm.flash > 0 ? FLASH_ARM : WHITE);
+    bindSkin(P.skin, S.arm.gpu); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, S.arm.gpu.ib);
+    drawArm(false, R1, camW, team); drawArm(true, L1, camW, team);
+    return item && {item, loose, p: [-L1.p[0], L1.p[1], L1.p[2]], q: [L1.q[0], -L1.q[1], -L1.q[2], L1.q[3]]};
+  }
+  // Shell or grenade in the left hand.
+  const ITEM = {shell: [[.02, .02, .065], [.75, .16, .12]], nade: [[.055, .07, .055], [.22, .3, .2]]};
+  function drawItem(it, qg, camW) {
+    const d = ITEM[it.item], m = M.trs(M.ident(), [it.p[0] + .004, it.p[1] + .01, it.p[2] - .01], it.item === 'nade' ? it.q : qg, one3);
+    for (let c = 0; c < 3; c++) for (let i = 0; i < 3; i++) m[c * 4 + i] *= d[0][c]; drawProp(unitBox, M.mul(M.ident(), camW, m), d[1]);
   }
 
   // ---------------- main draw
@@ -688,10 +774,11 @@ function createRenderer(canvas) {
       const sc = M.ident(); sc[0] = sc[5] = sc[10] = vmScale;
       const m1 = M.mul(M.ident(), camW, local), vmModel = M.mul(M.ident(), m1, sc);
       const vpm = M.mul(M.ident(), vP, V);
-      // First person shows the weapon only (no arms).
-      useProps(vpm);
+      const item = drawArms(vm, local, camW, vpm, scene.dt || .016);
+      useProps(vpm); if (item && !item.loose) drawItem(item, Q.fromM(local), camW);
       const w = S.weapons[vm.weapon] || S.weapons.rifle;
-      drawWeaponMesh(w, vmModel, vm.flash > 0 ? FLASH_LIT : WHITE);
+      const out = item && item.loose, tint = vm.flash > 0 ? FLASH_LIT : WHITE; drawWeaponMesh(w, vmModel, tint, 0, w.gpu.count - (out ? w.loose : 0));
+      if (out && w.loose) { const m = vmModel.slice(); for (let i = 0; i < 3; i++) m[12 + i] += camW[i] * out[0] + camW[4 + i] * out[1] + camW[8 + i] * out[2]; drawWeaponMesh(w, m, tint, w.gpu.count - w.loose, w.loose); }
       // The barrel's mouth, and the world point that shows at the same spot on screen: tracers start there.
       const vi = R.vmInfo(vm.weapon), mz = [0, vi.mouth, -vi.muzzle - .03];
       const px = m1[0] * mz[0] + m1[4] * mz[1] + m1[8] * mz[2] + m1[12], py = m1[1] * mz[0] + m1[5] * mz[1] + m1[9] * mz[2] + m1[13], pz = m1[2] * mz[0] + m1[6] * mz[1] + m1[10] * mz[2] + m1[14];

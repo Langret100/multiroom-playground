@@ -54,6 +54,36 @@ function buildBody(g, targetTris) {
 }
 const bodies = [buildBody(A, 6200), buildBody(F, 6200)];
 
+// ---------- first-person arm: the right arm with every finger joint; the left one is its mirror image
+const ARM = ['upperarm', 'lowerarm', 'hand', ...['index', 'middle', 'ring', 'pinky', 'thumb'].flatMap(f => [1, 2, 3].map(k => f + '_0' + k))].map(n => n + '_r');
+function buildArm(g, targetTris) {
+  const names = g.skin.joints.map(n => g.json.nodes[n].name), to = names.map(n => ARM.indexOf(n.replace('_04_leaf_r', '_03_r').replace('clavicle_r', 'upperarm_r'))), mesh = g.json.meshes[g.json.nodes.find(n => n.skin != null).mesh], out = {p: [], n: [], c: [], j: [], w: [], idx: []}, parts = [];
+  for (const prim of mesh.primitives) {
+    const P = g.acc(prim.attributes.POSITION), J = g.acc(prim.attributes.JOINTS_0), W = g.acc(prim.attributes.WEIGHTS_0), ix = g.acc(prim.indices), key = new Map(), map = new Int32Array(P.length / 3), pos = [], jn = [], wt = [];
+    for (let v = 0; v < P.length / 3; v++) {
+      let arm = 0; const acc = new Map(); for (let c = 0; c < 4; c++) { const w = W[v*4+c], b = to[J[v*4+c]]; if (!w || b < 0) continue; if (names[J[v*4+c]] !== 'clavicle_r') arm += w; acc.set(b, (acc.get(b) || 0) + w); }
+      if (arm < .5) { map[v] = -1; continue; }
+      const k = [0, 1, 2].map(a => Math.round(P[v*3+a] * 2e4)).join(); if (key.has(k)) { map[v] = key.get(k); continue; }
+      const list = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4); while (list.length < 4) list.push([0, 0]); const sum = list.reduce((s, l) => s + l[1], 0);
+      key.set(k, map[v] = pos.length / 3); pos.push(P[v*3], P[v*3+1], P[v*3+2]); jn.push(...list.map(l => l[0])); wt.push(...list.map(l => l[1] / sum));
+    }
+    const tri = []; for (let i = 0; i < ix.length; i += 3) { const t = [map[ix[i]], map[ix[i+1]], map[ix[i+2]]]; if (Math.min(...t) >= 0 && new Set(t).size === 3) tri.push(...t); }
+    parts.push({joint: /Joint/.test(g.json.materials[prim.material].name), pos, jn, wt, tri});
+  }
+  const total = parts.reduce((s, p) => s + p.tri.length / 3, 0);
+  for (const {joint, pos, jn, wt, tri} of parts) {
+    const [sim, err] = MeshoptSimplifier.simplify(Uint32Array.from(tri), Float32Array.from(pos), 3, Math.min(tri.length, Math.round(targetTris * tri.length / 3 / total) * 3), .01, ['LockBorder']);
+    console.log('arm', joint ? 'joints' : 'main', tri.length / 3, '->', sim.length / 3, 'err', err.toFixed(4));
+    const nrm = new Float64Array(pos.length), P3 = i => pos.slice(i*3, i*3+3), used = new Map();
+    for (let i = 0; i < sim.length; i += 3) { const [a, b, c] = [P3(sim[i]), P3(sim[i+1]), P3(sim[i+2])], u = b.map((x, k) => x - a[k]), v = c.map((x, k) => x - a[k]), n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]; for (let k = 0; k < 3; k++) for (let a2 = 0; a2 < 3; a2++) nrm[sim[i+k]*3+a2] += n[a2]; }
+    for (const i of sim) { let o = used.get(i); if (o == null) { o = out.p.length / 3; used.set(i, o); out.p.push(...P3(i)); const n = [nrm[i*3], nrm[i*3+1], nrm[i*3+2]], l = Math.hypot(...n) || 1; out.n.push(...n.map(x => x / l)); out.c.push(255, 255, 255, joint ? 2 : 1); out.j.push(...jn.slice(i*4, i*4+4)); out.w.push(...wt.slice(i*4, i*4+4)); } out.idx.push(o); }
+  }
+  const parent = ARM.map((n, i) => i < 3 ? i - 1 : (i - 3) % 3 ? i - 1 : 2), inv = ARM.map(n => Array.from(g.ibm.subarray(names.indexOf(n) * 16, names.indexOf(n) * 16 + 16))), bind = inv.map(m => M4.invert(m));
+  const fingers = W => ARM.slice(3).map((n, i) => quat(M4.mul(M4.invert(W[ARM[parent[i + 3]]]), W[n])).map(x => +x.toFixed(4)));
+  return {mesh: out, parent, invBind: inv.flat(), t: ARM.map((n, i) => i ? M4.mul(M4.invert(bind[parent[i]]), bind[i]).slice(12, 15).map(x => +x.toFixed(5)) : [0, 0, 0]),
+    poses: {flat: fingers(A.pose(null)), loose: fingers(B.pose('Slide_Loop', 1)), fist: fingers(A.pose('Idle_Loop', 0)), grip: fingers(grip)}};
+}
+
 // ---------- animations: [source clip, output name, fps, start, end]
 const CLIPS = [
   [A, 'Pistol_Idle_Loop', 'idle', 15], [A, 'Walk_Loop', 'walk', 20], [A, 'Jog_Fwd_Loop', 'run', 30], [A, 'Sprint_Loop', 'sprint', 30], [A, 'Crouch_Idle_Loop', 'crouch', 10], [A, 'Crouch_Fwd_Loop', 'sneak', 20],
@@ -61,6 +91,7 @@ const CLIPS = [
   [B, 'ClimbUp_1m', 'climb', 30], [B, 'Slide_Loop', 'slide', 10], [B, 'NinjaJump_Idle_Loop', 'tuck', 10]
 ];
 const quat = m => { const t = m[0] + m[5] + m[10]; let q; if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(m[6]-m[9])/s, (m[8]-m[2])/s, (m[1]-m[4])/s, s/4]; } else if (m[0] > m[5] && m[0] > m[10]) { const s = Math.sqrt(1 + m[0] - m[5] - m[10]) * 2; q = [s/4, (m[4]+m[1])/s, (m[8]+m[2])/s, (m[6]-m[9])/s]; } else if (m[5] > m[10]) { const s = Math.sqrt(1 + m[5] - m[0] - m[10]) * 2; q = [(m[4]+m[1])/s, s/4, (m[9]+m[6])/s, (m[8]-m[2])/s]; } else { const s = Math.sqrt(1 + m[10] - m[0] - m[5]) * 2; q = [(m[8]+m[2])/s, (m[9]+m[6])/s, s/4, (m[1]-m[4])/s]; } const l = Math.hypot(...q); return q.map(x => x / l); };
+const arm = buildArm(A, 3200);
 const clips = {}, rootInv = M4.invert(bodies[0].armature);
 for (const [g, src, name, fps, t0 = 0, t1] of CLIPS) {
   const end = Math.min(t1 ?? 1e9, g.pose(src, 0).duration), frames = Math.max(2, Math.round((end - t0) * fps) + 1), rot = new Int16Array(frames * BONES.length * 4), trans = new Float32Array(frames * 3);
@@ -109,18 +140,19 @@ function weldMesh(m, skinned) { // merge identical vertices
   for (const i of m.idx) { const k = [...m.p.slice(i*3, i*3+3).map(x => Math.round(x * 5e3)), ...m.n.slice(i*3, i*3+3).map(x => Math.round(x * 60)), ...m.c.slice(i*4, i*4+4)].join(); let t = seen.get(k); if (t == null) { t = o.p.length / 3; seen.set(k, t); o.p.push(...m.p.slice(i*3, i*3+3)); o.n.push(...m.n.slice(i*3, i*3+3)); o.c.push(...m.c.slice(i*4, i*4+4)); if (skinned) { o.j.push(...m.j.slice(i*4, i*4+4)); o.w.push(...m.w.slice(i*4, i*4+4)); } } o.idx.push(t); }
   return o;
 }
-function pack(src, skinned) {
+function pack(src, skinned, low = skinned) {
   const m = weldMesh(src, skinned), vc = m.p.length / 3, q = Math.max(...m.p.map(Math.abs)) / 32767, r = {vertexCount: vc, indexCount: m.idx.length, q};
   if (vc > 65535) throw new Error('too many vertices');
   const p4 = new Int16Array(vc * 4), n4 = new Int8Array(vc * 4); for (let i = 0; i < vc; i++) for (let c = 0; c < 3; c++) { p4[i*4+c] = Math.round(m.p[i*3+c] / q); n4[i*4+c] = Math.round(m.n[i*3+c] * 127); }
   r.pos = push(p4); r.nrm = push(n4); r.col = push(Uint8Array.from(m.c));
   if (skinned) { r.jnt = push(Uint8Array.from(m.j)); const w = new Uint8Array(vc * 4); for (let i = 0; i < vc; i++) { let s = 0; for (let c = 1; c < 4; c++) { w[i*4+c] = Math.round(m.w[i*4+c] * 255); s += w[i*4+c]; } w[i*4] = 255 - s; } r.wgt = push(w); }
   r.idx = push(Uint16Array.from(m.idx));
-  if (skinned) { const low = MeshoptSimplifier.simplify(Uint32Array.from(m.idx), Float32Array.from(m.p), 3, 1700 * 3, .05, ['LockBorder'])[0]; r.low = push(Uint16Array.from(low)); r.lowCount = low.length; console.log('low detail', low.length / 3); }
+  if (low) { const low = MeshoptSimplifier.simplify(Uint32Array.from(m.idx), Float32Array.from(m.p), 3, 1700 * 3, .05, ['LockBorder'])[0]; r.low = push(Uint16Array.from(low)); r.lowCount = low.length; console.log('low detail', low.length / 3); }
   return r;
 }
 const meta = {version: 2, bones: BONES, parents: bodies[0].joints.map(j => j.parent), armature: bodies[0].armature,
   bodies: bodies.map(b => ({t: b.joints.map(j => j.t), r: b.joints.map(j => j.r), invBind: push(Float32Array.from(b.invBind)), mesh: pack(b.mesh, true)})),
+  arm: {parent: arm.parent, t: arm.t, poses: arm.poses, invBind: push(Float32Array.from(arm.invBind)), mesh: pack(arm.mesh, true, false)},
   // hand orientation while a gun points straight ahead (+z) in model space
   handR: grip.hand_r.slice(0, 12), handL: grip.hand_l.slice(0, 12), palmR: M4.point(M4.invert(grip.hand_r), grip.index_01_r.slice(12, 15)), palmL: M4.point(M4.invert(grip.hand_l), grip.middle_01_l.slice(12, 15)),
   clips: Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, {frames: c.frames, fps: c.fps, duration: c.duration, rot: push(c.rot), trans: push(c.trans)}])),

@@ -40,22 +40,42 @@ $('vol').oninput = e => { settings.vol = +e.target.value; applySettings(); saveS
 $('xcol').onchange = e => { settings.xcol = e.target.value; applySettings(); saveSettings(); };
 
 // ------------------------------------------------------------------ audio
-const audio = {ctx: null, master: null, buf: {}, noise: null};
+const audio = {ctx: null, master: null, buf: {}};
 const SOUND_FILES = {rifle: 'rifle.wav', reload: 'reload.wav', hit: 'hit-confirm.wav', hurt: 'hurt.wav', boom: 'explosion.ogg', boomFar: 'explosion-low.ogg', bounce: 'bounce.ogg', pin: 'pin.ogg'};
 function initAudio() {
   if (audio.ctx) { if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {}); return; }
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext; audio.ctx = new Ctx();
     audio.master = audio.ctx.createGain(); audio.master.gain.value = settings.vol; audio.master.connect(audio.ctx.destination);
-    const n = audio.ctx.createBuffer(1, Math.floor(audio.ctx.sampleRate * .09), audio.ctx.sampleRate), d = n.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-    audio.noise = n;
+    makeSteps();
     for (const [k, f] of Object.entries(SOUND_FILES)) fetch('assets/audio/' + f).then(r => r.ok ? r.arrayBuffer() : Promise.reject(f)).then(b => audio.ctx.decodeAudioData(b)).then(b => { audio.buf[k] = b; }).catch(() => {});
   } catch (e) { audio.ctx = null; }
 }
+// Movement sounds are made here: a low thump plus filtered noise. Each comes in four takes so steps never repeat exactly.
+function makeSteps() {
+  const sr = audio.ctx.sampleRate, hit = (t, at, rate) => t < at ? 0 : Math.exp((at - t) * rate);
+  const take = (len, dull, f) => Array.from({length: 4}, () => {
+    const b = audio.ctx.createBuffer(1, Math.floor(sr * len), sr), d = b.getChannelData(0), v = .9 + Math.random() * .2; let low = 0, top = 0;
+    for (let i = 0; i < d.length; i++) { const t = i / sr; low += (Math.random() * 2 - 1 - low) * dull; d[i] = f(t, low / Math.sqrt(dull), v); top = Math.max(top, Math.abs(d[i])); }
+    for (let i = 0; i < d.length; i++) d[i] *= .8 / top * Math.min(1, (d.length - i) / (sr * .01)); return b;
+  });
+  const thump = (t, hz, rate) => Math.sin(6.283 * (hz * t + hz * .02 * (1 - Math.exp(-t * 40)))) * Math.exp(-t * rate);
+  audio.buf.step = take(.17, .16, (t, n, v) => thump(t, 78 * v, 34) + n * (hit(t, 0, 60) * .55 + hit(t, .05 * v, 48) * .34)); // heel, then toe
+  audio.buf.wall = take(.2, .34, (t, n, v) => thump(t, 120 * v, 42) * .8 + n * (hit(t, 0, 70) * .7 + hit(t, .035, 22) * .28)); // sole slapping and scraping brick
+  audio.buf.grab = take(.22, .42, (t, n, v) => thump(t, 170 * v, 60) * .55 + n * (hit(t, 0, 95) * .9 + hit(t, .06 * v, 20) * .2)); // palm on the wall, sleeve after it
+  audio.buf.slide = take(.75, .2, (t, n) => n * Math.min(1, t * 30) * Math.exp(-t * 3.4) * (.75 + .25 * Math.sin(t * 160)));
+}
+// The reload recording in three pieces: magazine out, magazine in, bolt. [start, length, volume]
+const RELOAD_CUT = {out: [.12, .26, 1.5], in: [1.01, .17, .75], bolt: [1.18, .36, .6]};
+// What is heard when, as a share of the reload time; matches the hand motion in render.js.
+const reloadCues = w => w.key === 'shotgun' || w.key === 'sniper' ? Array.from({length: w.key === 'shotgun' ? 4 : 3}, (_, i, n = w.key === 'shotgun' ? 4 : 3) => [.14 + .66 * (i + .5) / n, 'in']).concat([[.88, 'bolt']]) : w.rocket ? [[.67, 'in'], [.86, 'bolt']] : [[.17, 'out'], [.67, 'in'], [.86, 'bolt']];
+function reloadSound(t) {
+  if (!me.reloadUntil || !me.alive) return; const p = reloadPart(t);
+  for (const cues = reloadCues(W[me.weaponId]); me.cue < cues.length && p >= cues[me.cue][0]; me.cue++) { const k = cues[me.cue][1]; play('reload', {vol: RELOAD_CUT[k][2], cut: RELOAD_CUT[k], rate: [1, 1.12, .9, .85, .75][me.weaponId] || 1}); if (k === 'in') me.kick = Math.max(me.kick, .25); }
+}
 function play(name, o = {}) {
   const A = audio; if (!A.ctx || A.ctx.state !== 'running') return;
-  const buf = name === 'step' ? A.noise : A.buf[name]; if (!buf) return;
+  let buf = A.buf[name]; if (Array.isArray(buf)) buf = buf[Math.random() * buf.length | 0]; if (!buf) return;
   let vol = o.vol ?? 1, pan = 0;
   if (o.x != null) {
     const dx = o.x - me.x, dz = o.z - me.z, d = Math.hypot(dx, dz);
@@ -66,11 +86,9 @@ function play(name, o = {}) {
   if (vol < .01) return;
   const src = A.ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - .5) * (o.jitter ?? .06));
   const g = A.ctx.createGain(); g.gain.value = vol;
-  let node = src;
-  if (name === 'step') { const f = A.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 200; f.Q.value = .9; node.connect(f); node = f; }
-  node.connect(g);
+  src.connect(g);
   if (pan && A.ctx.createStereoPanner) { const p = A.ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(A.master); } else g.connect(A.master);
-  src.start();
+  if (o.cut) src.start(0, o.cut[0], o.cut[1]); else src.start();
 }
 const SHOT_RATE = [1, 1.28, .72, .62, .5];
 
@@ -79,7 +97,7 @@ const st = {mode: '', mySid: 'me', team: 'blue', matchId: '', startId: '', engin
   flags: {A: 'neutral', B: 'neutral', C: 'neutral'}, scores: {blue: 0, red: 0}, crates: [], heals: [], stateSeq: 0, shotSeq: 0, lastStateAt: 0, lastStateSnap: '', kd: new Map(), spotted: new Map()};
 const actors = new Map();
 const me = {x: 0, y: 1.68, z: 49, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, eyeHeight: 1.68, crouch: false, onGround: true, alive: false, hp: 100, lifeSeq: -1, weaponId: 0, ammo: 30,
-  reloadUntil: 0, reloadStart: 0, nextFire: 0, spray: 0, lastShot: -1e9, lastShotAt: -1e9, shake: 0, punchP: 0, punchY: 0, kick: 0, ads: false, adsT: 0, zoom: 0, fov: 1.26, equipT: 1, nadeType: 0, nadeReady: 0, protectUntil: 0,
+  reloadUntil: 0, reloadStart: 0, cue: 0, nextFire: 0, spray: 0, lastShot: -1e9, lastShotAt: -1e9, shake: 0, punchP: 0, punchY: 0, kick: 0, ads: false, adsT: 0, zoom: 0, fov: 1.26, equipT: 1, nadeType: 0, nadeReady: 0, throwT: 0, protectUntil: 0,
   deathAt: 0, respawnAt: 0, killer: '', spawnSel: 'base', respawnReq: 0, landT: 0, bob: 0, stepDist: 0, swayX: 0, swayY: 0, flash: 0, muzzle: 0, hurtT: 0, deathCam: 0, quizCooldown: 0, lastZone: null,
   sprint: false, sprintT: 0, sprintLock: 0, slideT: 0, slideReady: 0, crouchWas: false, par: null, parT: 0, wall: null, wallOff: null, wallReady: 0, roll: 0, rollT: 0, jumpWas: false, streak: 0, streakAt: 0};
 const keys = Object.create(null);
@@ -255,9 +273,8 @@ function die(killer, t) {
 function equip(id) { me.weaponId = id | 0; me.ammo = W[me.weaponId].mag; me.reloadUntil = 0; me.equipT = 0; me.spray = 0; me.nextFire = now() + 350; me.ads = adsToggle = false; me.zoom = 0; }
 function startReload(silent) {
   const w = W[me.weaponId]; if (me.reloadUntil || me.ammo >= w.mag || !me.alive) return;
-  me.reloadStart = now(); me.reloadUntil = me.reloadStart + w.reload * 1000; me.ads = false; me.zoom = 0;
+  me.reloadStart = now(); me.reloadUntil = me.reloadStart + w.reload * 1000; me.ads = false; me.zoom = 0; me.cue = 0;
   if (!silent) send({kind: 'reload'});
-  play('reload', {vol: .6, rate: 2.4 / w.reload});
 }
 
 // ------------------------------------------------------------------ shooting
@@ -351,13 +368,13 @@ function tryMove(nx, nz) {
 function startClimb(l, dx, dz, speed) {
   const low = l.rise <= 1.35;
   me.par = {x0: me.x, z0: me.z, f0: me.y - me.eyeHeight, l, dx, dz, t: 0, dur: low ? .2 + l.rise * .1 : .3 + l.rise * .11, up: low ? .52 : .66, out: low ? Math.max(5, Math.min(6.4, speed)) : 3.4};
-  me.onGround = false; me.vy = 0; me.wall = null; me.slideT = 0; me.ads = false; play('step', {vol: .5, rate: .8});
+  me.onGround = false; me.vy = 0; me.wall = null; me.slideT = 0; me.ads = false; me.parTall = false; play('grab', {vol: .5});
 }
 // High walls are scaled hand over hand. It takes about two seconds without a gun in hand, in plain sight and
 // audible: letting go of forward drops down, jump kicks off backwards.
 function startScale(l, h, t) {
   startClimb(l, -h.nx, -h.nz, 0);
-  Object.assign(me.par, {tall: true, up: .86, dur: .3 + l.rise * .44, out: 2, nx: h.nx, nz: h.nz, gap: h.gap - .42, pulls: Math.round(l.rise / .7), pull: 0}); me.vx = me.vz = 0;
+  Object.assign(me.par, {tall: true, up: .86, dur: .3 + l.rise * .44, out: 2, nx: h.nx, nz: h.nz, gap: h.gap - .42, pulls: Math.round(l.rise / .7), pull: 0}); me.parTall = true; me.vx = me.vz = 0;
 }
 function stepClimb(dt, t) {
   const p = me.par; p.t = Math.min(1, p.t + dt / p.dur);
@@ -366,24 +383,24 @@ function stepClimb(dt, t) {
   if (p.tall) {
     const jump = !!(keys.Space || touch.jump), kick = jump && !me.jumpWas; me.jumpWas = jump; touch.jump = false;
     if (a < 1 && (kick || !(keys.KeyW || keys.ArrowUp || touch.my > .2))) {
-      me.par = null; me.jumpLock = t + 450; if (kick) { me.vx = p.nx * 4.4; me.vz = p.nz * 4.4; me.vy = 4; play('step', {vol: .5, rate: .8}); } return;
+      me.par = null; me.jumpLock = t + 450; if (kick) { me.vx = p.nx * 4.4; me.vz = p.nz * 4.4; me.vy = 4; play('wall', {vol: .6, rate: .85}); } return;
     }
     const w = a * p.pulls * Math.PI * 2; rise = a - Math.sin(w) / (p.pulls * Math.PI * 2) * .7; near = Math.min(1, a * 8) * p.gap * (1 - f);
-    if (a < 1 && Math.floor(a * p.pulls) >= p.pull) { p.pull++; play('step', {vol: .5, rate: .7}); }
+    if (a < 1 && Math.floor(a * p.pulls) >= p.pull) { p.pull++; play('grab', {vol: .55}); }
   }
   const feet = p.f0 + (p.l.top + .02 - p.f0) * rise;
   me.x = p.x0 + (p.l.x - p.x0) * f + p.dx * near; me.z = p.z0 + (p.l.z - p.z0) * f + p.dz * near; me.y = feet + me.eyeHeight; me.vx = me.vy = me.vz = 0;
   if (p.t >= 1) { me.par = null; me.vx = p.dx * p.out; me.vz = p.dz * p.out; me.onGround = true; me.landT = .35; me.jumpLock = now() + 120; play('step', {vol: .35}); }
 }
 function stepWall(dt, t, fwdHeld, jump) {
-  const m = me.wall; m.t += dt; const feet = me.y - me.eyeHeight, hold = G.wallBeside(me.x, me.z, feet, m.dx, m.dz, .75);
+  const m = me.wall; m.t += dt; const feet = me.y - me.eyeHeight, hold = G.wallBeside(me.x, me.z, feet, m.dx, m.dz, 1.2);
   if (!hold || hold.nx !== m.nx || hold.nz !== m.nz || !fwdHeld || m.t > 1.15 || G.supportFloor(me.x, me.z, feet + .05) > feet - .12 && me.vy < 0) { endWall(t); return; }
   if (jump) { // kick off: away from the wall and onward
-    me.vx = m.dx * 5 + m.nx * 4.4; me.vz = m.dz * 5 + m.nz * 4.4; me.vy = 5.8; endWall(t); me.jumpLock = t + 150; play('step', {vol: .5, rate: .8}); return;
+    me.vx = m.dx * 5 + m.nx * 4.4; me.vz = m.dz * 5 + m.nz * 4.4; me.vy = 5.8; endWall(t); me.jumpLock = t + 150; play('wall', {vol: .6, rate: .85}); return;
   }
-  const v = Math.max(5.2, m.v - m.t * .9), pull = Math.min(2, Math.max(0, hold.gap - .4) * 12);
+  const v = Math.max(5.2, m.v - m.t * .9), pull = Math.min(3, Math.max(0, hold.gap - .4) * 12);
   me.vx = m.dx * v - m.nx * pull; me.vz = m.dz * v - m.nz * pull; me.vy -= 5.2 * dt;
-  m.step += v * dt; if (m.step > 2) { m.step = 0; play('step', {vol: .35, rate: .9}); }
+  m.step += v * dt; if (m.step > 1.7) { m.step = 0; play('wall', {vol: .45}); }
 }
 function endWall(t) { me.wallOff = {nx: me.wall.nx, nz: me.wall.nz}; me.wallReady = t + 220; me.wall = null; }
 function movement(dt, t) {
@@ -406,7 +423,7 @@ function movement(dt, t) {
   const crouchEdge = wantCrouch && !me.crouchWas; me.crouchWas = wantCrouch;
   const curSp = Math.hypot(me.vx, me.vz);
   if (crouchEdge && me.onGround && curSp > 5.2 && shift && t > (me.slideReady || 0)) {
-    const k = 7.4 / curSp; me.vx *= k; me.vz *= k; me.slideT = .75; me.slideReady = t + 1100; play('step', {vol: .6, rate: .6});
+    const k = 7.4 / curSp; me.vx *= k; me.vz *= k; me.slideT = .75; me.slideReady = t + 1100; play('slide', {vol: .4});
   }
   if (me.slideT > 0) { me.slideT -= dt; if (!wantCrouch || curSp < 2.6) me.slideT = 0; }
   // Jump held or tapped towards a ledge climbs it; a jump in the open stays a jump.
@@ -419,10 +436,10 @@ function movement(dt, t) {
     // Too high for that, but facing it with jump held: scale the wall.
     const h = jumpDown && !me.wall && me.vy < 3.2 && G.wallBeside(me.x, me.z, feet0, wx, wz, .75, true);
     if (h && (l = G.ledge(me.x, me.z, feet0, -h.nx, -h.nz, 1.6, 4.9)) && l.top < 6.7) { touch.jump = false; startScale(l, h, t); return; }
-    // Wall run: airborne, moving fast along a wall that is right beside us.
-    if (!me.onGround && !me.wall && t > me.wallReady && curSp > 3.9 && me.vy < 4.6) {
-      const dx = me.vx / curSp, dz = me.vz / curSp, h = G.wallBeside(me.x, me.z, feet0, dx, dz);
-      if (h && !(me.wallOff && me.wallOff.nx === h.nx && me.wallOff.nz === h.nz) && feet0 - G.supportFloor(me.x, me.z, feet0 + .05) > .25) {
+    // Wall run: airborne, moving fast along a wall beside us. Heading or steering towards it catches from further away.
+    if (!me.onGround && !me.wall && t > me.wallReady && curSp > 3.4 && me.vy < 5) {
+      const dx = me.vx / curSp, dz = me.vz / curSp, h = G.wallBeside(me.x, me.z, feet0, dx, dz, 1.15);
+      if (h && (h.gap < .8 || Math.min(dx * h.nx + dz * h.nz, wx * h.nx + wz * h.nz) < -.08) && !(me.wallOff && me.wallOff.nx === h.nx && me.wallOff.nz === h.nz) && feet0 - G.supportFloor(me.x, me.z, feet0 + .05) > .25) {
         const tx = -h.nz, tz = h.nx, s = Math.sign(dx * tx + dz * tz); if (Math.abs(dx * tx + dz * tz) > .7) { me.wall = {nx: h.nx, nz: h.nz, side: h.side, dx: tx * s, dz: tz * s, t: 0, v: Math.max(6, Math.min(6.8, curSp + .6)), step: 1.4}; me.vy = Math.max(2.1, Math.min(3, me.vy)); }
       }
     }
@@ -469,7 +486,7 @@ function movement(dt, t) {
   // Footsteps (silent while crouched).
   const sp = Math.hypot(me.vx, me.vz);
   if (!jumpDown) touch.jump = false;
-  if (me.onGround && sp > 3.2) { me.stepDist += sp * dt; if (me.stepDist > 2.3) { me.stepDist = 0; play('step', {vol: .25}); } }
+  if (me.onGround && sp > 3.2) { me.stepDist += sp * dt; if (me.stepDist > (me.sprint ? 2.5 : 2.1)) { me.stepDist = 0; play('step', {vol: me.sprint ? .34 : .24}); } }
 }
 
 // ------------------------------------------------------------------ input
@@ -567,7 +584,7 @@ function nearestCrate() {
 function useSupply() { if (!me.alive) return; const i = nearestCrate(); if (i < 0) return; const c = st.crates[i]; if (c.weapon === me.weaponId && me.ammo === W[me.weaponId].mag) return; send({kind: 'supply', state: stateMsg(), index: i, weapon: c.weapon, version: c.version}); }
 function throwNade() {
   const t = now(); if (!me.alive || t < me.nadeReady) return;
-  me.nadeReady = t + 7000; send({kind: 'grenade', state: stateMsg(), type: me.nadeType, yaw: me.yaw, pitch: me.pitch}); play('pin', {vol: .8}); me.kick += .3; updateAmmo();
+  me.nadeReady = t + 7000; send({kind: 'grenade', state: stateMsg(), type: me.nadeType, yaw: me.yaw, pitch: me.pitch}); play('pin', {vol: .8}); me.throwT = 1; updateAmmo();
 }
 function flagZone() {
   const feet = me.y - me.eyeHeight;
@@ -816,7 +833,7 @@ window.addEventListener('message', e => {
 
 // ------------------------------------------------------------------ assets
 let assetsReady = false;
-fetch('assets/runner.bin?v=20261219-city5').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
+fetch('assets/runner.bin?v=20261219-city6').then(r => { if (!r.ok) throw new Error('runner'); return r.arrayBuffer(); }).then(buf => {
   R.loadCharacters(buf); assetsReady = true;
   if (st.mode === 'online') beginLive();
   else if (networkExpected) { /* waiting for the room */ }
@@ -837,6 +854,7 @@ function updateMe(dt, t) {
     // ADS
     me.ads = (w.scope ? me.zoom > 0 && t > (me.rescopeAt || 0) : adsHeld || adsToggle) && !me.reloadUntil && me.equipT > .9 && !me.par;
     me.adsT = clamp(me.adsT + (me.ads ? dt * (w.scope ? 16 : 7) : -dt * (w.scope ? 30 : 9)), 0, 1);
+    reloadSound(t);
     if (me.reloadUntil && t >= me.reloadUntil) { me.reloadUntil = 0; me.ammo = w.mag; me.spray = 0; }
     const held = triggerHeld || touch.fire;
     if (!held) me.semiLock = false;
@@ -862,11 +880,11 @@ function updateMe(dt, t) {
   const k = Math.exp(-dt * (recovering ? 9 : 1.4));
   me.punchP *= k; me.punchY *= k;
   if (recovering && t - me.lastShot > 400) me.spray = Math.max(0, me.spray - dt * 12);
-  me.kick *= Math.exp(-dt * 13); me.muzzle = Math.max(0, me.muzzle - dt); me.landT = Math.max(0, me.landT - dt * 3);
+  me.kick *= Math.exp(-dt * 13); me.muzzle = Math.max(0, me.muzzle - dt); me.landT = Math.max(0, me.landT - dt * 3); me.throwT = Math.max(0, me.throwT - dt * 1.9);
   me.swayX *= Math.exp(-dt * 8); me.swayY *= Math.exp(-dt * 8); me.flash = Math.max(0, me.flash - dt * .9); me.hurtT = Math.max(0, me.hurtT - dt); me.shake = Math.max(0, (me.shake || 0) - dt * 1.5);
   const targetFov = (me.ads ? (w.scope ? SCOPE_FOV[me.zoom] : w.zoom) * Math.PI / 180 : (72 + me.sprintT * 6 + (me.slideT > 0 || me.wall ? 5 : 0)) * Math.PI / 180);
   me.fov += (targetFov - me.fov) * Math.min(1, dt * (w.scope ? 30 : 14));
-  const sp = Math.hypot(me.vx, me.vz); me.bob += dt * sp * 1.9 * (me.onGround ? 1 : 0);
+  const sp = Math.hypot(me.vx, me.vz); me.bob += dt * sp * 1.9 * (me.onGround || me.wall ? 1 : 0);
 }
 function sampleActor(a, t) {
   if (st.mode === 'solo') {
@@ -897,8 +915,8 @@ function updateActors(dt, t) {
     a.hitT = Math.max(0, a.hitT - dt); a.muzzle = Math.max(0, a.muzzle - dt);
     if (a.alive) a.deadFor = 0; else a.deadFor = (a.deadFor || 0) + dt;
     // Enemy footsteps: running enemies are audible, walking ones are not.
-    if (a.alive && (!air || a.act === 3 || a.act === 4) && speed > 3.2) { a.stepAcc += speed * dt; if (a.stepAcc > 2.3) { a.stepAcc = 0; play('step', {x: a.x, z: a.z, vol: a.team === me.team ? .25 : .55, range: 26}); } }
-    if (a.alive && a.act === 6) { a.stepAcc += dt * 6; if (a.stepAcc > 2.3) { a.stepAcc = 0; play('step', {x: a.x, z: a.z, vol: a.team === me.team ? .35 : .8, rate: .7, range: 34}); } }
+    if (a.alive && (!air || a.act === 3 || a.act === 4) && speed > 3.2) { a.stepAcc += speed * dt; if (a.stepAcc > 2.3) { a.stepAcc = 0; play(air ? 'wall' : 'step', {x: a.x, z: a.z, vol: a.team === me.team ? .25 : .6, range: 28}); } }
+    if (a.alive && a.act === 6) { a.stepAcc += dt * 6; if (a.stepAcc > 2.3) { a.stepAcc = 0; play('grab', {x: a.x, z: a.z, vol: a.team === me.team ? .35 : .8, range: 34}); } }
     // Spotting for the radar: visible enemies in front of me.
     if (a.alive && a.team !== me.team && me.alive && ((st.spottedCheck = (st.spottedCheck || 0) + 1) % 4 === 0)) {
       const dx = a.x - me.x, dz = a.z - me.z, d = Math.hypot(dx, dz), f = R.cam.fwd;
@@ -1011,16 +1029,19 @@ function loop(t) {
   const scoped = isScoped();
   const chars = [];
   for (const a of actors.values()) if (a.ch && a.deadFor < 5) chars.push({ch: a.ch, x: a.x, y: a.y - a.eyeHeight - (a.deadFor > 3.5 ? (a.deadFor - 3.5) * .6 : 0), z: a.z, yaw: a.yaw, team: a.team, visible: R.sees(a.x, a.y - .7, a.z, 2.5), weapon: W[a.weaponId]?.key || 'rifle', flash: a.hitT > 0});
-  const reloadP = reloadPart(t), dip = Math.sin(reloadP * Math.PI);
+  // Reloading turns the gun's underside towards the player so the left hand can be seen feeding it.
+  const reloadP = reloadPart(t), dip = reloadP > 0 ? Math.min(1, reloadP * 7, (1 - reloadP) * 6) : 0, tilt = dip * dip * (3 - 2 * dip), put1 = me.parT * (me.parTall ? 3.2 : 1);
+  const par = me.par, along = me.wall ? -Math.sin(me.yaw) * me.wall.dx - Math.cos(me.yaw) * me.wall.dz : 0, climbA = par ? Math.min(1, par.t / par.up) : 0;
   const ads = me.adsT * (w.scope ? 0 : 1), sp = Math.min(1, Math.hypot(me.vx, me.vz) / 5);
   // CS-style viewmodel: the gun always sits low in the right corner, stock off-screen, muzzle pointing at
   // the crosshair. Aiming zooms the view and only steadies the gun, so nothing ever covers the target.
   const free = 1 - ads * .85, e = ads * ads * (3 - 2 * ads);
   const aimUp = Math.atan((.25 - R.vmInfo(w.key).mouth) * Math.sin(.13) / .22);
   const vm = {visible: assetsReady && me.alive && !scoped, team: me.team, weapon: w.key, fov: .95,
-    x: .22 - e * .02 + (Math.sin(me.bob) * .01 * sp - me.swayX) * free - me.sprintT * .03,
-    y: -.25 - e * .012 - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free - dip * .12 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .05 - me.parT * .16,
-    z: GUN_Z[w.key] + me.kick * .035, yaw: .13 + me.sprintT * .7, pitch: aimUp + me.kick * .05 * free - dip * .55 - (1 - me.equipT) * .6 - me.sprintT * .35 - me.parT * .5, roll: dip * .35 + me.sprintT * .25 + me.parT * .3 - me.roll * .6, flash: me.muzzle > 0 ? 1 : 0};
+    x: .22 - e * .02 + (Math.sin(me.bob) * .01 * sp - me.swayX) * free - me.sprintT * .04,
+    y: -.25 - e * .012 - (Math.abs(Math.cos(me.bob)) * .01 * sp - me.swayY) * free + tilt * .035 - (1 - me.equipT) * .25 - me.landT * .025 - me.sprintT * .015 - put1 * .16,
+    z: GUN_Z[w.key] + me.kick * .035 + (w.rocket ? tilt * .2 : 0), yaw: .13 + me.sprintT * .42, pitch: aimUp + me.kick * .05 * free + tilt * .3 - (1 - me.equipT) * .6 - me.sprintT * .06 - me.parT * .5, roll: -tilt * .5 + me.sprintT * .2 + me.parT * .3 - me.roll * .6, flash: me.muzzle > 0 ? 1 : 0,
+    hands: {reload: reloadP, throwT: me.throwT, vault: par ? par.t : null, tall: !!(par && par.tall), up: par ? Math.max(0, (par.t - par.up) / (1 - par.up)) : 0, pull: par && par.tall ? climbA * par.pulls : 0, wall: me.wall && me.wall.side < 0 ? along : 0, bob: me.bob}};
   R.render({dt, characters: chars, props: sceneProps(t), fx: drawFx, viewmodel: vm});
   if (st.live) { hudFrame(t); if (t - radarT > 66) { radarT = t; drawRadar(t); } }
   drawTags();
